@@ -57,21 +57,15 @@ var findingExact = map[string]bool{
 	// second place to keep in step, and `broker.tool_call.failed` is left out
 	// for the same reason.
 	"agent.quarantine_refused": true,
-	// Agent admission (Phases 174, 176). Two more refusals of an identity that
-	// HAS authenticated, neither of which any suffix rule reaches:
-	// `agent.not_enrolled` ends in neither `_denied` nor `_failed`, and
-	// `broker.approval.four_eyes_unverified` is not a refusal at all — the
-	// approval went through, and what the row records is that the second pair of
-	// eyes could not be established. It is a finding for that reason rather than
-	// in spite of it: a control that silently could not run is exactly what a
-	// SIEM should be told about, and the alternative is exporting it as routine
-	// API activity, which is how `broker.tool_call.denied` spent four phases
-	// invisible.
+	// Agent admission (Phases 174, 176). A refusal of an identity that HAS
+	// authenticated, which no suffix rule reaches: `agent.not_enrolled` ends in
+	// neither `_denied` nor `_failed`. (`broker.approval.four_eyes_unverified`
+	// was here too; only this server's own broker wrote it, and that broker
+	// gave way to the agent broker in PAMv2's Phase 5.)
 	//
 	// `agent.posture_denied` is deliberately absent: the `_denied` suffix rule
 	// covers it, and a duplicate entry here is a second place to keep in step.
-	"agent.not_enrolled":                   true,
-	"broker.approval.four_eyes_unverified": true,
+	"agent.not_enrolled": true,
 	// Five refusals the new coverage guard found on its first run (Phase 185),
 	// none of them new code — they have been exporting as routine API Activity
 	// since the phases that introduced them, because `_refused`/`.blocked` are

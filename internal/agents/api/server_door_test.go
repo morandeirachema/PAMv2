@@ -28,6 +28,9 @@ rules:
     tool: winrm_exec
     agents: [bot]
     effect: allow
+  - id: bot-list
+    tool: list_targets
+    effect: allow
 `
 
 // fakeDoor is the server's door as pam-server gives it: the server holds
@@ -39,6 +42,16 @@ type fakeDoor struct {
 
 func (d *fakeDoor) Reaches(_ context.Context, agent, name string) (bool, error) {
 	return agent == "bot" && (name == "srv-01" || name == "srv-gated" || name == "web-01"), nil
+}
+
+func (d *fakeDoor) Targets(_ context.Context, agent string) ([]map[string]any, error) {
+	if agent != "bot" {
+		return nil, nil
+	}
+	return []map[string]any{
+		{"name": "srv-01", "kind": "ssh", "host": "10.9.0.1", "port": 22},
+		{"name": "web-01", "kind": "ssh", "host": "10.9.0.2", "port": 22},
+	}, nil
 }
 
 func (d *fakeDoor) Exec(_ context.Context, tool, agent, approvedBy string, args map[string]any) (map[string]any, bool, error) {
@@ -83,6 +96,12 @@ func TestToolsReachTheServersTargetsThroughItsDoor(t *testing.T) {
 	}
 	if res := call("ssh_exec", "nowhere"); res["isError"] != true {
 		t.Fatalf("a target neither holds: %v", res)
+	}
+	// list_targets names the server's targets too, marked, and a name this
+	// program holds once.
+	_, out := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_targets", "arguments": map[string]any{}})
+	if listed := fmt.Sprint(callResult(t, out)); !strings.Contains(listed, "srv-01") || !strings.Contains(listed, "inventory:server") || strings.Count(listed, "name:web-01") != 1 {
+		t.Fatalf("list_targets: %s", listed)
 	}
 	want := []string{"ssh_exec bot srv-01 approved:", "winrm_exec bot srv-01 approved:"}
 	if got := door.called(); strings.Join(got, "|") != strings.Join(want, "|") {

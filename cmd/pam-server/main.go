@@ -38,7 +38,6 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/morandeirachema/pamv2/internal/agentid"
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/analytics"
 	"github.com/morandeirachema/pamv2/internal/api"
@@ -56,7 +55,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/maint"
 	"github.com/morandeirachema/pamv2/internal/oidc"
 	"github.com/morandeirachema/pamv2/internal/oncall"
-	"github.com/morandeirachema/pamv2/internal/policy"
 	"github.com/morandeirachema/pamv2/internal/posture"
 	"github.com/morandeirachema/pamv2/internal/probe"
 	"github.com/morandeirachema/pamv2/internal/proxy"
@@ -236,21 +234,20 @@ func applyStoredConfig(ctx context.Context, st store.Store, v *vault.Vault, cfg 
 	return nil
 }
 
-// buildBroker loads the AI-agent access-broker policy and resolves its
-// audit-chain keys when PAM_BROKER_POLICY_FILE is set (all-nil when the broker
-// is disabled). Each key comes from its environment variable when set — the
-// operator-controlled path, which is also how a signing-key rotation is driven —
-// and otherwise from shared custody: generated once, sealed under the KEK in
-// the store's key_material, and converged on by every replica, exactly like the
-// SSH host and CA keys. A replica with its own chain key would make honest
-// events read as tampering, so "each replica invents one" is never an
-// acceptable fallback.
-func buildBroker(ctx context.Context, st store.Store, v *vault.Vault, cfg *config.Config, log *slog.Logger) (*policy.Engine, []byte, ed25519.PrivateKey, error) {
-	if cfg.BrokerPolicyFile == "" {
-		return nil, nil, nil, nil
-	}
-	engine, err := policy.LoadFile(cfg.BrokerPolicyFile)
+// brokerChainKeys are the keys of the chain this server's own broker wrote
+// until PAMv2's Phase 5, when it gave way to the agent broker: loaded only
+// when that chain holds a row, so that its records stay listable and
+// verifiable until Phase 6 makes the trails one, and never generated for a
+// chain nobody wrote. Each comes from its environment variable when set and
+// otherwise from shared custody, as it always did.
+func brokerChainKeys(ctx context.Context, st store.Store, v *vault.Vault, cfg *config.Config, log *slog.Logger) ([]byte, ed25519.PrivateKey, []ed25519.PublicKey, error) {
+	// A malformed setting refuses the start whatever the data, as it always did.
+	prev, err := parseEd25519PubKeys(cfg.BrokerAuditSignPrev)
 	if err != nil {
+		return nil, nil, nil, fmt.Errorf("PAM_BROKER_AUDIT_SIGN_PREV: %w", err)
+	}
+	rows, err := st.ListBrokerAudit(ctx, 1)
+	if err != nil || len(rows) == 0 {
 		return nil, nil, nil, err
 	}
 	key, err := brokerKeyBytes(ctx, st, v, cfg.BrokerAuditKey, "PAM_BROKER_AUDIT_KEY",
@@ -263,7 +260,7 @@ func buildBroker(ctx context.Context, st store.Store, v *vault.Vault, cfg *confi
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return engine, key, ed25519.NewKeyFromSeed(seed), nil
+	return key, ed25519.NewKeyFromSeed(seed), prev, nil
 }
 
 // brokerKeyBytes resolves one broker audit key to its raw bytes and keeps the
@@ -1057,50 +1054,9 @@ func run() error {
 		log.Info("upstream SSH host keys pinned", "known_hosts", cfg.SSHKnownHosts)
 	}
 
-	brokerPolicy, brokerAuditKey, brokerSignKey, err := buildBroker(ctx, st, v, cfg, log)
+	brokerAuditKey, brokerSignKey, brokerSignPrevKeys, err := brokerChainKeys(ctx, st, v, cfg, log)
 	if err != nil {
 		return err
-	}
-	// Rotated-out checkpoint signers still trusted during a signing-key rotation
-	// overlap (Phase 27): comma-separated base64 ed25519 public keys.
-	brokerSignPrevKeys, err := parseEd25519PubKeys(cfg.BrokerAuditSignPrev)
-	if err != nil {
-		return fmt.Errorf("PAM_BROKER_AUDIT_SIGN_PREV: %w", err)
-	}
-
-	// SPIFFE JWT-SVID agent identity (Phase 13d): accepted alongside static agent
-	// keys when a trust-domain JWKS is configured. Load-time failure is fatal.
-	var svidVerifier agentid.Verifier
-	var brokerTokenKey ed25519.PrivateKey
-	if cfg.BrokerTrustDomainJWKS != "" {
-		sv, err := agentid.NewSVIDVerifier(cfg.BrokerTrustDomainJWKS, cfg.BrokerTrustDomain, cfg.BrokerAudience, cfg.BrokerMaxDelegation)
-		if err != nil {
-			return fmt.Errorf("broker SVID verifier: %w", err)
-		}
-		// The bundle is re-read when the file changes (Phase 224), so a SPIRE
-		// key rotation no longer needs a restart; reloads and refusals go to the
-		// server log under the verifier's own lines.
-		sv.WithLogger(log.With("service", "svid"))
-		// Token exchange (Phase 57): the broker signs delegated SVIDs with a
-		// shared-custody ed25519 key and must therefore TRUST that key at ingress —
-		// otherwise it would mint tokens it could not itself accept. Wired here,
-		// where the concrete verifier exists; the API only ever sees the interface.
-		if cfg.BrokerTokenExchange {
-			seed, serr := brokerKeyBytes(ctx, st, v, cfg.BrokerTokenSignSeed, "PAM_BROKER_TOKEN_SIGN_SEED",
-				keycustody.NameBrokerTokenSignSeed, ed25519.SeedSize, auditchain.GenerateSignSeedText, log)
-			if serr != nil {
-				return serr
-			}
-			brokerTokenKey = ed25519.NewKeyFromSeed(seed)
-			pub := brokerTokenKey.Public().(ed25519.PublicKey)
-			if terr := sv.TrustIssuer(agentid.KeyID(pub), pub); terr != nil {
-				return fmt.Errorf("broker token exchange: %w", terr)
-			}
-			log.Info("agent broker issues delegated SVIDs (RFC 8693 token exchange)",
-				"kid", agentid.KeyID(pub), "ttl", cfg.BrokerExchangeTTL)
-		}
-		svidVerifier = sv
-		log.Info("agent broker accepts SPIFFE SVIDs", "trust_domain", cfg.BrokerTrustDomain, "max_delegation", cfg.BrokerMaxDelegation)
 	}
 
 	// Kubernetes broker TLS trust (Phase 155): a pinned CA bundle, or the system
@@ -1286,108 +1242,91 @@ func run() error {
 	}
 
 	handler, err := api.New(st, v, resolver, authn, api.Options{
-		Sessions:                  sessions,
-		Live:                      liveHub,
-		Shares:                    shares,
-		ShareInviteTTL:            cfg.ShareInviteTTL,
-		ShareGuestSessionTTL:      cfg.ShareGuestSessionTTL,
-		ApprovalInviteTTL:         cfg.ApprovalInviteTTL,
-		SlackWebhookURL:           cfg.SlackWebhookURL,
-		SlackSigningSecret:        cfg.SlackSigningSecret,
-		ShareSMTPAddr:             cfg.AlertEmailSMTP,
-		ShareSMTPFrom:             cfg.AlertEmailFrom,
-		ShareSMTPUser:             cfg.AlertEmailUser,
-		ShareSMTPPass:             cfg.AlertEmailPass,
-		DigestTo:                  splitAndTrim(cfg.ReportDigestTo),
-		DigestHour:                cfg.ReportDigestHour,
-		TelnetEnabled:             cfg.TelnetEnabled,
-		ICAP:                      icapClient,
-		ICAPDesktop:               cfg.ICAPDesktop,
-		ICAPDesktopMaxBytes:       cfg.ICAPDesktopMaxMB << 20,
-		Cluster:                   cluster,
-		StepUp:                    stepUp,
-		SSHHostKeyCallback:        upstreamHostKey,
-		MFARequired:               cfg.MFARequired,
-		SessionMFA:                cfg.SessionMFA,
-		RequireConnectReason:      cfg.RequireConnectReason,
-		BuildVersion:              version,
-		BuildCommit:               commit,
-		RecordingDir:              cfg.RecordingDir,
-		RequireRecording:          cfg.RequireRecording,
-		EncryptRecordings:         cfg.EncryptRecordings,
-		OpaqueRecordingNames:      cfg.OpaqueRecordingNames,
-		MaxRecordingBytes:         maxRecBytes,
-		RDPClipboardAudit:         cfg.RDPClipboardAudit,
-		WinRM:                     winrmClient,
-		OIDC:                      oidcProvider,
-		WebAuthn:                  webAuthnProvider,
-		OIDCRoleMap:               roleMap(cfg.OIDCRoleAdmin, cfg.OIDCRoleUser, cfg.OIDCRoleAuditor, cfg.OIDCRoleApprover),
-		SAML:                      samlProvider,
-		SAMLRoleMap:               roleMap(cfg.SAMLRoleAdmin, cfg.SAMLRoleUser, cfg.SAMLRoleAuditor, cfg.SAMLRoleApprover),
-		PortalURL:                 cfg.PortalURL,
-		GuacdAddr:                 cfg.GuacdAddr,
-		DoubleLockMinLength:       cfg.DoubleLockMinLength,
-		GuacdRecordingPath:        cfg.GuacdRecordingPath,
-		GuacdRDPSecurity:          cfg.GuacdRDPSecurity,
-		GuacdIgnoreCert:           cfg.GuacdIgnoreCert,
-		RDPClipboard:              cfg.RDPClipboard,
-		AuthRatePerMin:            cfg.AuthRatePerMin,
-		CommandGuard:              cmdGuard,
-		CommandAllowGuard:         cmdAllowGuard,
-		TrustedProxyHops:          cfg.TrustedProxyHops,
-		SourceAllowlist:           cfg.SourceAllowlist,
-		RevealDisabled:            cfg.RevealDisabled,
-		RequireTargetGrant:        cfg.RequireTargetGrant,
-		BreakGlassThreshold:       cfg.BreakGlassThreshold,
-		BreakGlassTTL:             cfg.BreakGlassTTL,
-		Alerter:                   alerter,
-		RequireApproval:           cfg.RequireApproval,
-		ApprovalWindow:            cfg.ApprovalWindow,
-		ApprovalTimeout:           cfg.ApprovalTimeout,
-		ApprovalCommentRequired:   cfg.ApprovalCommentRequired,
-		TicketValidator:           ticketValidator,
-		RequireTicket:             cfg.RequireTicket,
-		RevalidateTicket:          cfg.RevalidateTicket,
-		ApprovalsRequired:         cfg.ApprovalsRequired,
-		RequireReason:             cfg.RequireReason,
-		OneTimeAccess:             cfg.OneTimeAccess,
-		AirGap:                    cfg.AirGap,
-		CheckoutTTL:               cfg.CheckoutTTL,
-		UserTokenTTL:              cfg.UserTokenTTL,
-		CheckoutMaxExtend:         cfg.CheckoutMaxExtend,
-		AllowedProtocols:          splitAndTrim(cfg.AllowedProtocols),
-		Directory:                 directory,
-		Banners:                   banners,
-		RDPDrive:                  cfg.RDPDrive,
-		RDPPrinter:                cfg.RDPPrinter,
-		RDPAudio:                  cfg.RDPAudio,
-		RDPAudioIn:                cfg.RDPAudioIn,
-		RADIUS:                    radiusAuth,
-		RADIUSSecondFactor:        cfg.RADIUSMode == "second_factor",
-		Reconfigure:               reconfigure,
-		AuditSignKey:              auditSignKey,
-		BrokerPolicy:              brokerPolicy,
-		BrokerAuditKey:            brokerAuditKey,
-		BrokerAuditSignKey:        brokerSignKey,
-		BrokerTokenTTL:            cfg.BrokerTokenTTL,
-		BrokerMaxArgBytes:         cfg.BrokerMaxArgBytes,
-		BrokerMaxResultBytes:      cfg.BrokerMaxResultBytes,
-		BrokerBudgetPerDay:        cfg.BrokerBudgetPerDay,
-		BrokerRequireEnrolledSVID: cfg.BrokerRequireEnrolledSVID,
-		BrokerRequireKnownOwner:   cfg.BrokerRequireKnownOwner,
-		BrokerRequirePoP:          cfg.BrokerRequirePoP,
-		BrokerMaxCallsPerToken:    cfg.BrokerMaxCallsPerToken,
-		BrokerPublicURL:           cfg.BrokerPublicURL,
-		AgentBrokerURL:            cfg.AgentBrokerURL,
-		BrokerPostureRequired:     cfg.BrokerPostureRequired,
-		BrokerRatePerMin:          cfg.BrokerRatePerMin,
-		BrokerCheckpointEvery:     cfg.BrokerCheckpointEvery,
-		BrokerAuditSignPrevKeys:   brokerSignPrevKeys,
-		BrokerSVIDVerifier:        svidVerifier,
-		BrokerTokenSignKey:        brokerTokenKey,
-		BrokerExchangeTTL:         cfg.BrokerExchangeTTL,
-		BrokerAudience:            cfg.BrokerAudience,
-		CertRemindDays:            cfg.CertRemindDays,
+		Sessions:                sessions,
+		Live:                    liveHub,
+		Shares:                  shares,
+		ShareInviteTTL:          cfg.ShareInviteTTL,
+		ShareGuestSessionTTL:    cfg.ShareGuestSessionTTL,
+		ApprovalInviteTTL:       cfg.ApprovalInviteTTL,
+		SlackWebhookURL:         cfg.SlackWebhookURL,
+		SlackSigningSecret:      cfg.SlackSigningSecret,
+		ShareSMTPAddr:           cfg.AlertEmailSMTP,
+		ShareSMTPFrom:           cfg.AlertEmailFrom,
+		ShareSMTPUser:           cfg.AlertEmailUser,
+		ShareSMTPPass:           cfg.AlertEmailPass,
+		DigestTo:                splitAndTrim(cfg.ReportDigestTo),
+		DigestHour:              cfg.ReportDigestHour,
+		TelnetEnabled:           cfg.TelnetEnabled,
+		ICAP:                    icapClient,
+		ICAPDesktop:             cfg.ICAPDesktop,
+		ICAPDesktopMaxBytes:     cfg.ICAPDesktopMaxMB << 20,
+		Cluster:                 cluster,
+		StepUp:                  stepUp,
+		SSHHostKeyCallback:      upstreamHostKey,
+		MFARequired:             cfg.MFARequired,
+		SessionMFA:              cfg.SessionMFA,
+		RequireConnectReason:    cfg.RequireConnectReason,
+		BuildVersion:            version,
+		BuildCommit:             commit,
+		RecordingDir:            cfg.RecordingDir,
+		RequireRecording:        cfg.RequireRecording,
+		EncryptRecordings:       cfg.EncryptRecordings,
+		OpaqueRecordingNames:    cfg.OpaqueRecordingNames,
+		MaxRecordingBytes:       maxRecBytes,
+		RDPClipboardAudit:       cfg.RDPClipboardAudit,
+		WinRM:                   winrmClient,
+		OIDC:                    oidcProvider,
+		WebAuthn:                webAuthnProvider,
+		OIDCRoleMap:             roleMap(cfg.OIDCRoleAdmin, cfg.OIDCRoleUser, cfg.OIDCRoleAuditor, cfg.OIDCRoleApprover),
+		SAML:                    samlProvider,
+		SAMLRoleMap:             roleMap(cfg.SAMLRoleAdmin, cfg.SAMLRoleUser, cfg.SAMLRoleAuditor, cfg.SAMLRoleApprover),
+		PortalURL:               cfg.PortalURL,
+		GuacdAddr:               cfg.GuacdAddr,
+		DoubleLockMinLength:     cfg.DoubleLockMinLength,
+		GuacdRecordingPath:      cfg.GuacdRecordingPath,
+		GuacdRDPSecurity:        cfg.GuacdRDPSecurity,
+		GuacdIgnoreCert:         cfg.GuacdIgnoreCert,
+		RDPClipboard:            cfg.RDPClipboard,
+		AuthRatePerMin:          cfg.AuthRatePerMin,
+		CommandGuard:            cmdGuard,
+		CommandAllowGuard:       cmdAllowGuard,
+		TrustedProxyHops:        cfg.TrustedProxyHops,
+		SourceAllowlist:         cfg.SourceAllowlist,
+		RevealDisabled:          cfg.RevealDisabled,
+		RequireTargetGrant:      cfg.RequireTargetGrant,
+		BreakGlassThreshold:     cfg.BreakGlassThreshold,
+		BreakGlassTTL:           cfg.BreakGlassTTL,
+		Alerter:                 alerter,
+		RequireApproval:         cfg.RequireApproval,
+		ApprovalWindow:          cfg.ApprovalWindow,
+		ApprovalTimeout:         cfg.ApprovalTimeout,
+		ApprovalCommentRequired: cfg.ApprovalCommentRequired,
+		TicketValidator:         ticketValidator,
+		RequireTicket:           cfg.RequireTicket,
+		RevalidateTicket:        cfg.RevalidateTicket,
+		ApprovalsRequired:       cfg.ApprovalsRequired,
+		RequireReason:           cfg.RequireReason,
+		OneTimeAccess:           cfg.OneTimeAccess,
+		AirGap:                  cfg.AirGap,
+		CheckoutTTL:             cfg.CheckoutTTL,
+		UserTokenTTL:            cfg.UserTokenTTL,
+		CheckoutMaxExtend:       cfg.CheckoutMaxExtend,
+		AllowedProtocols:        splitAndTrim(cfg.AllowedProtocols),
+		Directory:               directory,
+		Banners:                 banners,
+		RDPDrive:                cfg.RDPDrive,
+		RDPPrinter:              cfg.RDPPrinter,
+		RDPAudio:                cfg.RDPAudio,
+		RDPAudioIn:              cfg.RDPAudioIn,
+		RADIUS:                  radiusAuth,
+		RADIUSSecondFactor:      cfg.RADIUSMode == "second_factor",
+		Reconfigure:             reconfigure,
+		AuditSignKey:            auditSignKey,
+		BrokerAuditKey:          brokerAuditKey,
+		BrokerAuditSignKey:      brokerSignKey,
+		AgentBrokerURL:          cfg.AgentBrokerURL,
+		BrokerAuditSignPrevKeys: brokerSignPrevKeys,
+		CertRemindDays:          cfg.CertRemindDays,
 		PasswordPolicy: rotate.PasswordPolicy{
 			MinLength: cfg.PasswordMinLength, MinLower: cfg.PasswordMinLower,
 			MinUpper: cfg.PasswordMinUpper, MinDigit: cfg.PasswordMinDigit, MinSymbol: cfg.PasswordMinSymbol,
@@ -1397,7 +1336,6 @@ func run() error {
 		SecretVersions:            cfg.SecretVersions,
 		CredentialFileMaxKB:       cfg.CredentialFileMaxKB,
 		ExtensionTokenTTL:         time.Duration(cfg.ExtensionTokenTTLHours) * time.Hour,
-		BrokerMaxDelegation:       cfg.BrokerMaxDelegation,
 		CA:                        sshCA,
 		SSHOperatorCertTTL:        cfg.SSHOperatorCertTTL,
 		VendorAttestor:            vendor.NewAttestor(cfg.VendorAttestURL),
@@ -1743,14 +1681,12 @@ func run() error {
 // as in pam-broker, and the rest of its settings are read from the same
 // environment, where a name both programs read means the same thing (the
 // database, the vault, the bootstrap key, TLS, the deny list). nil when it is
-// not to run. Until the server's own broker gives way, the two do not both
-// run: a deployment that sets both policy files is refused.
+// not to run. It is the one broker: this server's own gave way to it in
+// PAMv2's Phase 5, and its settings refuse the start (config's
+// retiredBrokerSettings).
 func agentBrokerConfig(cfg *config.Config) (*agentconfig.Config, error) {
 	if os.Getenv("PAM_POLICY_FILE") == "" {
 		return nil, nil
-	}
-	if cfg.BrokerPolicyFile != "" {
-		return nil, errors.New("PAM_POLICY_FILE (the agent broker) and PAM_BROKER_POLICY_FILE (this server's own broker) are both set: one broker runs at a time, and the server's gives way to the agent broker in PAMv2's Phase 5 (ROADMAP.md)")
 	}
 	agentCfg, err := agentconfig.Load()
 	if err != nil {

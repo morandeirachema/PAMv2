@@ -217,43 +217,23 @@ data:
   # Submit all shares to ONE replica — a sticky session, or scale to 1 during
   # the emergency.
 
-  # --- AI-agent broker -----------------------------------------------------
-  # PAM_BROKER_POLICY_FILE: "/etc/pamv2/broker-policy.yaml"   # presence enables it
-  # PAM_BROKER_TOKEN_TTL_MIN: "15"
-  # PAM_BROKER_MAX_ARG_BYTES: "16384"
-  # PAM_BROKER_BUDGET_PER_DAY: "0"
-  # PAM_BROKER_MAX_RESULT_BYTES: "65536"
-  # PAM_BROKER_RATE_PER_MIN: "0"
-  # PAM_BROKER_AUDIT_CHECKPOINT_EVERY: "0"
-  # PAM_BROKER_MAX_DELEGATION_DEPTH: "1"
-  # PAM_BROKER_REQUIRE_KNOWN_OWNER: "false"   # refuse an approval whose agent owner is not a PAMv2 user
-  # PAM_BROKER_POSTURE_REQUIRED: "false"      # ask PAM_POSTURE_ATTEST_URL about agents too
-  # SPIFFE/SVID identity for agents:
-  # PAM_BROKER_TRUST_DOMAIN_JWKS: "/etc/pamv2/spiffe-jwks.json"
-  # PAM_BROKER_TRUST_DOMAIN: "example.org"
-  # PAM_BROKER_AUDIENCE: "pamv2"
+  # --- AI agents: the agent broker, in this process (PAMv2's Phase 5) -------
+  # This server's own broker gave way to the agent broker: any of its old
+  # PAM_BROKER_* settings refuses the start (deploy/UPGRADING.md). The agent
+  # broker's policy file turns it on here, mounted from a ConfigMap (see
+  # deployment.yaml); its other settings are its own (agentbroker/docs/MANUAL.md).
+  # It answers on a port of its own: uncomment that port in deployment.yaml,
+  # service.yaml and networkpolicy.yaml.
+  # PAM_POLICY_FILE: "/etc/pamv2/agent-broker/policy.yaml"
+  # PAM_AGENT_BROKER_LISTEN_ADDR: ":8081"
+  # PAM_AGENT_BROKER_URL: "https://agents.example.com/"   # menu 43 opens its console
+
+  # --- Who reaches a target nothing gates ----------------------------------
   # A target with NO grants at all is reachable by everyone who may connect —
   # an estate-wide default, not a decision about that system. Turn this on to
   # require a grant. Read the reachability review (console menu 31) first: it
   # shows exactly which targets are reachable for reason "open".
   # PAM_REQUIRE_TARGET_GRANT: "false"
-  # PAM_BROKER_REQUIRE_ENROLLED_SVID: "false" # refuse an SVID nobody has claimed (enrol first)
-  # RFC 8693 token exchange (Phase 57) — the broker MINTS delegated SVIDs.
-  # Needs the broker and the SVID settings above; the signing key is held in
-  # shared custody unless PAM_BROKER_TOKEN_SIGN_SEED is set (a Secret, not here).
-  # PAM_BROKER_TOKEN_EXCHANGE: "false"
-  # PAM_BROKER_EXCHANGE_TTL_MIN: "5"
-  # Proof of possession (Phase 206, RFC 9449). A minted token is a BEARER
-  # credential unless the exchange names a key (cnf_jkt); bound tokens need a
-  # `DPoP` proof on every call, so a leaked token buys nothing on its own.
-  # Bind your tokens BEFORE requiring it. PAM_BROKER_PUBLIC_URL is mandatory
-  # in practice here: an Ingress terminates TLS, so the request arrives as
-  # plain http on an internal name while the client signed the external URL.
-  # Cap the brokered calls spendable with ONE token (0 = off). Bounds a single
-  # credential rather than an agent's day; a new token starts a new ceiling.
-  # PAM_BROKER_MAX_CALLS_PER_TOKEN: "0"
-  # PAM_BROKER_REQUIRE_POP: "false"
-  # PAM_BROKER_PUBLIC_URL: "https://pam.example.com"
 
   # --- Application-secrets API ---------------------------------------------
   # PAM_APP_OIDC_ISSUER: ""             # trusted OIDC issuers for workload-bound applications (https, comma-separated; Phase 314)

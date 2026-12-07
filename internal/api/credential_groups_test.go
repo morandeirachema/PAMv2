@@ -200,33 +200,3 @@ func TestGroupMembership(t *testing.T) {
 		t.Fatalf("a credential of a deleted group reads %q", v)
 	}
 }
-
-// TestAnAgentCannotRotateAGroup: the broker's rotate_credential tool is
-// granted one credential, and rotating a grouped one would change every
-// member, so it is refused rather than widened (Phase 315).
-func TestAnAgentCannotRotateAGroup(t *testing.T) {
-	fake := &fakeWinRM{}
-	srv, st := newTestServerOpts(t, nil, brokerOpts(t, fake, brokerVendorRules))
-	seedWinRMTarget(t, srv, "win-grp", "vaulted-pw")
-	creds, err := st.ListCredentials(context.Background(), 0, 0, 0)
-	if err != nil || len(creds) != 1 {
-		t.Fatalf("seed: %v %d", err, len(creds))
-	}
-	other := seedTargetCred(t, srv, "ssh", "", "node-pw")
-	code, data := do(t, srv, http.MethodPost, "/api/credential-groups", testAPIKey, map[string]any{"name": "shared"})
-	if code != http.StatusCreated {
-		t.Fatalf("group: %d %s", code, data)
-	}
-	gid := int64(jsonMap(t, data)["id"].(float64))
-	for _, c := range []int64{creds[0].ID, other} {
-		if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credential-groups/%d/members", gid), testAPIKey, map[string]any{"credential_id": c}); code != http.StatusNoContent {
-			t.Fatalf("member: %d %s", code, d)
-		}
-	}
-	_, ad := do(t, srv, http.MethodPost, "/v1/agents", testAPIKey, map[string]any{"name": "rot-bot", "owner": "alice"})
-	tok, _ := jsonMap(t, ad)["token"].(string)
-	_, rd := doBearer(t, srv, http.MethodPost, "/v1/tool-calls", tok, map[string]any{"tool": "rotate_credential", "args": map[string]any{"credential_id": creds[0].ID}})
-	if m := jsonMap(t, rd); m["status"] == "executed" || !strings.Contains(string(rd), "shares its secret") {
-		t.Fatalf("an agent rotating a grouped credential: %s", rd)
-	}
-}

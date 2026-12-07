@@ -66,24 +66,6 @@ func TestAppSecretGrantObeysCredentialGates(t *testing.T) {
 	}
 }
 
-// TestAgentRequiresOwner proves an agent cannot be created without an owner.
-//
-// The broker's four-eyes refusal is keyed on the owner, so an ownerless agent
-// silently disabled it: one approver could create an agent, have it request a
-// privileged tool call, and approve that call themselves.
-func TestAgentRequiresOwner(t *testing.T) {
-	// The /v1/agents routes exist only with the broker enabled.
-	srv, _ := newTestServerOpts(t, nil, brokerOpts(t, &fakeWinRM{}, brokerRules))
-	if code, body := do(t, srv, http.MethodPost, "/v1/agents", testAPIKey,
-		map[string]any{"name": "ownerless-bot"}); code != http.StatusUnprocessableEntity {
-		t.Fatalf("creating an agent with no owner: want 422, got %d %s", code, body)
-	}
-	if code, body := do(t, srv, http.MethodPost, "/v1/agents", testAPIKey,
-		map[string]any{"name": "owned-bot", "owner": "alice"}); code != http.StatusCreated {
-		t.Fatalf("creating an agent with an owner: want 201, got %d %s", code, body)
-	}
-}
-
 // TestAppSecretGrantIsUndoneOnlyByWhoCouldMakeIt proves the two routes that
 // change an application's grant ask what the route that makes one asks: may
 // this caller retrieve the credential. Granting was gated on that; revoking

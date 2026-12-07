@@ -74,6 +74,24 @@ resource "kubernetes_secret_v1" "pam" {
   }
 }
 
+locals {
+  agent_broker = var.agent_broker_policy != ""
+}
+
+# The agent broker's policy, which pam-server reads as PAM_POLICY_FILE and
+# reloads when it changes (PAMv2's Phase 5).
+resource "kubernetes_config_map_v1" "agent_policy" {
+  count = local.agent_broker ? 1 : 0
+  metadata {
+    name      = "pam-agent-policy"
+    namespace = kubernetes_namespace_v1.pam.metadata[0].name
+    labels    = { "app.kubernetes.io/name" = "pamv2" }
+  }
+  data = {
+    "policy.yaml" = var.agent_broker_policy
+  }
+}
+
 resource "kubernetes_deployment_v1" "pam" {
   metadata {
     name      = "pam-server"
@@ -104,6 +122,15 @@ resource "kubernetes_deployment_v1" "pam" {
           name = "data"
           empty_dir {}
         }
+        dynamic "volume" {
+          for_each = local.agent_broker ? [1] : []
+          content {
+            name = "agent-policy"
+            config_map {
+              name = kubernetes_config_map_v1.agent_policy[0].metadata[0].name
+            }
+          }
+        }
         container {
           name  = "pam-server"
           image = var.image
@@ -114,6 +141,13 @@ resource "kubernetes_deployment_v1" "pam" {
           port {
             container_port = 2222
             name           = "ssh"
+          }
+          dynamic "port" {
+            for_each = local.agent_broker ? [var.agent_broker_port] : []
+            content {
+              container_port = port.value
+              name           = "agents"
+            }
           }
           env_from {
             secret_ref {
@@ -128,9 +162,31 @@ resource "kubernetes_deployment_v1" "pam" {
             name  = "PAM_RECORDING_DIR"
             value = "/data/recordings"
           }
+          dynamic "env" {
+            for_each = local.agent_broker ? [1] : []
+            content {
+              name  = "PAM_POLICY_FILE"
+              value = "/etc/pamv2/agent-broker/policy.yaml"
+            }
+          }
+          dynamic "env" {
+            for_each = local.agent_broker ? [var.agent_broker_port] : []
+            content {
+              name  = "PAM_AGENT_BROKER_LISTEN_ADDR"
+              value = ":${env.value}"
+            }
+          }
           volume_mount {
             name       = "data"
             mount_path = "/data"
+          }
+          dynamic "volume_mount" {
+            for_each = local.agent_broker ? [1] : []
+            content {
+              name       = "agent-policy"
+              mount_path = "/etc/pamv2/agent-broker"
+              read_only  = true
+            }
           }
           security_context {
             allow_privilege_escalation = false
@@ -187,6 +243,14 @@ resource "kubernetes_service_v1" "pam" {
       name        = "ssh"
       port        = 2222
       target_port = "ssh"
+    }
+    dynamic "port" {
+      for_each = local.agent_broker ? [var.agent_broker_port] : []
+      content {
+        name        = "agents"
+        port        = port.value
+        target_port = "agents"
+      }
     }
   }
 }

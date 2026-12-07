@@ -325,3 +325,82 @@ func TestTheServersSignInsAreProofsHere(t *testing.T) {
 		t.Fatalf("dana's latest proof, by her name in capitals: %v %v", at, err)
 	}
 }
+
+// TestTheServersAgentKeysJoinTheAgentBroker (PAMv2's Phase 5, step 4): the
+// server's own broker gave way, and its agents' keys join this program's on
+// its next start, so an agent keeps the token it has; the server's table goes.
+// A key this program would not have made stops the move, naming it.
+func TestTheServersAgentKeysJoinTheAgentBroker(t *testing.T) {
+	ctx := context.Background()
+	h := auth.TokenHash
+	dsn := scratchDatabase(t)
+	srv, err := serverpg.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, `INSERT INTO public.agent_keys (name, owner, token_hash, disabled, created_at, budget_per_day) VALUES
+		('srv-bot', 'alice', $1, false, '2026-01-02T03:04:05Z', 50), ('old-bot', 'alice', $2, true, now(), NULL),
+		('held-bot', 'alice', $3, false, now(), NULL), ('zero-bot', 'alice', $4, false, now(), 0)`,
+		h("srv-bot-token"), h("old-bot-token"), h("held-bot-token"), h("zero-bot-token")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO public.agent_quarantine (subject, reason) VALUES ('Held-Bot', 'stopped')`); err != nil {
+		t.Fatal(err)
+	}
+	st, err := pgstore.OpenIn(ctx, dsn, pgstore.DefaultSchema)
+	if err != nil {
+		t.Fatalf("the agent broker's first start: %v", err)
+	}
+	defer st.Close()
+	var exists bool
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('public.agent_keys') IS NOT NULL`).Scan(&exists); err != nil || exists {
+		t.Fatalf("the server's agent keys table is still there: %v %v", exists, err)
+	}
+	k, err := st.GetAgentKeyByTokenHash(ctx, h("srv-bot-token"))
+	if err != nil || k.Name != "srv-bot" || k.Owner != "alice" || k.Disabled || !k.CreatedAt.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
+		t.Fatalf("the moved key: %+v %v", k, err)
+	}
+	if old, err := st.GetAgentKeyByName(ctx, "old-bot"); err != nil || !old.Disabled {
+		t.Fatalf("a disabled key stays disabled: %+v %v", old, err)
+	}
+	// A stop on the server stays a stop: quarantine, and a budget of zero.
+	for name, why := range map[string]string{"held-bot": "quarantined", "zero-bot": "budget was zero"} {
+		if k, err := st.GetAgentKeyByName(ctx, name); err != nil || !k.Disabled || !strings.Contains(k.Purpose, why) {
+			t.Fatalf("a key stopped on the server moved live: %+v %v", k, err)
+		}
+	}
+
+	// A key this program would not have made stops the move, naming it.
+	dsn = scratchDatabase(t)
+	if s2, err := pgstore.OpenIn(ctx, dsn, pgstore.DefaultSchema); err != nil {
+		t.Fatal(err)
+	} else {
+		s2.Close()
+	}
+	c2, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close(ctx)
+	// The first start dropped the empty table; put one back as a server from
+	// before this step has it, with a key that has no owner.
+	if _, err := c2.Exec(ctx, `CREATE TABLE public.agent_keys (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '',
+		token_hash TEXT NOT NULL UNIQUE, disabled BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		expires_at TIMESTAMPTZ, last_used_at TIMESTAMPTZ, budget_per_day INT);
+		INSERT INTO public.agent_keys (name, owner, token_hash) VALUES ('orphan-bot', '', 'h-orphan');
+		DELETE FROM public.schema_migrations WHERE version = 'broker/0055_server_agent_keys'`); err != nil {
+		t.Fatal(err)
+	}
+	if s3, err := pgstore.OpenIn(ctx, dsn, pgstore.DefaultSchema); err == nil || !strings.Contains(err.Error(), "orphan-bot") {
+		if s3 != nil {
+			s3.Close()
+		}
+		t.Fatalf("a key with no owner moved: %v", err)
+	}
+}

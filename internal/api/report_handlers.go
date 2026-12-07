@@ -144,18 +144,13 @@ func (s *Server) reportHygiene(w http.ResponseWriter, r *http.Request) {
 		}
 		admins = append(admins, a)
 	}
-	agentKeys, err := s.store.ListAgentKeys(ctx)
-	if err != nil {
-		storeError(w, err)
-		return
-	}
 	apps, err := s.store.ListAppKeys(ctx)
 	if err != nil {
 		storeError(w, err)
 		return
 	}
 	out := report.FindHygiene(report.HygieneInput{
-		Admins: admins, AgentKeys: agentKeys, Apps: apps, Activity: activity, Events: events,
+		Admins: admins, Apps: apps, Activity: activity, Events: events,
 		Since: since, Until: until, MaxAdmins: maxAdmins, MFARequired: s.rt().mfaRequired,
 	})
 	ids := make([]string, 0, len(out.Findings))

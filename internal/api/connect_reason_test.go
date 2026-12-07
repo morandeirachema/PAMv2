@@ -210,50 +210,6 @@ func TestADesktopNeedsItsJustification(t *testing.T) {
 	}
 }
 
-// TestAnAgentCannotTypeAJustification: an AI agent's tool call has nobody to
-// type a reason, so a reason-required target refuses it — the same rule that
-// refuses a database client.
-func TestAnAgentCannotTypeAJustification(t *testing.T) {
-	fake := &fakeWinRM{result: winrm.Result{Stdout: "ok\r\n"}}
-	srv, st := newTestServerOpts(t, nil, brokerOpts(t, fake, brokerRules))
-	seedWinRMTarget(t, srv, "win-life", "vaulted-pw")
-	_, tok := mintAgent(t, srv, "deploy-bot", "team", nil)
-	if code, body := callTool(t, srv, tok, "win-life"); code != http.StatusOK || !strings.Contains(string(body), "ok") {
-		t.Fatalf("the agent's call before the flag: %d %s", code, body)
-	}
-
-	// Turn the flag on for that target.
-	_, data := do(t, srv, http.MethodGet, "/api/targets", testAPIKey, nil)
-	var tid int64
-	for _, row := range jsonArray(t, data) {
-		if row["name"] == "win-life" {
-			tid = int64(row["id"].(float64))
-		}
-	}
-	if code, body := do(t, srv, http.MethodPut, fmt.Sprintf("/api/targets/%d", tid), testAPIKey, map[string]any{
-		"name": "win-life", "host": "10.0.0.5", "port": 5986, "os_type": "windows", "protocol": "winrm", "require_reason": true,
-	}); code != http.StatusOK {
-		t.Fatalf("update target: %d %s", code, body)
-	}
-	fake.gotCmd = ""
-	_, body := callTool(t, srv, tok, "win-life")
-	if fake.gotCmd != "" {
-		t.Fatalf("an agent's command ran on a target that requires a justification: %s", body)
-	}
-	if !strings.Contains(string(body), "justification") {
-		t.Fatalf("the refusal does not say why: %s", body)
-	}
-	found := false
-	for _, e := range auditRows(t, st, "session.denied") {
-		if strings.Contains(e.Detail, "target:win-life reason:justification-required via:agent-broker") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("no session.denied row for the agent's refused call")
-	}
-}
-
 // TestAnSSHCertificateNeedsItsJustification closes the door Phase 301 left
 // open. An operator certificate is the one artifact that reaches a target
 // off-proxy, so a target that requires a reason must not sign one without

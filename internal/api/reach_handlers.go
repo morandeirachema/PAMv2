@@ -1,21 +1,18 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
-// maxReachSubjectLen bounds the subject a caller may ask about. A SPIFFE ID is
-// the longest legitimate value (an agent's canonical name IS its SVID subject),
-// so this matches the cap the agent paths already use.
-const maxReachSubjectLen = maxSPIFFEIDLen
+// maxReachSubjectLen bounds the subject a caller may ask about: a person's
+// name, or an agent's, which the agent broker names.
+const maxReachSubjectLen = 512
 
 // reachTarget is one reachable target as the API reports it: the target's
 // identity, why the subject reaches it, and — for a grant that came through a
@@ -88,32 +85,6 @@ const (
 	// blockedDeactivated: a local user with active=false (SCIM deprovisioning),
 	// whose token auth.Resolver.Resolve refuses outright.
 	blockedDeactivated = "deactivated"
-	// blockedKeyDisabled: a static agent key revoked or suspended — which is
-	// what a certification campaign's revoke does to one (Phase 175).
-	blockedKeyDisabled = "key_disabled"
-	// blockedKeyExpired: a static agent key past its expires_at (Phase 159).
-	blockedKeyExpired = "key_expired"
-	// blockedQuarantined: the identity is under the agent stop-switch (Phase
-	// 159) — the one containment control that covers every agent kind.
-	blockedQuarantined = "quarantined"
-	// blockedQuarantineUnknown: the quarantine table could not be read, so
-	// whether this agent is stopped is unknown. Reported rather than swallowed —
-	// an empty blocked list means "nothing stops this subject", and a failed read
-	// is not evidence of that.
-	blockedQuarantineUnknown = "quarantine_unknown"
-	// blockedNotEnrolled: an attested identity recorded on sight but claimed by
-	// nobody (Phase 174). Reported ONLY when PAM_BROKER_REQUIRE_ENROLLED_SVID is
-	// on, because that flag is the only thing that turns "unclaimed" into
-	// "refused" — with it off (the default) an unenrolled identity authenticates
-	// perfectly well, and saying otherwise would understate its reach, which is
-	// the failure mode this whole field exists to prevent.
-	blockedNotEnrolled = "not_enrolled"
-	// blockedBudgetZero: an agent key with an explicit per-day budget of ZERO —
-	// not "unset", which is nil and takes the server default, but a deliberate
-	// administrative hard stop of no brokered calls at all (see
-	// store.AgentKey.BudgetPerDay). It stops the subject exactly as a disabled
-	// key does.
-	blockedBudgetZero = "budget_zero"
 )
 
 // subjectReach answers GET /api/access/reach?subject=<name>&kind=user|agent —
@@ -162,16 +133,11 @@ func (s *Server) subjectReach(w http.ResponseWriter, r *http.Request) {
 	var principal *auth.Principal
 
 	if kind == "agent" {
-		// An agent identity is one of two kinds, and BOTH are worth answering
-		// for. A name in neither registry is not an error: "an unenrolled
-		// workload that authenticates reaches these targets" is precisely the
-		// question Phase 174's inventory left open, and refusing to answer it
-		// would hide the ungated targets any agent in the trust domain reaches.
-		// Known:false is how the caller tells the two apart.
-		var blocked []string
-		resp.AgentKind, resp.Owner, resp.Known, blocked = s.lookupAgentSubject(ctx, subject)
-		resp.Blocked = append(resp.Blocked, blocked...)
-		principal = &auth.Principal{Name: subject, Role: auth.RoleAgent}
+		// An agent is the agent broker's since PAMv2's Phase 5, which keeps its
+		// key, its owner and whether it is stopped; this answers what this
+		// server's grants let it reach through the agent broker's door to this
+		// server's targets (AgentDoor), where only a grant reaches.
+		principal = agentPrincipal(subject)
 	} else {
 		u, err := s.store.GetUserByUsername(ctx, subject)
 		if errors.Is(err, store.ErrNotFound) {
@@ -214,7 +180,11 @@ func (s *Server) subjectReach(w http.ResponseWriter, r *http.Request) {
 			resp.Roles = append(resp.Roles, sub.Name)
 		}
 	}
-	reaches, err := auth.ReachableTargets(ctx, s.store, principal, s.rt().ungated)
+	ungated := s.rt().ungated
+	if kind == "agent" {
+		ungated = auth.UngatedDeny // as AgentDoor.Reaches decides
+	}
+	reaches, err := auth.ReachableTargets(ctx, s.store, principal, ungated)
 	if err != nil {
 		storeError(w, err)
 		return
@@ -244,62 +214,4 @@ func (s *Server) subjectReach(w http.ResponseWriter, r *http.Request) {
 		auditField(subject, maxReachSubjectLen), kind, resp.Total,
 		auditField(strings.Join(resp.Blocked, ","), maxReachSubjectLen)))
 	writeJSON(w, http.StatusOK, resp)
-}
-
-// lookupAgentSubject reports which agent registry names this subject, the
-// accountable owner recorded there, whether it was found at all, and every
-// reason its own state stops it using what it may reach. A static key is looked
-// up by name and a SPIFFE-attested identity by its SVID subject, which for that
-// kind IS the agent's canonical name (see agentid.Identity).
-//
-// Registry read failures are treated as "not found": this is descriptive detail
-// on a read-only review, never an authorization decision, so degrading to an
-// unattributed answer is safe where failing the whole query would not be useful.
-// The quarantine check is deliberately made for EVERY subject, known or not —
-// quarantine is keyed by subject name and is the one containment control that
-// covers an agent no registry lists, which is exactly the case where a reviewer
-// most needs to be told.
-func (s *Server) lookupAgentSubject(ctx context.Context, subject string) (agentKind, owner string, known bool, blocked []string) {
-	switch q, err := s.store.IsAgentQuarantined(ctx, subject); {
-	case err != nil:
-		// Quarantine is a CONTAINMENT state, not attribution detail. An
-		// unreadable registry may safely degrade to "no owner recorded"; an
-		// unreadable quarantine table must not degrade to "nothing stops this
-		// agent", which is the reading an absent flag invites. Say it is unknown.
-		blocked = append(blocked, blockedQuarantineUnknown)
-	case q:
-		blocked = append(blocked, blockedQuarantined)
-	}
-	if id, err := s.store.GetAgentIdentity(ctx, subject); err == nil && id != nil {
-		if s.brokerRequireEnrolledSVID && !id.Enrolled {
-			blocked = append(blocked, blockedNotEnrolled)
-		}
-		return "identity", id.Owner, true, blocked
-	}
-	keys, err := s.store.ListAgentKeys(ctx)
-	if err != nil {
-		return "", "", false, blocked
-	}
-	now := time.Now()
-	for i := range keys {
-		if keys[i].Name != subject {
-			continue
-		}
-		// Decomposed from store.AgentKey.Active rather than re-derived: that
-		// method IS the predicate the auth path uses, and a second copy of a
-		// security comparison written by hand is how the two ends up disagreeing
-		// at the boundary instant.
-		if !keys[i].Active(now) {
-			if keys[i].Disabled {
-				blocked = append(blocked, blockedKeyDisabled)
-			} else {
-				blocked = append(blocked, blockedKeyExpired)
-			}
-		}
-		if keys[i].BudgetPerDay != nil && *keys[i].BudgetPerDay == 0 {
-			blocked = append(blocked, blockedBudgetZero)
-		}
-		return "key", keys[i].Owner, true, blocked
-	}
-	return "", "", false, blocked
 }

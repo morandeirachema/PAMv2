@@ -80,26 +80,3 @@ func TestAppKeyFailureThrottledAndAudited(t *testing.T) {
 		t.Fatalf("app auth_failed events = %d, want 2", n)
 	}
 }
-
-// TestAgentKeyFailureThrottledAndAudited proves the same for the AI-agent broker:
-// the per-agent tool-call limiter only applies AFTER a key resolves, so a rejected
-// agent credential was previously neither throttled nor recorded.
-func TestAgentKeyFailureThrottledAndAudited(t *testing.T) {
-	opts := brokerOpts(t, &fakeWinRM{}, brokerRules)
-	opts.AuthRatePerMin = 2
-	srv, st := newTestServerOpts(t, nil, opts)
-	const bad = "not-a-real-agent-token"
-
-	call := map[string]any{"tool": "list_targets", "arguments": map[string]any{}}
-	for i := 0; i < 2; i++ {
-		if code, body := doBearer(t, srv, http.MethodPost, "/v1/tool-calls", bad, call); code != http.StatusUnauthorized {
-			t.Fatalf("attempt %d: status %d body %s, want 401", i+1, code, body)
-		}
-	}
-	if code, body := doBearer(t, srv, http.MethodPost, "/v1/tool-calls", bad, call); code != http.StatusTooManyRequests {
-		t.Fatalf("attempt 3: status %d body %s, want 429", code, body)
-	}
-	if n := countAuthFailures(t, st, "agent", bad); n != 2 {
-		t.Fatalf("agent auth_failed events = %d, want 2", n)
-	}
-}

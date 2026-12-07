@@ -37,6 +37,8 @@ spec:
         #   port: 5433
         # - protocol: TCP
         #   port: 1433   # SQL Server session proxy (PAM_MSSQL_ADDR)
+        # - protocol: TCP
+        #   port: 8081   # the agent broker in this process (PAM_POLICY_FILE)
   egress:
     # DNS resolution.
     - to:

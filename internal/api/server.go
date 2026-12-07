@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,13 +16,11 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/morandeirachema/pamv2/internal/agentid"
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/analytics"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/banner"
-	"github.com/morandeirachema/pamv2/internal/broker"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/guacd"
 	"github.com/morandeirachema/pamv2/internal/icap"
@@ -30,7 +29,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/metrics"
 	"github.com/morandeirachema/pamv2/internal/oidc"
 	"github.com/morandeirachema/pamv2/internal/oncall"
-	"github.com/morandeirachema/pamv2/internal/policy"
 	"github.com/morandeirachema/pamv2/internal/posture"
 	"github.com/morandeirachema/pamv2/internal/probe"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
@@ -426,90 +424,21 @@ type Options struct {
 	// GET /api/audit/head, so an auditor can detect tail truncation. nil disables
 	// the endpoint.
 	AuditSignKey ed25519.PrivateKey
-	// BrokerPolicy (optional) enables the AI-agent access broker (Phase 13). When
-	// non-nil the broker routes are served; BrokerAuditKey (32 bytes) and
-	// BrokerAuditSignKey are then required for the tamper-evident audit chain.
-	BrokerPolicy       *policy.Engine
-	BrokerAuditKey     []byte
-	BrokerAuditSignKey ed25519.PrivateKey
-	// BrokerTokenTTL is how long a single-use approval resume token stays valid
-	// (default 15m). BrokerMaxArgBytes caps a tool call's serialized arguments (0
-	// = uncapped). BrokerRatePerMin rate-limits tool calls per agent (0 = off).
-	BrokerTokenTTL    time.Duration
-	BrokerMaxArgBytes int
-	// BrokerMaxResultBytes caps how much of a tool's RESULT reaches the agent
-	// (0 = unbounded). The stored transcript keeps the full output either way.
-	BrokerMaxResultBytes int
-	// BrokerBudgetPerDay is the default cumulative cap on brokered tool calls per
-	// agent over a rolling 24 hours (0 = unlimited). A per-agent budget on the
-	// key overrides it. A rate limit bounds bursts; this bounds the total.
-	BrokerBudgetPerDay int
-	// BrokerRequireEnrolledSVID refuses an SVID-authenticated agent whose SPIFFE
-	// ID has no enrolled row in agent_identities (Phase 174). Off by default:
-	// with it off PAMv1 records every identity it sees so the inventory builds
-	// itself, and with it on the trust domain's word stops being sufficient on
-	// its own.
-	BrokerRequireEnrolledSVID bool
-	// BrokerRequireKnownOwner refuses a broker approval when the calling agent's
-	// owner is not a PAMv1 user, rather than auditing it as unverified (Phase
-	// 176). Off by default.
-	BrokerRequireKnownOwner bool
-	// BrokerPostureRequired extends the posture webhook to agent identities
-	// (Phase 180). Off by default; needs PostureAttestor to be configured too.
-	BrokerPostureRequired bool
-	// BrokerMaxCallsPerToken caps how many brokered calls may be spent while
-	// presenting ONE token, keyed on its `jti` (Phase 209). 0 = off. It is a
-	// separate control from BrokerBudgetPerDay, not a replacement: the budget
-	// bounds an agent's day, this bounds a single credential's whole life.
-	// Identities that carry no token id (static agent keys) are unaffected.
-	BrokerMaxCallsPerToken int
 	// DoubleLockMinLength raises the minimum DoubleLock password length above the
 	// built-in floor (PAM_DOUBLELOCK_MIN_LENGTH). 0 uses the floor.
 	DoubleLockMinLength int
-	// BrokerRequirePoP refuses an SVID-authenticated agent whose token carries no
-	// RFC 7800 `cnf` binding (Phase 206) — i.e. it makes sender-constrained
-	// tokens mandatory rather than available. Off by default, because turning it
-	// on breaks every unbound token a deployment already issued.
-	//
-	// It is scoped to SVIDs on purpose: a STATIC agent key has no claims and so
-	// can carry no confirmation, and requiring one of it would not make it
-	// sender-constrained — it would only turn that identity kind off by a side
-	// door. The way to stop accepting bearer agent keys is to stop configuring
-	// them.
-	BrokerRequirePoP bool
+	// BrokerAuditKey and BrokerAuditSignKey (and the rotated-out
+	// BrokerAuditSignPrevKeys) are the keys of the chain this server's own
+	// broker wrote until PAMv2's Phase 5. Given, the chain is read: its rows
+	// listed and verified and its head signed (GET /v1/audit…), until Phase 6
+	// makes the two trails one. Nothing writes it any more.
+	BrokerAuditKey          []byte
+	BrokerAuditSignKey      ed25519.PrivateKey
+	BrokerAuditSignPrevKeys []ed25519.PublicKey
 	// AgentBrokerURL is the agent broker's console (PAM_AGENT_BROKER_URL,
 	// PAMv2's Phase 4): /api/me names it to a person, whose console opens it
 	// with their key. Empty offers nothing.
 	AgentBrokerURL string
-	// BrokerPublicURL is the base URL agents address this broker at, e.g.
-	// "https://pam.example.com". It is what an RFC 9449 proof's `htu` claim is
-	// compared against; unset derives it from each request, which is wrong behind
-	// a TLS-terminating proxy (the request arrives as plain http on an internal
-	// name, while the client signed the external https one).
-	BrokerPublicURL  string
-	BrokerRatePerMin int
-	// BrokerCheckpointEvery emits a signed in-chain audit checkpoint every N broker
-	// events (0 = off). BrokerAuditSignPrevKeys are rotated-out ed25519 public keys
-	// still trusted to verify older checkpoints during a signing-key rotation
-	// overlap (Phase 27).
-	BrokerCheckpointEvery   int
-	BrokerAuditSignPrevKeys []ed25519.PublicKey
-	// BrokerSVIDVerifier (optional) accepts SPIFFE JWT-SVIDs in addition to static
-	// agent keys (Phase 13d); nil = static keys only.
-	BrokerSVIDVerifier agentid.Verifier
-	// BrokerTokenSignKey (optional) enables the RFC 8693 token-exchange endpoint
-	// (Phase 57): the ed25519 key the broker signs delegated JWT-SVIDs with. Nil
-	// leaves POST /v1/token unmounted — PAMv1 then verifies delegation without
-	// issuing it, which is what Phases 13–56 did. BrokerExchangeTTL bounds an
-	// issued token (it is additionally capped by the delegator's own expiry).
-	BrokerTokenSignKey ed25519.PrivateKey
-	BrokerExchangeTTL  time.Duration
-	// BrokerAudience and BrokerMaxDelegation mirror what the SVID verifier was
-	// built with, so a minted token carries the audience the ingress requires and
-	// the same delegation-depth cap is applied at mint time, not only on the next
-	// presentation.
-	BrokerAudience      string
-	BrokerMaxDelegation int
 	// CA (optional) is the Zero Standing Privilege SSH certificate authority
 	// (Phase 22). When set, GET /api/ca/ssh publishes its public key so operators
 	// can install it in a target's TrustedUserCAKeys; nil disables ZSP. It also
@@ -716,53 +645,13 @@ type Server struct {
 	reconfigure func(context.Context) (*RuntimeConfig, error)
 	// auditSignKey signs primary-audit checkpoints (GET /api/audit/head); nil disables it.
 	auditSignKey ed25519.PrivateKey
-	// AI-agent access broker (Phase 13); nil unless a policy file is configured.
-	broker        *broker.Broker
-	agentVerifier agentid.Verifier
-	// exchanger mints delegated JWT-SVIDs (Phase 57, RFC 8693); nil unless
-	// PAM_BROKER_TOKEN_EXCHANGE is on, which also gates POST /v1/token.
-	exchanger     *agentid.Exchanger
-	auditChain    *auditchain.Chain
-	brokerLimiter *ratelimit.Limiter // per-agent tool-call rate limit (Phase 13)
-	// brokerBudgetPerDay is the default cumulative per-agent call budget over a
-	// rolling 24h (0 = unlimited); a per-agent value on the key overrides it.
-	brokerBudgetPerDay int
-	// brokerRequireEnrolledSVID refuses an SVID whose SPIFFE ID has no enrolled
-	// row (Phase 174). Read on the agent authentication path.
-	brokerRequireEnrolledSVID bool
-	// brokerRequireKnownOwner refuses an approval whose agent owner matches no
-	// PAMv1 user (Phase 176). Read on the approval-decision path.
-	brokerRequireKnownOwner bool
-	// brokerPostureRequired asks the posture webhook about the calling agent
-	// (Phase 180). Read on the agent authentication path.
-	brokerPostureRequired bool
-	// brokerRequirePoP makes an RFC 7800 binding mandatory for SVID-authenticated
-	// agents (Phase 206); brokerPublicURL is the origin a proof's `htu` is
-	// checked against ("" = derive it from the request). popChecker verifies the
-	// proofs and remembers them so none is accepted twice; nil unless the broker
-	// is enabled.
-	// brokerMaxCallsPerToken caps calls spent under one token's `jti` (Phase
-	// 209); 0 = off. Read on the same path as the daily budget.
-	brokerMaxCallsPerToken int
-	// parkedSpends maps a parked call's id to the budget reservation it holds
-	// (Phase 219), so the reservation can be settled when the call ends without
-	// executing — denied by the approver, withdrawn, or expired. Parked calls
-	// live in this replica's broker memory, and so does this.
-	parkedSpends sync.Map
+	// auditChain reads the chain this server's own broker wrote until PAMv2's
+	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
+	// until Phase 6 makes the trails one; nil when its keys are not given.
+	auditChain *auditchain.Chain
 	// doubleLockMin is the configured minimum DoubleLock password length (H-3);
 	// the effective minimum is never below the built-in floor.
-	doubleLockMin    int
-	brokerRequirePoP bool
-	brokerPublicURL  string
-	popChecker       *agentid.ProofChecker
-	// svidSeen damps the inventory's last-seen writes to one per identity per
-	// sightingInterval (Phase 176). Keyed by SPIFFE ID; values are time.Time.
-	svidSeen sync.Map
-	// svidSeenN counts svidSeen's entries so the damper can be bounded; it is a
-	// hint, not a ledger — a racy over- or under-count only shifts when the map
-	// is dropped, never what the damper decides.
-	svidSeenN   atomic.Int64
-	mcpSessions *mcpSessionRegistry // open MCP SSE streams for elicitation (Phase 27)
+	doubleLockMin int
 }
 
 // RuntimeConfig is the set of settings PUT /api/config can change without a
@@ -1062,8 +951,12 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 	if s.sessions != nil {
 		s.metrics.SetActiveSessionsSource(func() int { return len(s.sessions.List()) })
 	}
-	if err := s.setupBroker(opts); err != nil {
-		return nil, err
+	if opts.BrokerAuditKey != nil {
+		chain, err := auditchain.New(context.Background(), opts.BrokerAuditKey, opts.BrokerAuditSignKey, s.store)
+		if err != nil {
+			return nil, fmt.Errorf("api: the broker's audit chain: %w", err)
+		}
+		s.auditChain = chain.WithRotation(opts.BrokerAuditSignPrevKeys...)
 	}
 	s.routes()
 	s.handler = s.withAccessLog(s.withSourceAllowlist(s.withSecurityHeaders(s.mux)))

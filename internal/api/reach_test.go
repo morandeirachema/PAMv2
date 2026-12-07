@@ -3,11 +3,12 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
+	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -176,50 +177,6 @@ func TestSubjectReach(t *testing.T) {
 	}
 }
 
-// TestSubjectReachAgent covers the agent side, including the case Phase 174's
-// inventory left open: a workload nobody has enrolled still reaches every
-// ungated target, and the answer must say so rather than refuse the question.
-func TestSubjectReachAgent(t *testing.T) {
-	srv, st := newTestServerStore(t)
-	seedReachEstate(t, st)
-
-	status, body := do(t, srv, http.MethodGet,
-		"/api/access/reach?subject=spiffe://example.org/ns/prod/sa/planner&kind=agent", testAPIKey, nil)
-	if status != http.StatusOK {
-		t.Fatalf("reach(agent): status %d body %s", status, body)
-	}
-	var unknown reachAnswer
-	if err := json.Unmarshal(body, &unknown); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if unknown.Known {
-		t.Errorf("an unregistered SPIFFE ID must be reported as unknown: %+v", unknown)
-	}
-	if unknown.Total != 1 || unknown.Targets[0].Via != "open" {
-		t.Errorf("an unknown agent reaches what nothing gates: %+v", unknown)
-	}
-
-	// Once registered, the same question names the accountable owner.
-	if err := st.CreateAgentIdentity(context.Background(), &store.AgentIdentity{
-		SPIFFEID: "spiffe://example.org/ns/prod/sa/planner", Owner: "alice",
-		Enrolled: true, CreatedBy: "test",
-	}); err != nil {
-		t.Fatalf("CreateAgentIdentity: %v", err)
-	}
-	status, body = do(t, srv, http.MethodGet,
-		"/api/access/reach?subject=spiffe://example.org/ns/prod/sa/planner&kind=agent", testAPIKey, nil)
-	if status != http.StatusOK {
-		t.Fatalf("reach(registered agent): status %d body %s", status, body)
-	}
-	var known reachAnswer
-	if err := json.Unmarshal(body, &known); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !known.Known || known.AgentKind != "identity" {
-		t.Errorf("a registered SPIFFE identity should be found: %+v", known)
-	}
-}
-
 // TestSubjectReachAuthz pins the gate and the argument validation: the review is
 // a CapReadAudit read, and a subject is required.
 func TestSubjectReachAuthz(t *testing.T) {
@@ -238,16 +195,6 @@ func TestSubjectReachAuthz(t *testing.T) {
 	}
 }
 
-// hasBlocked reports whether a reason appears in an answer's blocked list.
-func hasBlocked(a reachAnswer, reason string) bool {
-	for _, b := range a.Blocked {
-		if b == reason {
-			return true
-		}
-	}
-	return false
-}
-
 // getReach asks the review route and decodes the answer, failing the test on
 // anything but 200.
 func getReach(t *testing.T, srv *httptest.Server, query string) reachAnswer {
@@ -263,165 +210,30 @@ func getReach(t *testing.T, srv *httptest.Server, query string) reachAnswer {
 	return a
 }
 
-// TestSubjectReachBlocked pins the half of the answer that says the count
-// OVERSTATES what the subject can do today (Phase 191).
-//
-// Every case here used to report a clean list of reachable targets with nothing
-// marking it: an auditor holds no capability that can use a target at all, a
-// SCIM-deprovisioned user's token no longer resolves, a revoked or expired agent
-// key no longer authenticates, and a quarantined identity is stopped outright.
-// The targets are still reported in each case — a suspended account's grants are
-// still grants — but a reviewer has to be told, because these are the states in
-// which the bare total is wrong in the dangerous direction.
-func TestSubjectReachBlocked(t *testing.T) {
-	srv, st := newTestServerStore(t)
-	seedReachEstate(t, st)
-	ctx := context.Background()
-
-	// A user with grants and the capability to use them: nothing blocks it.
-	seedUser(t, srv, "reach-alice", "user")
-	if a := getReach(t, srv, "subject=reach-alice"); len(a.Blocked) != 0 {
-		t.Errorf("an ordinary user should have nothing blocking it: %v", a.Blocked)
+// TestSubjectReachAgentThroughGrants (PAMv2's Phase 5): an agent is the agent
+// broker's, which reaches this server's targets through this server's agent
+// door, where only a grant reaches; the review answers by the same rule, so a
+// target nothing gates is not counted as an agent's.
+func TestSubjectReachAgentThroughGrants(t *testing.T) {
+	srv, _ := newTestServerOpts(t, nil, api.Options{})
+	for _, name := range []string{"granted", "ungated"} {
+		if code, body := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
+			"name": name, "host": "10.0.0.1", "port": 22, "os_type": "linux", "protocol": "ssh",
+		}); code != http.StatusCreated {
+			t.Fatalf("target %s: %d %s", name, code, body)
+		}
 	}
-
-	// An auditor "reaches" every ungated target and every auditor-role grant,
-	// and can act on none of them: it holds read_inventory and read_audit only.
-	seedUser(t, srv, "reach-auditor", "auditor")
-	aud := getReach(t, srv, "subject=reach-auditor")
-	if !hasBlocked(aud, "no_usable_capability") {
-		t.Errorf("an auditor cannot use any target it reaches: %+v", aud)
+	if code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/grants", targetID(t, srv, "granted")), testAPIKey,
+		map[string]any{"subject_type": "user", "subject": "bot"}); code != http.StatusCreated {
+		t.Fatalf("grant: %d %s", code, body)
 	}
-	if aud.Total == 0 {
-		t.Errorf("the standing entitlement is still reported, only annotated: %+v", aud)
+	a := getReach(t, srv, "subject=bot&kind=agent")
+	if a.Kind != "agent" || a.Total != 1 || a.Targets[0].Target != "granted" {
+		t.Fatalf("an agent's reach: %+v", a)
 	}
-
-	// SCIM deprovisioning: the row survives so re-activating restores access,
-	// which is exactly why the entitlement is still listed — and why it must
-	// not read as live.
-	seedUser(t, srv, "reach-gone", "user")
-	u, err := st.GetUserByUsername(ctx, "reach-gone")
-	if err != nil {
-		t.Fatalf("GetUserByUsername: %v", err)
-	}
-	if err := st.UpdateUserActive(ctx, u.ID, false); err != nil {
-		t.Fatalf("UpdateUserActive: %v", err)
-	}
-	if a := getReach(t, srv, "subject=reach-gone"); !hasBlocked(a, "deactivated") {
-		t.Errorf("a deprovisioned user must be flagged: %+v", a)
-	}
-
-	// A revoked static key — what a certification campaign's revoke produces.
-	revoked := &store.AgentKey{Name: "reach-revoked", Owner: "alice", TokenHash: "reach-h1"}
-	if err := st.CreateAgentKey(ctx, revoked); err != nil {
-		t.Fatalf("CreateAgentKey: %v", err)
-	}
-	if err := st.SetAgentKeyDisabled(ctx, revoked.ID, true); err != nil {
-		t.Fatalf("SetAgentKeyDisabled: %v", err)
-	}
-	a := getReach(t, srv, "subject=reach-revoked&kind=agent")
-	if !a.Known || a.AgentKind != "key" || !hasBlocked(a, "key_disabled") {
-		t.Errorf("a revoked agent key must be found AND flagged: %+v", a)
-	}
-
-	// A key past its hard end date.
-	past := time.Now().Add(-time.Hour)
-	if err := st.CreateAgentKey(ctx, &store.AgentKey{
-		Name: "reach-expired", Owner: "alice", TokenHash: "reach-h2", ExpiresAt: &past,
-	}); err != nil {
-		t.Fatalf("CreateAgentKey(expired): %v", err)
-	}
-	if a := getReach(t, srv, "subject=reach-expired&kind=agent"); !hasBlocked(a, "key_expired") {
-		t.Errorf("an expired agent key must be flagged: %+v", a)
-	}
-
-	// Quarantine is checked for EVERY agent subject, including one no registry
-	// lists — that is the case where a reviewer most needs to be told, since
-	// there is no row anywhere else to carry the state.
-	if err := st.QuarantineAgent(ctx, &store.AgentQuarantine{
-		Subject: "reach-stopped", Reason: "test", CreatedBy: "test",
-	}); err != nil {
-		t.Fatalf("QuarantineAgent: %v", err)
-	}
-	q := getReach(t, srv, "subject=reach-stopped&kind=agent")
-	if q.Known {
-		t.Errorf("this subject is in no registry: %+v", q)
-	}
-	if !hasBlocked(q, "quarantined") {
-		t.Errorf("a quarantined agent must be flagged even when unknown: %+v", q)
-	}
-
-	// An agent key with an explicit per-day budget of ZERO: not "unset" (nil,
-	// which takes the server default) but a deliberate hard stop of no calls at
-	// all. It stops the subject exactly as a disabled key does.
-	zero := 0
-	if err := st.CreateAgentKey(ctx, &store.AgentKey{
-		Name: "reach-nobudget", Owner: "alice", TokenHash: "reach-h3", BudgetPerDay: &zero,
-	}); err != nil {
-		t.Fatalf("CreateAgentKey(zero budget): %v", err)
-	}
-	if a := getReach(t, srv, "subject=reach-nobudget&kind=agent"); !hasBlocked(a, "budget_zero") {
-		t.Errorf("a zero-budget agent key must be flagged: %+v", a)
-	}
-
-	// An attested identity PAMv1 recorded on sight and nobody has claimed.
-	// SeeAgentIdentity is the path that builds that row; enrolment is what
-	// claiming it means (an operator-registered identity is enrolled already).
-	//
-	// With PAM_BROKER_REQUIRE_ENROLLED_SVID OFF — the default — being unenrolled
-	// blocks NOTHING: that identity authenticates and reaches every ungated
-	// target, which is exactly the finding this review exists to surface. Saying
-	// it is blocked would understate its reach, the one direction this whole
-	// field is meant to prevent.
-	if _, err := st.SeeAgentIdentity(ctx, "spiffe://example.org/ns/prod/sa/seen", time.Now()); err != nil {
-		t.Fatalf("SeeAgentIdentity: %v", err)
-	}
-	if a := getReach(t, srv, "subject=spiffe://example.org/ns/prod/sa/seen&kind=agent"); hasBlocked(a, "not_enrolled") {
-		t.Errorf("with enrollment not required, unenrolled blocks nothing: %+v", a)
-	}
-}
-
-// TestSubjectReachNotEnrolledOnlyWhenRequired is the other half: the same
-// identity, on a deployment that actually refuses unenrolled SVIDs. The flag is
-// what turns "unclaimed" into "stopped", so it is what the flag must follow.
-func TestSubjectReachNotEnrolledOnlyWhenRequired(t *testing.T) {
-	// The flag lives on the broker wiring, which setupBroker skips entirely when
-	// no policy is supplied — so a broker-enabled options set is what actually
-	// turns it on.
-	opts := brokerOpts(t, &fakeWinRM{}, toolsetRules)
-	opts.BrokerRequireEnrolledSVID = true
-	srv, st := newTestServerOpts(t, nil, opts)
-	seedReachEstate(t, st)
-	ctx := context.Background()
-
-	if _, err := st.SeeAgentIdentity(ctx, "spiffe://example.org/ns/prod/sa/seen", time.Now()); err != nil {
-		t.Fatalf("SeeAgentIdentity: %v", err)
-	}
-	if a := getReach(t, srv, "subject=spiffe://example.org/ns/prod/sa/seen&kind=agent"); !hasBlocked(a, "not_enrolled") {
-		t.Errorf("with enrollment required, an unclaimed identity is stopped: %+v", a)
-	}
-}
-
-// TestSubjectReachExpiryBoundary pins the expiry comparison against the one the
-// auth path uses. store.AgentKey.Active treats now == ExpiresAt as expired
-// (now.Before(exp) is false), so a hand-written ExpiresAt.Before(now) would
-// disagree at exactly that instant — which is why the handler decomposes
-// Active rather than re-deriving it.
-func TestSubjectReachExpiryBoundary(t *testing.T) {
-	srv, st := newTestServerStore(t)
-	seedReachEstate(t, st)
-	ctx := context.Background()
-
-	exp := time.Now().Add(-time.Nanosecond)
-	if err := st.CreateAgentKey(ctx, &store.AgentKey{
-		Name: "reach-edge", Owner: "alice", TokenHash: "reach-h4", ExpiresAt: &exp,
-	}); err != nil {
-		t.Fatalf("CreateAgentKey: %v", err)
-	}
-	a := getReach(t, srv, "subject=reach-edge&kind=agent")
-	if !hasBlocked(a, "key_expired") {
-		t.Errorf("a key at or past its expiry must be flagged: %+v", a)
-	}
-	if hasBlocked(a, "key_disabled") {
-		t.Errorf("expired is not disabled — the two reasons must stay distinct: %+v", a)
+	// A person with connect still reaches the target nothing gates.
+	seedUser(t, srv, "uma", "user")
+	if u := getReach(t, srv, "subject=uma"); u.Total != 1 || u.Targets[0].Target != "ungated" {
+		t.Fatalf("a person's reach: %+v", u)
 	}
 }
