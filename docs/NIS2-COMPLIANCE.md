@@ -109,8 +109,7 @@ curl -H "X-API-Key: $PAM_API_KEY" \
   audit event from a **durable cursor** as RFC 5424 syslog, ArcSight **CEF** or
   QRadar **LEEF 2.0**, over UDP, TCP or **TLS** (`PAM_AUDIT_FORWARD_CA` pins the
   collector and fails closed). The cursor survives restarts, so a collector
-  outage delays evidence rather than losing it, and one forwarder runs per
-  cluster under a Postgres leader lock. `GET /api/audit/ocsf` additionally serves
+  outage delays evidence rather than losing it, and one replica streams under a lease in the settings. `GET /api/audit/ocsf` additionally serves
   the trail as **OCSF** for platforms that expect it.
 - **Or collect:** operational logs remain structured JSON on stdout, tagged by
   service, shippable with your platform's collector (a Kubernetes DaemonSet,
@@ -143,6 +142,7 @@ A minimal record an operator can keep alongside PAMv2 (Art. 21(2)(a)):
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4a: one replica streams under a lease. |
 | 2026-12-07 | Phase 6, step 3a: the trail is chained always; retention archives only. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

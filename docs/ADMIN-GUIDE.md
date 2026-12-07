@@ -4203,9 +4203,12 @@ tracks a **durable cursor** (the last event it delivered, persisted in the
 settings table), so a restart resumes exactly where it left off — no gap, no
 replay — and a collector outage just means the backlog is delivered once it comes
 back (the cursor only advances after a successful send). In a multi-replica
-deployment the forwarder runs under the same **leader lock** as the other
-background workers, so you get one stream, not one per pod. Enabling it starts
-from the current head (it does not flood the SIEM with all prior history).
+deployment one replica streams, under a **lease** in the settings table that the others
+take over when it lapses (the agent broker's engine since PAMv2's Phase 6), so you get one
+stream, not one per pod. Enabling it starts from the current head (it does not flood the
+SIEM with all prior history). A collector that keeps failing is recorded in the trail
+(`siem.export_failed`, `siem.export_recovered`) and alerted, with a backoff of up to five
+minutes between attempts.
 
 **What a SIEM rule matches on.** Every record names its source as `PAMv1`, the
 predecessor's name, which the event formats kept: the CEF header is
@@ -6089,6 +6092,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4a: the SIEM stream runs on the one engine (a lease, a kept connection, failure rows and alerts). |
 | 2026-12-07 | Phase 6, step 3c: `-rotate-kek` records its intent first. |
 | 2026-12-07 | Phase 6, step 3b: the trail's head follows the agent broker's signer lineage and answers it. |
 | 2026-12-07 | Phase 6, step 3a: the audit trail is chained always; the head and verify answers; retention archives only. |
