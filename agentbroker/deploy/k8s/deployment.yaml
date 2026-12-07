@@ -67,8 +67,8 @@ spec:
             # - { name: PAM_SIEM_URL, value: "https://collector.example/ingest" }
             # - { name: PAM_SIEM_TOKEN_FILE, value: /var/run/secrets/siem/token }
             # - { name: PAM_SIEM_SYSLOG, value: "tls://syslog.example:6514" }
-                        # Share the server's database (PAMv2's Phase 3): point PAM_DATABASE_URL in the Secret
-            # at it, and keep every agent broker table in a schema of its own.
+                                    # Every table lives in the schema broker, or the one named here. To share the
+            # server's database (PAMv2's Phase 3), point PAM_DATABASE_URL in the Secret at it.
             # - { name: PAM_DATABASE_SCHEMA, value: broker }
             # The vault's root key outside this pod (by default it is the local key,
             # PAM_MASTER_KEY in the Secret): HashiCorp Vault Transit or AWS KMS, with the

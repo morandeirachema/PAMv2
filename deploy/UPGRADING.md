@@ -140,32 +140,6 @@ prefixes. The tool descriptions an agent reads name PAMv2 now: an MCP client tha
 descriptions it was first shown sees them change once. Every name listed under "What keeps"
 above stays as it is.
 
-## Phase 3, step 1: one database
-
-Both programs can now run against one PostgreSQL database: the server in its default schema, the
-agent broker in a schema of its own, which `PAM_DATABASE_SCHEMA` names and the agent broker
-creates. Nothing has to change: without the setting the agent broker stays where it is. To move
-an existing agent broker database into the server's, with the agent broker stopped:
-
-```bash
-# 1. Restore the agent broker's database into a scratch database, and rename its schema there.
-pg_dump --format=custom --no-owner --dbname="$BROKER_DATABASE_URL" > broker.dump
-createdb broker_move
-pg_restore --no-owner --dbname=broker_move broker.dump
-psql --dbname=broker_move -c 'ALTER SCHEMA public RENAME TO broker'
-# 2. Copy that schema into the server's database, as the role the agent broker will connect as.
-pg_dump --format=custom --no-owner --schema=broker --dbname=broker_move \
-  | pg_restore --no-owner --role="$BROKER_ROLE" --dbname="$SERVER_DATABASE_URL"
-dropdb broker_move
-# 3. Point the agent broker at the server's database, in that schema, and start it.
-#    PAM_DATABASE_URL=$SERVER_DATABASE_URL  PAM_DATABASE_SCHEMA=broker
-```
-
-The agent broker checks at start that every secret it holds opens, so a copy that lost a row's
-envelope does not start quietly. Its own database can be dropped once it runs from the shared one.
-Both programs still keep separate tables, keys and migration histories: the next steps of
-Phase 3 merge them.
-
 ## Phase 2: one vault
 
 The agent broker seals its secrets with the server's vault. **Nothing has to change at the
@@ -185,3 +159,38 @@ sealed before (a `v1:` token) still opens. Afterwards:
 3. **The root key can leave the host.** `PAM_KEK_PROVIDER=vault-transit` or `aws-kms`, with the
    server's `PAM_KEK_*` settings (the agent broker's `deploy/k8s/deployment.yaml` lists them),
    puts it in Vault Transit or AWS KMS. Get there with a rotation to that provider.
+
+## Phase 3, step 1: one database
+
+Both programs can run against one PostgreSQL database: the server in its default schema, the
+agent broker in a schema of its own (step 2). To move an agent broker database into the
+server's, start the agent broker once on this release first, so that its tables are in its
+schema, then stop it and copy that schema across, as the role it will connect as:
+
+```bash
+pg_dump --format=custom --no-owner --schema=broker --dbname="$BROKER_DATABASE_URL" \
+  | pg_restore --no-owner --role="$BROKER_ROLE" --dbname="$SERVER_DATABASE_URL"
+# then point the agent broker at the server's database: PAM_DATABASE_URL=$SERVER_DATABASE_URL
+```
+
+The agent broker checks at start that every secret it holds opens, so a copy that lost a row's
+envelope does not start quietly. Its own database can be dropped once it runs from the shared one.
+Both programs still keep separate tables, keys and migration histories: the next steps of
+Phase 3 merge them.
+
+## Phase 3, step 2: the agent broker's own schema
+
+The agent broker's tables now live in a schema of their own, `broker` unless
+`PAM_DATABASE_SCHEMA` names another (never `public`: the tables both programs will share go
+there). A database written before keeps them in the default schema until the agent broker's
+first start on this release moves them, with their rows and the migration history, in one
+transaction and before anything else runs; a second start moves nothing.
+
+- **Back the database up first**, as before any upgrade.
+- **The agent broker's database role needs the right to create a schema**, which a database's
+  owner has: the compose file's role and a CloudNativePG application user own their databases. A
+  role without it fails the first start with the error PostgreSQL gives, and nothing moves;
+  `GRANT CREATE ON DATABASE <name> TO <role>` gives it.
+- A script or query that reads the agent broker's tables directly names the schema
+  (`broker.audit_events`) or sets `search_path` to it.
+
