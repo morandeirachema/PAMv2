@@ -16,7 +16,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 )
 
-// MergeOptions are what an operator says to `pam-broker -merge-people`.
+// MergeOptions are what an operator says to `pam-server -merge-people`.
 type MergeOptions struct {
 	// Same names the people both programs hold who are one person.
 	Same []string

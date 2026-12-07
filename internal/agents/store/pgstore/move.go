@@ -28,7 +28,8 @@ func (s *Store) inventoryMoved(ctx context.Context) (bool, error) {
 }
 
 // InventoryMoved reports whether the inventory is the server's on this
-// database (PAMv2's Phase 5): pam-broker alone does not run on such a one.
+// database (PAMv2's Phase 5). Until Phase 7, pam-broker alone refused such a
+// database.
 func (s *Store) InventoryMoved() bool { return s.elsewhere.Load() }
 
 // InventoryElsewhere is inventory.Over telling this store its inventory is

@@ -7,30 +7,9 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/config"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
-	"github.com/morandeirachema/pamv2/internal/agents/store"
 )
-
-// siemExporter builds the trail's export to a SIEM (Phase 39) or says why it
-// cannot: an unreadable CA bundle or token file. Fail loud, at start; once
-// running, a SIEM that is down only stops the cursor.
-func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier, version string) (*siem.Exporter, error) {
-	sink, err := SIEMSink(cfg, version)
-	if err != nil {
-		return nil, err
-	}
-	return siem.New(st, siem.Config{
-		Sink:     sink,
-		Product:  "pamvmcp " + version,
-		Batch:    cfg.SIEMBatch,
-		Interval: cfg.SIEMInterval,
-		Timeout:  cfg.SIEMTimeout,
-		LagAlert: cfg.SIEMLagAlert,
-		Alerts:   alerts,
-	})
-}
 
 // SIEMSink is the sink the agent broker's settings name (PAM_SIEM_URL or
 // PAM_SIEM_SYSLOG): pam-server builds the one stream on it when they are the

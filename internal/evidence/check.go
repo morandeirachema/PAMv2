@@ -11,9 +11,9 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 )
 
-// The offline check both programs run (CheckFile) (pam-server -verify-export and
-// pam-broker -verify-export, PAMv2's Phase 6): read a pack and what the
-// operator archived, verify it, write the report.
+// The offline check (CheckFile) behind pam-server -verify-export (both
+// programs' since PAMv2's Phase 6, pam-server's alone since Phase 7): read a
+// pack and what the operator archived, verify it, write the report.
 
 // ListFlag is a repeatable, comma-separated flag value.
 type ListFlag []string

@@ -593,9 +593,10 @@ type Config struct {
 	// here, never in the console, because it says where people's keys go.
 	AgentBrokerURL string
 	// AgentBrokerListenAddr — PAM_AGENT_BROKER_LISTEN_ADDR — where the agent
-	// broker listens when this process runs it (PAMv2's Phase 5: with
-	// PAM_POLICY_FILE set, as in pam-broker): its own listener, because its API
-	// and this server's share paths. Default ":8081".
+	// broker listens when this process runs it (PAMv2's Phase 5, with
+	// PAM_POLICY_FILE set): since Phase 7 its console and API are this
+	// server's, under /agents/, and this listener is the agents' door, /mcp,
+	// alone. Default ":8081".
 	AgentBrokerListenAddr string
 
 	// WinRMHTTPS uses HTTPS (5986) for WinRM; WinRMInsecure skips TLS verify (dev).

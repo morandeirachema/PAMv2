@@ -2,7 +2,7 @@
 // (PAMv2's Phase 5): in pam-server its targets, credentials and grants are the
 // server's rows, read and written through the server's store in the agent
 // broker's vocabulary, and everything else stays in the agent broker's own
-// store. pam-broker alone keeps an inventory of its own until Phase 7.
+// store. Until Phase 7 pam-broker alone kept an inventory of its own.
 //
 // The agent broker sees only what it serves: targets of its kinds (the
 // server's protocol "kubernetes" is its kind "k8s"; rdp, vnc and telnet are

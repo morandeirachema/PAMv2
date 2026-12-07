@@ -21,7 +21,7 @@ import (
 // accepts only the vaulted password, so an executed call proves the secret
 // was opened from the v1: token; the same token moved onto another row's
 // credential opens nowhere, because it stays bound to the row it was sealed
-// for. (That such a database starts and re-wraps is cmd/pam-broker's
+// for. (That such a database starts and re-wraps is the program package's
 // TestADatabaseFromBeforePhase2.)
 func TestACredentialSealedBeforePhase2ServesACall(t *testing.T) {
 	ctx := context.Background()

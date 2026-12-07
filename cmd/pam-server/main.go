@@ -117,7 +117,7 @@ func main() {
 	confirmDigest := flag.String("confirm", "", "with -merge-people: the digest of the plan you read; moves the people")
 	doRewrap := flag.Bool("rewrap", false, "re-seal every agent broker vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	// The offline check of an evidence pack (GET /api/audit/export?format=pack),
-	// as pam-broker's (PAMv2's Phase 6).
+	// both programs' since PAMv2's Phase 6 and this binary's alone since Phase 7.
 	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export?format=pack) offline and exit 1 unless it verifies")
 	var vx evidence.FileArgs
 	var trust, heads evidence.ListFlag
@@ -157,7 +157,7 @@ func main() {
 		}
 		fmt.Printf("ok: %d rules\n", n)
 	case *mergePeople:
-		if err := program.RunMergePeople("pam-server", *sameNames, *confirmDigest, os.Stdout); err != nil {
+		if err := program.RunMergePeople(*sameNames, *confirmDigest, os.Stdout); err != nil {
 			fatal(err)
 		}
 	case *doRewrap:
@@ -1816,11 +1816,11 @@ func run() error {
 
 // agentBrokerConfig is the agent broker's configuration when this process is
 // to run it (PAMv2's Phase 5): its policy file turns it on, PAM_POLICY_FILE,
-// as in pam-broker, and the rest of its settings are read from the same
-// environment, where a name both programs read means the same thing (the
-// database, the vault, the bootstrap key, TLS, the deny list). nil when it is
-// not to run. It is the one broker: this server's own gave way to it in
-// PAMv2's Phase 5, and its settings refuse the start (config's
+// as it did in pam-broker until Phase 7, and the rest of its settings are
+// read from the same environment, where a name both programs read means the
+// same thing (the database, the vault, the bootstrap key, TLS, the deny list).
+// nil when it is not to run. It is the one broker: this server's own gave way
+// to it in PAMv2's Phase 5, and its settings refuse the start (config's
 // retiredBrokerSettings).
 func agentBrokerConfig(cfg *config.Config) (*agentconfig.Config, error) {
 	if os.Getenv("PAM_POLICY_FILE") == "" {

@@ -120,7 +120,7 @@ func NewKEK(o KEKOptions) (KEK, error) {
 
 // KEKOptionsFromEnv reads a KEK option set from the PAM_<prefix>KEK_* variables
 // and PAM_<prefix>MASTER_KEY: prefix "" for the KEK in use, "NEW_" for the one a
-// rotation moves to (pam-server -rotate-kek, pam-broker -rewrap), so both sides
+// rotation moves to (pam-server -rotate-kek and -rewrap), so both sides
 // of a rotation can be any provider. The provider defaults to "local".
 func KEKOptionsFromEnv(prefix string) KEKOptions {
 	env := func(suffix string) string { return os.Getenv("PAM_" + prefix + suffix) }

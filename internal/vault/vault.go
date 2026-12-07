@@ -9,7 +9,7 @@
 // Both programs use this vault. The agent broker's own vault, until PAMv2's
 // Phase 2, wrote "v1:" tokens: the same envelope, its data key wrapped under
 // PAM_MASTER_KEY with another AAD. A vault built with ReadsV1 still opens them;
-// none writes one, and `pam-broker -rewrap` converts them.
+// none writes one, and `pam-server -rewrap` converts them.
 package vault
 
 import (
