@@ -39,9 +39,9 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/siem"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/web"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // maxBodyBytes bounds every request body the API decodes.

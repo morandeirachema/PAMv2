@@ -13,7 +13,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 const adminKey = "test-admin-key-0123456789"
@@ -100,11 +100,11 @@ func TestInventoryLifecycle(t *testing.T) {
 	resp := h.do("GET", "/api/targets/1/credentials", adminKey, nil, nil)
 	h.want(resp, 200)
 	raw, _ := io.ReadAll(resp.Body)
-	if strings.Contains(string(raw), "hunter2") || strings.Contains(string(raw), "v1:") {
+	if strings.Contains(string(raw), "hunter2") || strings.Contains(string(raw), "v1:") || strings.Contains(string(raw), "v2:") {
 		t.Fatalf("secret material in listing: %s", raw)
 	}
 	c, err := h.st.GetCredential(t.Context(), int64(cred["id"].(float64)))
-	if err != nil || !strings.HasPrefix(c.SecretEnc, "v1:") {
+	if err != nil || !strings.HasPrefix(c.SecretEnc, "v2:") {
 		t.Fatalf("stored credential not vaulted: %+v %v", c, err)
 	}
 	h.want(h.do("POST", "/api/targets/1/credentials", adminKey, map[string]any{"username": "root", "kind": "ssh_key", "secret": "not a key"}, nil), 400)

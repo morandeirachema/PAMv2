@@ -16,7 +16,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/siem"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // cursorWatch records every cursor value a replica wrote, in the order the

@@ -52,8 +52,8 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec"
+	"github.com/morandeirachema/pamv2/internal/vault"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -186,6 +186,22 @@ func openStore(ctx context.Context, cfg *config.Config) (store.Store, error) {
 	return pgstore.Open(octx, cfg.DatabaseURL)
 }
 
+// buildVault opens the KEK the configuration names (local, Vault Transit, AWS
+// KMS or a PKCS#11 HSM: the server's vault and settings) and, with a
+// PAM_MASTER_KEY, also reads the v1: tokens this program sealed under it before
+// PAMv2's Phase 2. They stay readable until -rewrap converts them.
+func buildVault(cfg *config.Config) (*vault.Vault, error) {
+	kek, err := vault.NewKEK(cfg.KEK)
+	if err != nil {
+		return nil, err
+	}
+	v := vault.NewWithKEK(kek)
+	if cfg.MasterKey == "" {
+		return v, nil
+	}
+	return v.ReadsV1(cfg.MasterKey)
+}
+
 // run builds and starts the server, blocking until SIGINT/SIGTERM. The order
 // matters: config → logging → vault → store → resolver → API → listeners.
 func run() error {
@@ -196,7 +212,7 @@ func run() error {
 	log := logging.Setup(cfg.LogLevel, cfg.LogFormat).With("service", "server")
 	log.Info("starting", "version", buildInfo())
 
-	v, err := vault.New(cfg.MasterKey)
+	v, err := buildVault(cfg)
 	if err != nil {
 		return err
 	}
@@ -223,7 +239,7 @@ func run() error {
 	}
 
 	// Custody check (Phase 29): every vault token the store holds must open
-	// under this PAM_MASTER_KEY now, not at the moment an agent needs it.
+	// under this KEK now, not at the moment an agent needs it.
 	if err := startupVaultCheck(ctx, st, v); err != nil {
 		return err
 	}
