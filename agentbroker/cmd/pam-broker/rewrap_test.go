@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"github.com/morandeirachema/pamv2/internal/vault/vaulttest"
 )
@@ -131,11 +133,20 @@ func TestRewrap(t *testing.T) {
 	}
 }
 
-// v1Database builds a store as the agent broker left it before PAMv2's Phase
-// 2: every token v1:, sealed by its own vault under mk. It holds a credential,
-// both keys under custody, a stored outcome and a retained result, and returns
-// the target and credential ids and the two custody texts.
+// v1Database builds an in-memory store as the agent broker left it before
+// PAMv2's Phase 2; see v1Rows.
 func v1Database(t *testing.T, mk string) (st *memstore.Memstore, targetID, credID int64, hmacText, seedText string) {
+	t.Helper()
+	st = memstore.New()
+	targetID, credID, hmacText, seedText = v1Rows(t, st, mk)
+	return st, targetID, credID, hmacText, seedText
+}
+
+// v1Rows writes into an empty store what the agent broker left before PAMv2's
+// Phase 2: every token v1:, sealed by its own vault under mk. A credential,
+// both keys under custody, a stored outcome and a retained result; it returns
+// the target and credential ids and the two custody texts.
+func v1Rows(t *testing.T, st store.Store, mk string) (targetID, credID int64, hmacText, seedText string) {
 	t.Helper()
 	ctx := context.Background()
 	seal := func(text, aad string) string {
@@ -145,7 +156,6 @@ func v1Database(t *testing.T, mk string) (st *memstore.Memstore, targetID, credI
 		}
 		return tok
 	}
-	st = memstore.New()
 	tg := &store.Target{Name: "web-01", Kind: "ssh", Host: "10.0.0.5"}
 	if err := st.CreateTarget(ctx, tg); err != nil {
 		t.Fatal(err)
@@ -167,7 +177,7 @@ func v1Database(t *testing.T, mk string) (st *memstore.Memstore, targetID, credI
 	if err := st.PutCallResult(ctx, &store.CallResult{CallID: "call-2", SessionID: "sess-a", Agent: "bot", Tool: "ssh_exec", SHA256: "x", Bytes: 15, Sealed: seal(`{"output":"ok"}`, store.CallResultAAD("call-2", "sess-a")), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	return st, tg.ID, credID, hmacText, seedText
+	return tg.ID, credID, hmacText, seedText
 }
 
 // TestADatabaseFromBeforePhase2 is PAMv2's Phase 2 done-when at the store: a
@@ -177,14 +187,43 @@ func v1Database(t *testing.T, mk string) (st *memstore.Memstore, targetID, credI
 // and a second run keeps everything. (That a credential from such a database
 // serves a tool call is api.TestACredentialSealedBeforePhase2ServesACall.)
 func TestADatabaseFromBeforePhase2(t *testing.T) {
-	ctx := context.Background()
 	mk, _ := vault.GenerateMasterKey()
+	databaseFromBeforePhase2(t, memstore.New(), mk)
+}
+
+// TestADatabaseFromBeforePhase2Postgres is the same on PostgreSQL, where the
+// conversion is one transaction. CI's broker-pgstore job provides the
+// database; without PAM_TEST_DATABASE_URL it is skipped.
+func TestADatabaseFromBeforePhase2Postgres(t *testing.T) {
+	url := os.Getenv("PAM_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PAM_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	st, err := pgstore.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mk, _ := vault.GenerateMasterKey()
+	databaseFromBeforePhase2(t, st, mk)
+}
+
+// databaseFromBeforePhase2 fills the empty st as v1Rows does and proves the
+// three things Phase 2 is done on: it starts, its credential still opens (a
+// tool call made with one is the api package's test), and it re-wraps.
+func databaseFromBeforePhase2(t *testing.T, st store.Store, mk string) {
+	t.Helper()
+	ctx := context.Background()
 	plain, _ := vault.New(mk) // reads v2: only
 	v, err := plain.ReadsV1(mk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, targetID, credID, hmacText, seedText := v1Database(t, mk)
+	targetID, credID, hmacText, seedText := v1Rows(t, st, mk)
 	wantKey, _ := auditchain.ParseKeyText(hmacText)
 	wantSign, _ := auditchain.ParseSignSeedText(seedText)
 
