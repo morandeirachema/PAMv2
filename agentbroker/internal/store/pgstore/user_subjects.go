@@ -29,6 +29,16 @@ func (s *Store) UserBySubject(ctx context.Context, issuer, subject string) (*sto
 		FROM user_subjects b JOIN public.users u ON u.id = b.user_id WHERE b.issuer = $1 AND b.subject = $2`, issuer, subject))
 }
 
+// SignedInAs reads the server's record of single sign-on subjects (PAMv2's
+// Phase 4): the name it pinned to (issuer, subject), the most recently seen
+// when a renamed account holds more than one.
+func (s *Store) SignedInAs(ctx context.Context, issuer, subject string) (string, error) {
+	var name string
+	err := s.pool.QueryRow(ctx, `SELECT username FROM public.sso_subjects WHERE issuer = $1 AND subject = $2
+		ORDER BY last_seen DESC, id DESC LIMIT 1`, issuer, subject).Scan(&name)
+	return name, mapErr(err)
+}
+
 func (s *Store) ListUserSubjects(ctx context.Context) ([]store.UserSubject, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+userSubjectCols+` FROM user_subjects ORDER BY id`)
 	if err != nil {
@@ -116,8 +126,15 @@ func (s *Store) RestoreUserSubject(ctx context.Context, p store.Proof) error {
 
 func (s *Store) ProvenAt(ctx context.Context, username, issuer string) (time.Time, error) {
 	var at *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT max(b.proven_at) FROM user_subjects b JOIN public.users u ON u.id = b.user_id WHERE u.username = $1 AND b.issuer = $2 AND b.proven_at IS NOT NULL`,
-		username, issuer).Scan(&at)
+	// A proof here, or a sign-in to the server through that provider, which
+	// verified the same kind of ID token (PAMv2's Phase 4): the latest of
+	// either.
+	err := s.pool.QueryRow(ctx, `SELECT max(t) FROM (
+		SELECT b.proven_at AS t FROM user_subjects b JOIN public.users u ON u.id = b.user_id
+		 WHERE u.username = $1 AND b.issuer = $2 AND b.proven_at IS NOT NULL
+		UNION ALL
+		SELECT s.last_seen FROM public.sso_subjects s WHERE lower(s.username) = lower($1) AND s.issuer = $2
+	) proofs`, username, issuer).Scan(&at)
 	if err != nil {
 		return time.Time{}, err
 	}

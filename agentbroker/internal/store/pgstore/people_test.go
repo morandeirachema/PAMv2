@@ -279,3 +279,49 @@ func TestPeopleFromScratch(t *testing.T) {
 		t.Fatalf("nothing to merge: %+v %v", plan, err)
 	}
 }
+
+// TestTheServersSignInsAreProofsHere (PAMv2's Phase 4): the server's record
+// of single sign-on subjects says, here, who is behind a subject and since
+// when they have proven it: the server verified the provider's ID token. A
+// subject of another issuer, or nobody's, is no one.
+func TestTheServersSignInsAreProofsHere(t *testing.T) {
+	ctx := context.Background()
+	dsn := scratchDatabase(t)
+	st, err := pgstore.OpenIn(ctx, dsn, pgstore.DefaultSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv, err := serverpg.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	const idp = "https://idp.example"
+	t0 := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	if created, err := srv.BindSSOSubject(ctx, &serverstore.SSOSubject{Username: "dana", Source: "oidc", Issuer: idp, Subject: "00u-dana"}, t0); err != nil || !created {
+		t.Fatalf("dana signs in to the server: %v %v", created, err)
+	}
+	if name, err := st.SignedInAs(ctx, idp, "00u-dana"); err != nil || name != "dana" {
+		t.Fatalf("who signed in with the subject: %q %v", name, err)
+	}
+	for _, miss := range [][2]string{{"https://other.example", "00u-dana"}, {idp, "00u-nobody"}} {
+		if name, err := st.SignedInAs(ctx, miss[0], miss[1]); !errors.Is(err, store.ErrNotFound) || name != "" {
+			t.Fatalf("%v is no one's: %q %v", miss, name, err)
+		}
+	}
+	if at, err := st.ProvenAt(ctx, "dana", idp); err != nil || !at.Equal(t0) {
+		t.Fatalf("dana's proof at the issuer: %v %v", at, err)
+	}
+	if _, err := st.ProvenAt(ctx, "dana", "https://other.example"); err == nil {
+		t.Fatal("a proof at an issuer she never signed in through")
+	}
+	// A later sign-in is a later proof.
+	t1 := t0.Add(time.Hour)
+	if _, err := srv.BindSSOSubject(ctx, &serverstore.SSOSubject{Username: "dana", Source: "oidc", Issuer: idp, Subject: "00u-dana"}, t1); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := st.ProvenAt(ctx, "DANA", idp); err != nil || !at.Equal(t1) {
+		t.Fatalf("dana's latest proof, by her name in capitals: %v %v", at, err)
+	}
+}
