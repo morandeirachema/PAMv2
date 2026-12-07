@@ -12,6 +12,29 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 3, step 3: shared key material, one KEK (2026-12-07)
+
+**Changed**
+
+- **The agent broker's keys under custody live in the server's `key_material` table**, in the
+  default schema. The agent broker applies the server's migrations before its own, so the shared
+  tables exist whichever program starts first, and its migration `0052` moves its keys across in
+  one transaction; a name both programs hold stops it. Its role needs the right to create in the
+  default schema, which a database's owner has.
+- **In a database both programs use, they use one KEK.** Both seal key material under
+  `keymaterial:<name>`, so either program's rotation (`pam-server -rotate-kek`, `pam-broker
+  -rewrap`) re-seals both programs' keys, and the agent broker's start-up error says so when a
+  key does not open. Moving an agent broker database into the server's now copies its key
+  material too, after `-rewrap` puts it on the server's KEK
+  ([deploy/UPGRADING.md](deploy/UPGRADING.md#phase-3-step-3-shared-key-material-one-kek)).
+
+**Added**
+
+- `pgstore.Migrate`, the server's migrations on their own.
+- `TestKeyMaterialIsShared` (CI's `broker-pgstore` job): a database from before moves its key;
+  beside the server's, the server's rotation re-seals both and the agent broker opens its own
+  under the new KEK.
+
 ### Phase 3, step 2: the agent broker's own schema (2026-12-07)
 
 **Changed**

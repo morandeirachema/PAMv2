@@ -163,15 +163,23 @@ sealed before (a `v1:` token) still opens. Afterwards:
 ## Phase 3, step 1: one database
 
 Both programs can run against one PostgreSQL database: the server in its default schema, the
-agent broker in a schema of its own (step 2). To move an agent broker database into the
-server's, start the agent broker once on this release first, so that its tables are in its
-schema, then stop it and copy that schema across, as the role it will connect as:
+agent broker in a schema of its own (step 2). To move an agent broker database into the server's:
 
-```bash
-pg_dump --format=custom --no-owner --schema=broker --dbname="$BROKER_DATABASE_URL" \
-  | pg_restore --no-owner --role="$BROKER_ROLE" --dbname="$SERVER_DATABASE_URL"
-# then point the agent broker at the server's database: PAM_DATABASE_URL=$SERVER_DATABASE_URL
-```
+1. Start the agent broker once on this release, on its own database: its tables move into its
+   schema (step 2) and its key material into the shared table (step 3).
+2. Stop it and put it on the server's KEK (step 3): `PAM_NEW_KEK_*` or `PAM_NEW_MASTER_KEY` set
+   to the server's, then `pam-broker -rewrap`.
+3. Copy its schema and its key material across, as the role it will connect as:
+
+   ```bash
+   pg_dump --format=custom --no-owner --schema=broker --dbname="$BROKER_DATABASE_URL" \
+     | pg_restore --no-owner --role="$BROKER_ROLE" --dbname="$SERVER_DATABASE_URL"
+   pg_dump --format=custom --no-owner --data-only --table=public.key_material --dbname="$BROKER_DATABASE_URL" \
+     | pg_restore --no-owner --data-only --dbname="$SERVER_DATABASE_URL"
+   ```
+
+4. Point the agent broker at the server's database (`PAM_DATABASE_URL`) and the server's KEK,
+   and start it.
 
 The agent broker checks at start that every secret it holds opens, so a copy that lost a row's
 envelope does not start quietly. Its own database can be dropped once it runs from the shared one.
@@ -193,4 +201,19 @@ transaction and before anything else runs; a second start moves nothing.
   `GRANT CREATE ON DATABASE <name> TO <role>` gives it.
 - A script or query that reads the agent broker's tables directly names the schema
   (`broker.audit_events`) or sets `search_path` to it.
+
+## Phase 3, step 3: shared key material, one KEK
+
+The agent broker's keys under custody (the audit chain's HMAC key and head signer, its OAuth
+client key) now live in the table the server keeps for its own, `key_material` in the default
+schema. On its first start the agent broker applies the server's migrations there, which in a
+database of its own creates the server's tables, empty, and needs the right to create in that
+schema (a database's owner has it); then it moves its keys across, in one transaction. The names
+never collide: a name both programs hold stops the move, and nothing moves.
+
+**In a database both programs use, they use one KEK.** Both seal key material under the same AAD
+(`keymaterial:<name>`), so either opens the other's, and each refuses to start on a token it
+cannot open. Put the agent broker on the server's KEK before it joins the server's database
+(step 1 says when); the server's `-rotate-kek` and the agent broker's `-rewrap` then each re-seal
+both programs' keys, and both programs move to the new KEK together.
 

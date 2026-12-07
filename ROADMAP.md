@@ -205,12 +205,14 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    before anything else runs ([upgrade note](deploy/UPGRADING.md#phase-3-step-2-the-agent-brokers-own-schema)). A server's tables never move.
    `TestTablesLeaveTheDefaultSchema` moves such a database and then migrates the server beside
    it; `TestBrokerTablesAreTheMigrations` holds the list of tables moved to the migrations.
-3. **One KEK, and the first shared table: `key_material`.** From here a table holds rows both
-   programs sealed. Both build the AAD the same way (`keymaterial:<name>`,
-   `target:<id>/cred:<id>`), so with one KEK each can open the other's rows, and each refuses
-   to start on a token it cannot open. The agent broker moves to the server's KEK with
-   `-rewrap` and `PAM_NEW_*` (Phase 2); its key material moves into the server's table (the
-   names do not collide), and both programs' rotations then cover all of it.
+3. **One KEK, and the first shared table: `key_material`** (done, 2026-12-07). From here a
+   table holds rows both programs sealed. Both build the AAD the same way (`keymaterial:<name>`,
+   `target:<id>/cred:<id>`), so with one KEK each can open the other's rows, and each refuses to
+   start on a token it cannot open. The agent broker applies the server's migrations before its
+   own, moves to the server's KEK with `-rewrap` and `PAM_NEW_*` (Phase 2), and its migration
+   `0052` moves its key material into the server's table (the names do not collide);
+   `TestKeyMaterialIsShared` shows the server's rotation re-sealing the agent broker's keys
+   ([upgrade note](deploy/UPGRADING.md#phase-3-step-3-shared-key-material-one-kek)).
 4. **The other seven tables, one at a time**, nearest first: `settings`, `audit_events`,
    `agent_keys`, `users`, `targets`, `credentials`, `target_grants`. Each as `key_material`: the
    root's `store` learns what the agent broker needs of the table (columns, methods), a migration
@@ -335,6 +337,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3, step 3: shared key material, one KEK.** The agent broker's keys live in the server's `key_material`; it applies the server's migrations first. |
 | 2026-12-07 | **Phase 3, step 2: the agent broker's tables leave the default schema.** They live in `broker`; a database written before moves them on the first start. |
 | 2026-12-07 | **Phase 3's plan, refined after step 1.** The agent broker's tables leave the default schema before any table is shared (a database with only them would collide with the server's on seven names), and the first shared table, `key_material`, comes with one KEK: both programs build the same AADs. |
 | 2026-12-07 | **Phase 3, step 1: one database, two schemas.** `PAM_DATABASE_SCHEMA` puts the agent broker in a schema of the server's database; CI runs both programs against one. |
