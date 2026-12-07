@@ -538,6 +538,44 @@ One record of everything, for people and agents alike.
 - **Done when** one query answers "what did this identity do", whether it was a person in a
   session or an agent calling tools, and the chain verifies end to end.
 
+**How it goes, step by step** (planned 2026-12-07, from both programs' code). Each program keeps
+a primary trail in an `audit_events` table of its own (`id`, `ts`, `actor`, `action`, `detail`):
+the server's in `public`, chained when `PAM_AUDIT_HMAC_KEY` is set (the store's `AppendAudit`,
+`store.AuditMAC`, under the `pam_audc` lock); the agent broker's in its schema, beside a second,
+always-on chain (`chain_events`, with `on_behalf_of` and `scope`, written before each call runs),
+which `internal/agents/auditchain` keeps. The server's `internal/auditchain` is a third copy of the
+same scheme, which now only reads the chain the server's own broker wrote. The two `auditchain`
+packages each have what the other lacks: the server's, signer rotation, in-chain checkpoints and a
+truncation floor; the agent broker's, a signed signer handover and lineage, and signed evidence.
+Each program has its OCSF mapping (`internal/ocsf`, `internal/agents/ocsf`), its stream to a SIEM
+after a durable cursor (the server's `internal/auditfwd`: syslog in JSON, CEF or LEEF, over UDP,
+TCP or TLS; the agent broker's `internal/agents/siem`: OCSF over HTTP or syslog, from one replica),
+and its export (the server's `GET /api/audit/export`: a scoped slice in JSON or CSV with a SHA-256
+of its bytes; the agent broker's `internal/agents/evidence`: packs signed by the chain's head
+signer, which `pam-broker -verify-export` checks offline). A chain cannot take another's rows
+without being rewritten, which would forge the record it exists to protect; so the trails that
+exist stay as they are, readable and verifiable, and the one trail starts after them.
+
+1. **One chain library.** `internal/auditchain` with both packages' features (rotation with a
+   signed handover and its lineage, in-chain checkpoints, a truncation floor, signed heads,
+   signed evidence) over one event, and the server's primary trail chained through it rather
+   than through its store's own copy; the agent broker's package is deleted. The formats on disk
+   stay what they are, with a test that verifies a chain of each written before.
+2. **One vocabulary and one mapping.** Both programs' action names in one list, without
+   collisions, and one OCSF mapping (`internal/ocsf`) that classifies both; the agent broker's
+   mapping is deleted.
+3. **One trail.** `public.audit_events` takes the agent broker's chain columns (`on_behalf_of`,
+   `scope`, the run columns) and is chained always, its keys in shared custody; in `pam-server`
+   the agent broker writes its records there (its primary rows and its chain's are one row now),
+   and the server writes the intent before the action wherever it opens a secret or a session.
+   The trails written before stay readable and verifiable where they are; the one trail opens
+   with a row that carries their signed heads, so verification runs from them to it.
+4. **One stream and one export.** One stream to a SIEM over the one trail, with both programs'
+   formats (OCSF, JSON, CEF, LEEF) and transports, from one replica after one cursor; and one
+   export, a scoped slice that is also a signed pack, verified offline. Of each two copies of a
+   feature the stronger wins. `pam-broker` alone keeps its own trail until Phase 7, as it keeps
+   its inventory.
+
 ## Phase 7 — One program ⬜
 
 - One 5250 console with every screen of both.
@@ -616,6 +654,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 6 planned in steps** from both programs' code: one chain library, one vocabulary and mapping, one trail (the trails written before stay as they are, verifiable, and the one trail starts from their signed heads), one stream and one export. |
 | 2026-12-07 | **Phase 5 shipped.** Step 5c: in `pam-server` the inventory is one (`inventory.Over`, `MoveInventory`), under the server's gates; `pam-broker` alone keeps its own until Phase 7. |
 | 2026-12-07 | Phase 5, step 5b: the door admits (`Admit`), grants name agents (subject type `agent`, `broker/0056`), and agent-only grants close nothing to people; `pam-broker` alone keeps its own inventory until Phase 7, re-planned from the code. |
 | 2026-12-07 | Phase 5, step 5a: the server's store learns the agent broker's inventory (`AgentInventoryStore`, the columns of `0078`, grants to agents). |
