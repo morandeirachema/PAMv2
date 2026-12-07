@@ -706,10 +706,13 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
 Planned from the code on 2026-12-07, in five steps. Each leaves both programs working until the
 fourth retires `pam-broker`.
 
-1. **`pam-server` does what `pam-broker`'s flags do.** `-checkpolicy` (validate a policy file),
+1. **`pam-server` does what `pam-broker`'s flags do** (done, 2026-12-07). `-checkpolicy` (validate a policy file),
    `-merge-people` (Phase 4's consented merge of people) and `-rewrap` (convert the agent
    broker's `v1:` tokens) move into `cmd/pam-server`. `-verify-export` is both programs' since
-   Phase 6, and `-genkey`, `-healthcheck` and `-version` have twins there.
+   Phase 6, and `-genkey`, `-healthcheck` and `-version` have twins there. As built: the two
+   commands' code moves into the agent broker's `program` package (`CheckPolicy`,
+   `RunMergePeople`, which names the binary to run next), beside `RunRewrap`, and both binaries
+   call it until `pam-broker` retires.
 2. **One configuration.** Both programs read 16 settings: `PAM_API_KEY`, `PAM_AUDIT_HMAC_KEY`,
    `PAM_COMMAND_DENY_FILE`, `PAM_DATABASE_URL`, `PAM_DEVICE_HEADER`, `PAM_K8S_CA_FILE`,
    `PAM_LISTEN_ADDR`, `PAM_LOG_FORMAT`, `PAM_LOG_LEVEL`, `PAM_MASTER_KEY`, `PAM_REQUIRE_HTTPS`,
@@ -800,6 +803,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 1: `pam-server -checkpolicy`, `-merge-people` and `-rewrap`, from the agent broker's `program` package. |
 | 2026-12-07 | Phase 7 planned from the code: five steps (the flags, one configuration, one console, one binary, `agentbroker/` gone). |
 | 2026-12-07 | **Phase 6 shipped.** Step 4c: one export, the evidence pack (`internal/evidence`) over the one trail, scoped; `pam-server -verify-export`; the old broker chain's head in the trail. |
 | 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server` (`oneStream`, `takeOverCursor`, `program.Options.SIEM`). |

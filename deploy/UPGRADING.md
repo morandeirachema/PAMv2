@@ -477,3 +477,10 @@ An operator sees the refusal, and the audit store's health is what to check:
 - **The report** of `-verify-export` names the version as `(version …)` where it said
   `(pamvmcp …)`.
 
+## Phase 7, step 1: `pam-server` takes the agent broker's flags
+
+- **Run the agent broker's one-shot commands with `pam-server`**: `-checkpolicy FILE`,
+  `-merge-people` (`-same`, `-confirm`), `-rewrap` and `-verify-export` work there as they do with
+  `pam-broker`, in the same environment. `pam-broker`'s own flags keep working until it retires
+  (step 4); scripts can move now.
+
