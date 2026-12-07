@@ -37,7 +37,7 @@ this server's own tools for an agent with every gate it applies to one:
 - The deployment-wide gates that ask outside systems about a person (device posture, on-call)
   are not put to an agent's call.
 - The chain this server's own broker wrote is read, never written: it stays verifiable
-  (`GET /v1/audit/verify`) until PAMv2's Phase 6 makes the trails one.
+  (`GET /v1/audit/verify`) as a record, whose head the one trail names since PAMv2's Phase 6.
 
 ## Change log
 
