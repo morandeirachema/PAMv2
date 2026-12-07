@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 7, step 1: `pam-server` takes the agent broker's flags (2026-12-07)
+
+**Added**
+
+- `pam-server -checkpolicy FILE` validates an agent broker policy file.
+- `pam-server -merge-people` (with `-same` and `-confirm`) is the consented merge of people.
+- `pam-server -rewrap` converts the agent broker's `v1:` vault tokens.
+- `pam-server -verify-export` was already there since Phase 6.
+
+All three run the same code as `pam-broker`'s flags, which stay until `pam-broker` retires.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-7-step-1-pam-server-takes-the-agent-brokers-flags).
+
 ### Phase 6: one audit trail (2026-12-07)
 
 Both programs keep one record. There is one chain library and one OCSF mapping. The server's

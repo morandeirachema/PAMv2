@@ -2179,8 +2179,9 @@ longer stored. `changes` itemises each call whose **effect** would differ (at mo
 reached, which is how a dead or mistyped rule shows itself. The replay judges every recorded
 call as a key-authenticated agent, which every agent is today.
 
-**In CI**, `pam-broker -checkpolicy deploy/policy.yaml` loads a file with the same loader, prints
-`ok: N rules`, and otherwise exits 1 with the rule id and the problem.
+**In CI**, `pam-broker -checkpolicy deploy/policy.yaml` (or `pam-server -checkpolicy`, the same
+code since PAMv2's Phase 7) loads a file with the same loader, prints `ok: N rules`, and
+otherwise exits 1 with the rule id and the problem.
 
 ### 7.2 Policy across calls
 
@@ -3784,6 +3785,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 7, step 1: `pam-server` runs `-checkpolicy`, `-merge-people` and `-rewrap` too. |
 | 2026-12-07 | PAMv2 Phase 5, step 5c: in pam-server the inventory is the server's; pam-broker alone refuses a moved database. |
 | 2026-12-07 | PAMv2 Phase 5, step 4: in pam-server, `list_targets` names the server's granted targets; the server's own broker's agent keys join this program's. |
 | 2026-12-07 | PAMv2 Phase 5, step 3: in pam-server, `ssh_exec` and `winrm_exec` reach the server's granted targets. |
