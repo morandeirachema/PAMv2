@@ -126,7 +126,7 @@ func eligibleApprovers(users []store.User, p *store.ParkedCall, account string) 
 		if broker.Excluded(p, account, u.Username) {
 			continue
 		}
-		if !slices.ContainsFunc(pr.ApproverGroups(), func(g string) bool { return slices.Contains(p.Approvers, g) }) {
+		if !slices.ContainsFunc(auth.ApproverNames(pr), func(g string) bool { return slices.Contains(p.Approvers, g) }) {
 			continue
 		}
 		out = append(out, u.Username)

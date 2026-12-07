@@ -261,7 +261,7 @@ func run() error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops}
+	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
 	} else {

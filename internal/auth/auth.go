@@ -612,6 +612,13 @@ type Principal struct {
 	// directory-authenticated principal has no store.User row to source it
 	// from). Checked against the configured header's value at HTTP authz time.
 	DeviceFingerprint string
+	// Groups are the approver groups a person belongs to, from their users
+	// row (PAMv2's Phase 4): the agent broker matches a policy rule's
+	// `approvers:` against them. The server decides nothing on them.
+	Groups []string
+	// Bootstrap marks a program's bootstrap key (PAM_API_KEY), which has no
+	// users row behind it.
+	Bootstrap bool
 }
 
 // SessionScope names the narrow purposes a session token can be minted for.
@@ -712,6 +719,9 @@ func (p *Principal) effectiveRoles() []Role {
 // its own Caps; a built-in role falls back to the role→capability matrix, so
 // existing role behavior is unchanged.
 func (p *Principal) Can(c Capability) bool {
+	if p == nil {
+		return false // no principal holds nothing (the agent broker relies on it)
+	}
 	if p.Caps != nil {
 		return p.Caps[c]
 	}
@@ -781,7 +791,7 @@ func splitCIDRList(s string) []string {
 // opposed to a custom profile (which always carries a non-nil Caps set). A
 // built-in admin holds every capability and is unconstrained by Covers.
 func (p *Principal) IsAdmin() bool {
-	return p.Caps == nil && p.Role == RoleAdmin
+	return p != nil && p.Caps == nil && p.Role == RoleAdmin
 }
 
 // Covers reports whether the principal holds every capability in want. It backs
@@ -1035,7 +1045,7 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 	// secrets even if a refresh lands mid-request.
 	k := r.keys.Load()
 	if len(k.apiKeyHash) != 0 && subtle.ConstantTimeCompare(sum[:], k.apiKeyHash) == 1 {
-		return &Principal{Name: "bootstrap-admin", Role: RoleAdmin}, nil
+		return &Principal{Name: "bootstrap-admin", Role: RoleAdmin, Bootstrap: true}, nil
 	}
 	if len(k.breakGlassHash) != 0 && subtle.ConstantTimeCompare(sum[:], k.breakGlassHash) == 1 {
 		return &Principal{Name: "break-glass", Role: RoleAdmin, BreakGlass: true}, nil
@@ -1059,6 +1069,7 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 			if perr == nil {
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
+				p.Groups = u.Groups
 			}
 			return p, perr
 		}
@@ -1117,6 +1128,7 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 			if u := rowFor(rows, s.Username); u != nil {
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
+				p.Groups = u.Groups
 			}
 			return p, nil
 		}

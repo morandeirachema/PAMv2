@@ -112,6 +112,9 @@ func (s *Server) humanAuth(next humanHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		if !s.passesSourceGates(w, r, p, ip) {
+			return
+		}
 		next(w, r, p)
 	}
 }
@@ -406,7 +409,7 @@ func argsOf(props map[string]any) map[string]any {
 // approverOf projects a human onto the broker's approver: the name, the
 // groups the policy's `approvers:` is matched against, and the admin flag.
 func approverOf(p *auth.Principal) broker.Approver {
-	return broker.Approver{Name: p.Name, Groups: p.ApproverGroups(), IsAdmin: p.IsAdmin()}
+	return broker.Approver{Name: p.Name, Groups: auth.ApproverNames(p), IsAdmin: p.IsAdmin()}
 }
 
 // adminTools is the whole table. Each entry runs the same store or broker
