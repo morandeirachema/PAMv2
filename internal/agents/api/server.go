@@ -197,6 +197,14 @@ type Options struct {
 	// own goroutine; the api only reads its state for GET /api/siem/status.
 	// nil answers that the export is off.
 	SIEM *siem.Exporter
+	// Signers, when set, is the signer lineage the broker's chain signs under,
+	// kept by the caller: in pam-server the one trail's, which the server's
+	// head follows too (PAMv2's Phase 6). Unset, the api keeps its own.
+	Signers *auditchain.Signers
+	// ChainBefore, when set, is the chain this program kept until its trail
+	// joined the one trail (PAMv2's Phase 6, step 3b): verified beside it, by
+	// GET /api/audit/verify and in an evidence pack.
+	ChainBefore *auditchain.Chain
 }
 
 // Server holds the wired dependencies and the route table.
@@ -311,7 +319,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.approvalLinkRoutes() // Phase 38: decision links, administration mux only
 		s.delegationRoutes()
 		s.upstreamRoutes()
-		s.signers = s.newSigners(opts.Broker.Chain())
+		if s.signers = opts.Signers; s.signers == nil {
+			s.signers = s.newSigners(opts.Broker.Chain())
+		}
 		s.auditRoutes()
 		s.signerRoutes()
 		s.evidenceRoutes() // Phase 43: evidence packs

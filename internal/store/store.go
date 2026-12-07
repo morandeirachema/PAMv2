@@ -914,6 +914,12 @@ const (
 // names the head of the chain before it (PAMv2's Phase 6).
 const TrailOpenedAction = "audit.trail_opened"
 
+// TrailJoinedAction is the action of the row where the agent broker's trail
+// joins the one trail in pam-server (PAMv2's Phase 6): its detail names the
+// last row of the agent broker's own primary table and the head of its own
+// chain, signed by the trail's signer.
+const TrailJoinedAction = auditchain.JoinedAction
+
 // AuditCanonical serializes the integrity-relevant fields of an audit event
 // (actor, action, detail) into a stable, length-prefixed byte string. The
 // timestamp and id are excluded — like the broker chain — so a clock skew or an
@@ -2075,6 +2081,80 @@ type TrailStore interface {
 	ListChainAfter(ctx context.Context, afterID int64, limit int) ([]auditchain.Event, error)
 	// GetChainHead returns the one trail's last row, or (nil, nil) when it has none.
 	GetChainHead(ctx context.Context) (*auditchain.Event, error)
+	// ReserveAuditIDs makes the next audit row's id greater than above, under
+	// the append lock; ids already past it are left as they are. The agent
+	// broker lifts them above its own rows' when its trail joins this one, so
+	// that a cursor into either is unambiguous (PAMv2's Phase 6).
+	ReserveAuditIDs(ctx context.Context, above int64) error
+}
+
+// RunSummary is one agent run reconstructed from the trail by its session:
+// the agent broker's run view (PAMv2's Phase 6, over the one trail).
+type RunSummary struct {
+	SessionID string    `json:"session_id"`
+	Agent     string    `json:"agent"`
+	Owner     string    `json:"owner"`
+	Client    string    `json:"client,omitempty"`
+	FirstAt   time.Time `json:"first_at"`
+	LastAt    time.Time `json:"last_at"`
+	Events    int       `json:"events"`
+	Executed  int       `json:"executed"`
+	Denied    int       `json:"denied"`
+	Pending   int       `json:"pending"`
+}
+
+// ChainQuery finds the trail's rows of one action, newest first: of an actor,
+// a run, inside a window, whose detail contains every given part.
+type ChainQuery struct {
+	Action    string
+	Actor     string
+	SessionID string
+	Since     time.Time
+	Before    time.Time
+	Contains  []string
+	// Limit caps the rows; zero or less is DefaultChainQueryLimit.
+	Limit int
+}
+
+// DefaultChainQueryLimit is ChainQuery's limit when it names none.
+const DefaultChainQueryLimit = 64
+
+// The agent broker's actions a run summary counts (PAMv2's Phase 6): its
+// executed, denied and parked calls, and the decisions that settle a parked
+// one (Pending is the parked minus these, never below zero).
+const (
+	RunActionExecuted       = "broker.tool_call.executed"
+	RunActionDenied         = "broker.tool_call.denied"
+	RunActionApprovalDenied = "broker.approval.denied"
+	RunActionPending        = "broker.tool_call.pending_approval"
+)
+
+// RunDecidedActions settle a parked call.
+var RunDecidedActions = []string{"broker.approval.granted", "broker.approval.denied", "broker.approval.expired", "broker.tool_call.withdrawn"}
+
+// TrailReadStore is how the agent broker reads the one trail (PAMv2's Phase
+// 6): its chain's rows (ChainTrail), the runs they make, what an actor did in
+// a window, and the backlog its stream to a SIEM is behind by.
+type TrailReadStore interface {
+	// ListChain returns the trail's rows oldest first, at most limit (0 is all).
+	ListChain(ctx context.Context, limit int) ([]auditchain.Event, error)
+	// ListChainBySession returns one run's rows, oldest first ("" is none).
+	ListChainBySession(ctx context.Context, sessionID string) ([]auditchain.Event, error)
+	// FindChain returns the rows q finds, newest first.
+	FindChain(ctx context.Context, q ChainQuery) ([]auditchain.Event, error)
+	// CountChainActions counts an actor's trail rows of the given actions since a time.
+	CountChainActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error)
+	// ListRuns returns the runs, latest first, at most limit (0 is all).
+	ListRuns(ctx context.Context, limit int) ([]RunSummary, error)
+	// ListChainBetween returns the trail's rows stamped in [since, until)
+	// after an id, oldest first, at most limit (0 is all).
+	ListChainBetween(ctx context.Context, since, until time.Time, afterID int64, limit int) ([]auditchain.Event, error)
+	// CountAuditActions counts an actor's audit rows of the given actions since
+	// a time, in every chain.
+	CountAuditActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error)
+	// AuditBacklog reports how many audit rows lie after an id, up to max, and
+	// the highest id.
+	AuditBacklog(ctx context.Context, after int64, max int) (rows int, head int64, err error)
 }
 
 // AuditStore is the primary audit trail, its optional hash chain, and the
@@ -2889,6 +2969,7 @@ type Store interface {
 	PasswordHistoryStore
 	AuditStore
 	TrailStore
+	TrailReadStore
 	UserStore
 	LoginSessionStore
 	MFAStore

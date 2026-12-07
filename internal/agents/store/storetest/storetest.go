@@ -374,6 +374,8 @@ func testChain(t *testing.T, st store.Store) {
 	for _, ev := range []struct{ sess, action string }{
 		{"run-a", store.ActionToolCallRequested}, {"run-a", store.ActionToolCallExecuted},
 		{"run-b", store.ActionToolCallDenied},
+		// an approver's denial settles the parked call, and is a denial
+		{"run-f", store.ActionToolCallPending}, {"run-f", store.ActionApprovalDenied},
 		{"run-c", store.ActionToolCallPending}, {"run-c", store.ActionApprovalGranted}, {"run-c", store.ActionToolCallRequested}, {"run-c", store.ActionToolCallExecuted}, {"run-c", store.ActionToolCallResumed},
 		{"run-d", store.ActionToolCallPending},
 		// decided rows BEFORE the pending one: both stores must floor the total, not the running value
@@ -408,7 +410,7 @@ func testChain(t *testing.T, st store.Store) {
 	for _, r := range runs {
 		byID[r.SessionID] = r
 	}
-	if len(runs) != 5 || runs[0].SessionID != "run-e" {
+	if len(runs) != 6 || runs[0].SessionID != "run-e" {
 		t.Fatalf("runs order: %+v", runs)
 	}
 	if e := byID["run-e"]; e.Pending != 0 {
@@ -425,6 +427,9 @@ func testChain(t *testing.T, st store.Store) {
 	}
 	if d := byID["run-d"]; d.Pending != 1 {
 		t.Fatalf("run-d: %+v", d)
+	}
+	if f := byID["run-f"]; f.Pending != 0 || f.Denied != 1 {
+		t.Fatalf("run-f: a parked call an approver denied must be settled and denied: %+v", f)
 	}
 	if lim, _ := st.ListRuns(ctx, 1); len(lim) != 1 {
 		t.Fatal("runs limit")

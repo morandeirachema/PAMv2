@@ -935,6 +935,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// One signer lineage for the one trail, kept by the server's API and the
+	// agent broker alike (PAMv2's Phase 6, step 3b).
+	trailSigners := api.TrailSigners(trail, st, v)
 
 	// Phase 12: overlay DB-persisted configuration onto the env-derived config
 	// before building the identity backends and policy-driven components, so
@@ -1389,6 +1392,7 @@ func run() error {
 		RADIUSSecondFactor:      cfg.RADIUSMode == "second_factor",
 		Reconfigure:             reconfigure,
 		AuditTrail:              trail,
+		AuditSigners:            trailSigners,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
 		AgentBrokerURL:          cfg.AgentBrokerURL,
@@ -1535,6 +1539,7 @@ func run() error {
 			return program.Run(ctx, agentCfg, program.Options{
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
+				Trail: trailSigners,
 			})
 		}, agentBrokerDone, errc, log)
 	}
