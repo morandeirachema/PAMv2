@@ -1,0 +1,96 @@
+package pgstore_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
+	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
+)
+
+// TestTablesLeaveTheDefaultSchema is PAMv2's Phase 3, step 2: a database the
+// agent broker wrote before it, with its tables in the default schema, has them
+// moved into the agent broker's own schema on the first start, rows and
+// migration history with them; a second start moves nothing; and the default
+// schema is then free for the server's tables, which no longer collide with
+// the agent broker's on targets and the other names both define.
+func TestTablesLeaveTheDefaultSchema(t *testing.T) {
+	ctx := context.Background()
+	dsn := scratchDatabase(t)
+
+	old, err := pgstore.OpenLegacy(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.CreateTarget(ctx, &store.Target{Name: "old-01", Kind: "ssh", Host: "10.0.0.9", Port: 22}); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.PutKeyMaterial(ctx, "audit_hmac_key", "v2:sealed"); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	tablesIn := func(schema string) int {
+		var n int
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname = $1`, schema).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var history int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM public.schema_migrations`).Scan(&history); err != nil {
+		t.Fatal(err)
+	}
+	before := tablesIn("public")
+	if before < 34 || tablesIn(pgstore.DefaultSchema) != 0 {
+		t.Fatalf("the database as it was: %d tables in public, %d in %s", before, tablesIn(pgstore.DefaultSchema), pgstore.DefaultSchema)
+	}
+
+	// The first start moves everything, in one go.
+	st, err := pgstore.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("the first start: %v", err)
+	}
+	defer st.Close()
+	if n := tablesIn("public"); n != 0 {
+		t.Fatalf("%d of the agent broker's tables stayed in public", n)
+	}
+	if n := tablesIn(pgstore.DefaultSchema); n != before {
+		t.Fatalf("%d tables in %s, %d before", n, pgstore.DefaultSchema, before)
+	}
+	if ts, err := st.ListTargets(ctx); err != nil || len(ts) != 1 || ts[0].Name != "old-01" {
+		t.Fatalf("the target written before: %+v %v", ts, err)
+	}
+	if v, err := st.GetKeyMaterial(ctx, "audit_hmac_key"); err != nil || v != "v2:sealed" {
+		t.Fatalf("the key material written before: %q %v", v, err)
+	}
+	var moved int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations`).Scan(&moved); err != nil || moved != history {
+		t.Fatalf("the migration history moved with them: %d of %d, %v", moved, history, err)
+	}
+
+	// A second start moves nothing and applies nothing.
+	again, err := pgstore.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations`).Scan(&moved); err != nil || moved != history {
+		t.Fatalf("a second start: %d of %d, %v", moved, history, err)
+	}
+
+	// The default schema is free: the server migrates there beside it.
+	server, err := serverpg.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("the server in the same database: %v", err)
+	}
+	server.Close()
+}

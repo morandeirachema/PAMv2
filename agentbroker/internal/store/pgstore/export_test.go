@@ -1,6 +1,11 @@
 package pgstore
 
-import "time"
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
 
 // SetAuditSettle shortens the forward reader's gap wait for a test and returns
 // the function that puts it back.
@@ -8,4 +13,19 @@ func SetAuditSettle(d time.Duration) func() {
 	old := auditSettle
 	auditSettle = d
 	return func() { auditSettle = old }
+}
+
+// OpenLegacy opens url as the agent broker did before PAMv2's Phase 3, step 2:
+// its tables in the database's default schema. It is how a test builds such a
+// database.
+func OpenLegacy(ctx context.Context, url string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := migrate(ctx, pool, ""); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool: pool}, nil
 }

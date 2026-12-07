@@ -333,6 +333,9 @@ func TestSessionRecordingPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	if _, err := conn.Exec(ctx, "SET search_path TO "+pgstore.DefaultSchema); err != nil {
+		t.Fatal(err)
+	}
 
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
