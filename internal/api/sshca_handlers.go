@@ -195,7 +195,11 @@ func (s *Server) signOperatorCert(w http.ResponseWriter, r *http.Request) {
 	if reason != "" {
 		detail += " reason:" + auditField(reason, store.ConnectReasonMax)
 	}
-	s.audit(r.Context(), "ssh.cert_issued", detail)
+	// The certificate opens sessions on every host that trusts the CA: it
+	// leaves only once its issue is on the record (PAMv2's Phase 6).
+	if !s.mustAudit(w, r.Context(), "ssh.cert_issued", detail) {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"certificate": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(cert))),
 		// Serial is a string: a uint64 seeded from a nanosecond clock exceeds an IEEE
