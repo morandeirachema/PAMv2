@@ -107,6 +107,11 @@ type Options struct {
 	// certificate's fingerprint; with it, a person whose row binds a device
 	// is refused from any other (PAMv2's Phase 4). Empty checks no device.
 	DeviceHeader string
+	// ServerDoor is the server's own door for an agent onto its inventory,
+	// given when pam-server runs this program in its process (PAMv2's Phase
+	// 5): ssh_exec and winrm_exec hand it a target this program does not
+	// hold. Nil reaches this program's inventory only.
+	ServerDoor ServerDoor
 	// UserTokenTTL is how long a person's token works from when it is issued
 	// or rotated here: the server's PAM_USER_TOKEN_TTL_HOURS (PAMv2's Phase
 	// 4). Zero never expires.

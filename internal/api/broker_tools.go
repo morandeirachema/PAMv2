@@ -25,6 +25,18 @@ func (s *Server) registerBrokerTools(reg *broker.Registry) {
 
 // targetByName resolves a target by its unique name.
 func (s *Server) targetByName(ctx context.Context, name string) (*store.Target, error) {
+	t, err := s.findTarget(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, fmt.Errorf("target %q not found", name)
+	}
+	return t, nil
+}
+
+// findTarget is the target named name, or nil when there is none.
+func (s *Server) findTarget(ctx context.Context, name string) (*store.Target, error) {
 	targets, err := s.store.ListTargets(ctx, 0, 0)
 	if err != nil {
 		return nil, err
@@ -34,7 +46,7 @@ func (s *Server) targetByName(ctx context.Context, name string) (*store.Target, 
 			return &targets[i], nil
 		}
 	}
-	return nil, fmt.Errorf("target %q not found", name)
+	return nil, nil
 }
 
 // agentCanSeeTarget reports whether p may reach target at all: the target's
