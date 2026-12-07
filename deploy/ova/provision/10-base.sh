@@ -1,8 +1,8 @@
 #!/bin/sh
-# Base system: the service account PAMv1 runs as, and its state directories.
+# Base system: the service account PAMv2 runs as, and its state directories.
 set -eu
 
-# A dedicated, non-login system user. PAMv1 never needs root: its SSH proxy binds
+# A dedicated, non-login system user. PAMv2 never needs root: its SSH proxy binds
 # 2222 and its API 8080, both above 1024.
 if ! id pamv2 >/dev/null 2>&1; then
 	adduser --system --group --home /var/lib/pamv2 --shell /usr/sbin/nologin pamv2

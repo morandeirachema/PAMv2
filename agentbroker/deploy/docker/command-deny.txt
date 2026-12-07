@@ -1,4 +1,4 @@
-# PAMvMCP command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
+# The agent broker's command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
 # per line, matched against every ssh_exec command BEFORE any credential is
 # opened. A match is refused and audited as command.blocked. This is a tripwire
 # for the obviously destructive shape, not a containment boundary: policy

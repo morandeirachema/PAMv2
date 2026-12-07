@@ -1,5 +1,5 @@
 # Default-deny for the pod, then: agents reach :8443, administrators reach
-# :8080, and PAMvMCP reaches its own PostgreSQL, DNS, and its targets. Edit the
+# :8080, and the agent broker reaches its own PostgreSQL, DNS, and its targets. Edit the
 # two CIDR blocks for your estate: the first is the control-plane database when
 # it is a managed instance outside the cluster, the second is the fleet of
 # targets (ssh hosts on 22, postgres targets on 5432, upstream MCP servers on
