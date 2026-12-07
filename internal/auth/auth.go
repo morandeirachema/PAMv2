@@ -7,6 +7,12 @@
 //	auditor  — read-only access to the inventory and the audit trail
 //	approver — review and approve/deny access requests; read inventory and audit
 //
+// and one for AI agents, agent, which only an agent-identity path assigns.
+// Since PAMv2's Phase 4 these roles and capabilities are the one vocabulary
+// of both programs: the agent broker (agentbroker/internal/auth) names its
+// roles and checks its capabilities with these, and an admin also manages
+// the agent broker's agents (CapManageAgents).
+//
 // A Resolver turns a presented key (the X-API-Key header or the SSH proxy
 // password) into a Principal. Three key kinds are accepted, in order: the
 // bootstrap admin key (PAM_API_KEY), the sealed break-glass key, and per-user
@@ -87,6 +93,12 @@ const (
 	// a personal safe by role alone, and canManageSafe for why CapManageTargets
 	// alone is likewise not enough to manage one's membership.
 	CapUnlimitedVaultAccess
+	// CapManageAgents is the agent broker's (PAMv2 Phase 4): create, disable
+	// and delete its agent keys and their grants. Both programs name their
+	// roles and capabilities from this one vocabulary since then; the server's
+	// own broker keeps its agent keys under CapManageUsers until PAMv2's
+	// Phase 5 replaces it with the agent broker.
+	CapManageAgents
 
 	capCount // sentinel: keep LAST. Loops range [CapReadInventory, capCount) so a
 	// new capability added above is picked up everywhere automatically.
@@ -97,7 +109,7 @@ var roleCaps = map[Role]map[Capability]bool{
 	RoleAdmin: {
 		CapReadInventory: true, CapManageTargets: true, CapManageCredentials: true,
 		CapRevealSecret: true, CapConnect: true, CapReadAudit: true, CapManageUsers: true,
-		CapApprove: true,
+		CapApprove: true, CapManageAgents: true,
 	},
 	RoleUser: {
 		CapReadInventory: true, CapConnect: true,
@@ -143,6 +155,7 @@ var capNames = map[Capability]string{
 	CapApprove:              "approve",
 	CapCallTool:             "call_tool",
 	CapUnlimitedVaultAccess: "unlimited_vault_access",
+	CapManageAgents:         "manage_agents",
 }
 
 // String returns the capability's stable snake_case name.

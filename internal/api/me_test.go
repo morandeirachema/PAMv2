@@ -11,14 +11,15 @@ import (
 func TestMeReportsRoleAndCapabilities(t *testing.T) {
 	srv := newTestServer(t)
 
-	// The bootstrap admin holds every capability.
+	// The bootstrap admin holds every human capability: the 8 the server
+	// checks and manage_agents, the agent broker's (PAMv2's Phase 4).
 	_, data := do(t, srv, http.MethodGet, "/api/me", testAPIKey, nil)
 	m := jsonMap(t, data)
 	if m["role"] != "admin" {
 		t.Fatalf("admin role = %v", m["role"])
 	}
-	if caps, _ := m["capabilities"].([]any); len(caps) != 8 {
-		t.Fatalf("admin should hold all 8 capabilities, got %v", m["capabilities"])
+	if caps, _ := m["capabilities"].([]any); len(caps) != 9 || caps[8] != "manage_agents" {
+		t.Fatalf("admin should hold all 9 capabilities, manage_agents last, got %v", m["capabilities"])
 	}
 
 	// A minted auditor token sees only the auditor capability set.
