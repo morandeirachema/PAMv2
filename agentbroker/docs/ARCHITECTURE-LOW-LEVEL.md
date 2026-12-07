@@ -67,7 +67,7 @@ internal/agents/
   ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
   alert/       # webhook notifier: JSON, Slack and Teams cards (best-effort, detached) ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
-  siem/        # trail → SIEM: cursor, lease, HTTPS NDJSON and syslog-over-TLS sinks ✅
+  siem/        # trail → SIEM: binds internal/auditfwd's engine and sinks to this store (PAMv2's Phase 6) ✅
   k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists; the k8s_* tools' table and operations ✅
     k8stest/   # in-process API server: one bearer, namespaced objects, paging, pod logs, the restart PATCH (tests) ✅
   repodocs/    # no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code ✅
@@ -896,6 +896,12 @@ links deleted whenever the parked row was claimed). The page is `html/template`,
 expiry is).
 
 ### 2.24 SIEM streaming (`internal/agents/siem`, `api/siem.go`) ✅
+
+Since PAMv2's Phase 6 the engine and the sinks below are `internal/auditfwd`, the server's
+package of the same purpose (`Exporter`, `NewHTTP`, `NewSyslog`, its tests), which the server's
+stream uses too; `internal/agents/siem` binds them to this store (`source`, mapping its rows and
+errors), keeps this program's `Config` (`Product`, `Alerts`) and defaults its syslog sink to OCSF
+over TLS from `pamvmcp`. Its tests run over the root engine through that binding.
 
 What leaves is the primary trail, through `ocsf.Map` (the mapping `GET
 /api/audit/ocsf` serves; `metadata.uid` = the row id); the chain stays in the store.
@@ -3120,6 +3126,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 6, step 4a: the SIEM engine and sinks move to `internal/auditfwd`; `siem` binds them to this store. |
 | 2026-12-07 | PAMv2's Phase 6, step 3b: `store/trail` (`Open`, `Over`), `program.oneTrail`, `Options.Trail`; `api.Options.Signers` and `ChainBefore` (`before` in verify); the pack verifier reads the join (`auditchain.Joins`); a denial settles a parked call in memory too. |
 | 2026-12-07 | PAMv2's Phase 6, step 3b: the signer lineage's sync is `auditchain.Signers` (`Server.signers`), in place of `syncSigner` and its cache; the server's trail follows the same lineage. |
 | 2026-12-07 | PAMv2 Phase 6, step 2: `ocsf` is the root's one mapping (`siem.OCSF`); a parked call is routine activity. |

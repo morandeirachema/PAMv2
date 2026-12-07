@@ -433,3 +433,16 @@ An operator sees the refusal, and the audit store's health is what to check:
 - A WinRM command through the SSH proxy writes `credential.use` (`op:winrm`, `via:proxy`)
   before it runs, as the REST endpoint does, beside the `winrm.run` written after it.
 
+## Phase 6, step 4a: one engine for the SIEM streams
+
+- **The server's stream** (`PAM_AUDIT_FORWARD_*`) runs on the agent broker's engine. Its records
+  and its cursor (`_audit_forward_cursor`) are unchanged, and it still starts at the head.
+- **One replica streams** under a lease kept in the settings (`_audit_forward_lease`) in place of
+  the advisory lock, as the agent broker's stream does. The lease lapses on its own after at
+  least 30 seconds if its replica dies.
+- **Over TCP and TLS** one connection is kept between batches and dialled again after a failed
+  write; it used to be opened and closed on every pass.
+- **A failing collector** is now recorded in the trail (`siem.export_failed` at most once a
+  minute, `siem.export_recovered` after) and alerted through `PAM_ALERT_*`, with a backoff of up
+  to five minutes between attempts.
+
