@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: a stopping SIEM exporter reported a failure (2026-12-07)
+
+- **The agent broker's SIEM export no longer records a turn its own shutdown cut short as a
+  failure.** A replica stopped while reading the trail, reading the cursor or moving it after a
+  delivery wrote `siem.export_failed` (`reason: … context canceled`) into the audit trail and
+  sent the failure alert, on every rolling restart that landed mid-turn; only a delivery cut
+  short was already treated as a stop. Now nothing is counted, recorded or alerted, the cursor
+  stays, and the next leader sends the batch again (`siem.TestAShutdownMidTurnIsNotAFailure`).
+  The row also made `TestSIEMExportPostgres` fail now and then: it moved the trail's head past
+  the point the test waits for.
+
+
 ### Phase 3, step 3: shared key material, one KEK (2026-12-07)
 
 **Changed**

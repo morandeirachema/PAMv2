@@ -392,6 +392,13 @@ func (e *Exporter) succeeded(ctx context.Context, n int, last int64) {
 // the interval doubled per consecutive failure, capped, with ±20% jitter so
 // replicas restarting together do not hammer a recovering SIEM in step.
 func (e *Exporter) failed(ctx context.Context, err error, cursor int64) time.Duration {
+	// A turn this exporter's own shutdown cut short is not a failure of the
+	// sink: the cursor did not move, and whoever holds the lease next ships the
+	// batch again. Counting it would write siem.export_failed into the trail and
+	// alert on every rolling restart that lands mid-delivery.
+	if ctx.Err() != nil {
+		return e.cfg.Interval
+	}
 	now := e.cfg.Now()
 	reason := scrub(err.Error())
 	e.mu.Lock()

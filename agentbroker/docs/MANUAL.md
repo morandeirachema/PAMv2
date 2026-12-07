@@ -2475,6 +2475,8 @@ agent or a human does waits on it. Each delivery is bounded by `PAM_SIEM_TIMEOUT
 back off from `PAM_SIEM_INTERVAL_SEC`, doubling to five minutes. While it keeps failing the trail
 gets `siem.export_failed` (under `system`, a Detection Finding, alerted) at most once a minute,
 and `siem.export_recovered` when it ends, so the outage itself reaches the SIEM once it is back.
+A turn the replica's own shutdown cuts short (a rolling restart mid-delivery) is not a failure:
+nothing is recorded or alerted, the cursor stays, and the next leader sends the batch again.
 `PAM_SIEM_LAG_ALERT` (10000 rows) alerts `siem.lagging` at most every five minutes. The first
 start exports the trail from its first row.
 
@@ -3755,6 +3757,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The SIEM export: a turn a replica's own shutdown cuts short is no longer recorded or alerted as `siem.export_failed`. |
 | 2026-12-07 | Phase 3, step 3: the keys under custody live in the server's `key_material`; one KEK in a shared database. |
 | 2026-12-07 | Phase 3, step 2: every table in the schema `broker`; a database written before moves there on the first start. |
 | 2026-12-07 | Phase 3, step 1: `PAM_DATABASE_SCHEMA`, and sharing the server's database (§12). |
