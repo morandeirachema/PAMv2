@@ -4,66 +4,73 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io/fs"
 	"sort"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-type migration struct {
-	version string // e.g. "0001"
-	name    string // file name, used for ordering
-	sql     string
+// migrationLockKey serialises every program's migrations on one database: the
+// server's and, since PAMv2's Phase 3, the agent broker's, which this runner
+// applies as a second track.
+const migrationLockKey = int64(0x70616d5f6d6967) // "pam_mig"
+
+// Track is one program's migrations: the .sql files in Dir of FS, applied in
+// Schema ("" is the default schema) and recorded in the one schema_migrations
+// of the default schema as Prefix + Version(file name). The server's track has
+// no prefix and records a file's number, as its history always did; the agent
+// broker's records "broker/" and the file's name, as its own history did. Last,
+// when set, is the newest version to apply.
+type Track struct {
+	FS      fs.FS
+	Dir     string
+	Schema  string
+	Prefix  string
+	Version func(name string) string
+	Last    string
 }
 
-// loadMigrations reads and orders the embedded migration files. Names are
-// expected to be "<version>_<description>.sql" (e.g. 0001_init.sql).
-func loadMigrations() ([]migration, error) {
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		return nil, err
+// ServerTrack is the server's migrations.
+func ServerTrack() Track {
+	return Track{
+		FS:      migrationsFS,
+		Dir:     "migrations",
+		Version: func(name string) string { return strings.SplitN(name, "_", 2)[0] },
 	}
-	var out []migration
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
-			continue
-		}
-		b, err := migrationsFS.ReadFile("migrations/" + e.Name())
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, migration{
-			version: strings.SplitN(e.Name(), "_", 2)[0],
-			name:    e.Name(),
-			sql:     string(b),
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
-	return out, nil
 }
 
-// migrate applies any not-yet-applied migrations in order, each in its own
-// transaction, and records them in schema_migrations. Safe to run on every
-// startup and on a database created by the pre-migrations idempotent schema
-// (0001 uses IF NOT EXISTS).
 // Migrate applies the server's migrations to the database at url and closes
-// what it opened. The agent broker runs it before its own since PAMv2's Phase 3,
-// so the tables both programs share exist in the default schema whichever
-// program starts first; the advisory lock below serialises it with a server
-// starting at the same moment.
-func Migrate(ctx context.Context, url string) error {
+// what it opened.
+func Migrate(ctx context.Context, url string) error { return MigrateTracks(ctx, url, ServerTrack()) }
+
+// MigrateTracks applies, in order, every track's migrations not yet recorded,
+// each in its own transaction, under one advisory lock, and records them in
+// one schema_migrations: one migration history for every program on the
+// database (PAMv2's Phase 3). The agent broker runs it with the server's track
+// first, so the tables both programs share exist whichever program starts
+// first, and its own second.
+func MigrateTracks(ctx context.Context, url string, tracks ...Track) error {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	return migrate(ctx, pool)
+	return migrateTracks(ctx, pool, tracks...)
 }
 
+// migrate applies the server's migrations on the server's own pool. Safe to
+// run on every startup and on a database created by the pre-migrations
+// idempotent schema (0001 uses IF NOT EXISTS).
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return migrateTracks(ctx, pool, ServerTrack())
+}
+
+func migrateTracks(ctx context.Context, pool *pgxpool.Pool, tracks ...Track) error {
 	// Serialize migrations across replicas (the HA scenario 0004 exists for):
 	// hold a session-level advisory lock on a dedicated connection so two
 	// instances booting together apply migrations one at a time instead of
@@ -73,7 +80,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("acquire migration connection: %w", err)
 	}
 	defer conn.Release()
-	const migrationLockKey = int64(0x70616d5f6d6967) // "pam_mig"
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationLockKey); err != nil {
 		return fmt.Errorf("acquire migration lock: %w", err)
 	}
@@ -86,28 +92,101 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		)`); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
-	migrations, err := loadMigrations()
+	for _, t := range tracks {
+		if err := adoptHistory(ctx, conn, t); err != nil {
+			return err
+		}
+		if err := applyTrack(ctx, conn, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adoptHistory brings a track's own history, which the agent broker kept in its
+// schema until PAMv2's Phase 3 made one, into the one schema_migrations under
+// the track's prefix, keeping when each was applied, and drops the old table:
+// in one transaction, so a database is never left with half a history.
+func adoptHistory(ctx context.Context, conn *pgxpool.Conn, t Track) error {
+	if t.Prefix == "" || t.Schema == "" {
+		return nil
+	}
+	own := pgx.Identifier{t.Schema, "schema_migrations"}.Sanitize()
+	var exists bool
+	if err := conn.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, own).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	for _, m := range migrations {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version, applied_at)
+		SELECT $1 || version, applied_at FROM `+own+` ON CONFLICT (version) DO NOTHING`, t.Prefix); err != nil {
+		return fmt.Errorf("adopt the history of %s: %w", t.Schema, err)
+	}
+	if _, err := tx.Exec(ctx, `DROP TABLE `+own); err != nil {
+		return fmt.Errorf("adopt the history of %s: %w", t.Schema, err)
+	}
+	return tx.Commit(ctx)
+}
+
+// applyTrack applies a track's files not yet recorded, in name order, each in
+// its own transaction. A track with a schema runs each file with that schema
+// alone on the search path, then records it in the default schema's history.
+func applyTrack(ctx context.Context, conn *pgxpool.Conn, t Track) error {
+	entries, err := fs.ReadDir(t.FS, t.Dir)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		v := t.Version(name)
+		if t.Last != "" && v > t.Last {
+			break
+		}
 		var applied bool
 		if err := conn.QueryRow(ctx,
-			`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, m.version).Scan(&applied); err != nil {
+			`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, t.Prefix+v).Scan(&applied); err != nil {
 			return err
 		}
 		if applied {
 			continue
 		}
+		sql, err := fs.ReadFile(t.FS, t.Dir+"/"+name)
+		if err != nil {
+			return err
+		}
 		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, m.sql); err != nil {
-			_ = tx.Rollback(ctx)
-			return fmt.Errorf("migration %s: %w", m.name, err)
+		if t.Schema != "" {
+			if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+pgx.Identifier{t.Schema}.Sanitize()); err != nil {
+				_ = tx.Rollback(ctx)
+				return err
+			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, m.version); err != nil {
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("migration %s%s: %w", t.Prefix, name, err)
+		}
+		if t.Schema != "" {
+			if _, err := tx.Exec(ctx, "SET LOCAL search_path TO DEFAULT"); err != nil {
+				_ = tx.Rollback(ctx)
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, t.Prefix+v); err != nil {
 			_ = tx.Rollback(ctx)
 			return err
 		}
