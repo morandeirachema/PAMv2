@@ -21,8 +21,8 @@
 
 ## 1. Language, layout, dependencies
 
-- **Go** (module `github.com/morandeirachema/pamv2`, shared with the server since PAMv2, so this program is `github.com/morandeirachema/pamv2/agentbroker/cmd/pam-broker`, its packages are `github.com/morandeirachema/pamv2/internal/agents/...` since PAMv2's Phase 5, and `go.mod` is at the repository root; `go 1.26`; `toolchain go1.27.4` pins the compiler every build uses, bumped as standard-library advisories land, G38).
-- Layout: `agentbroker/cmd/` entrypoints; the packages in the shared core's `internal/agents/`, which the server can import too since PAMv2's Phase 5.
+- **Go** (module `github.com/morandeirachema/pamv2`, shared with the server since PAMv2, so this program's packages are `github.com/morandeirachema/pamv2/internal/agents/...` since PAMv2's Phase 5, and `go.mod` is at the repository root; `go 1.26`; `toolchain go1.27.4` pins the compiler every build uses, bumped as standard-library advisories land, G38).
+- Layout: no entrypoint of its own since PAMv2's Phase 7, which retired `agentbroker/cmd/pam-broker`: `pam-server` (`cmd/pam-server`) runs `program.Run` when `PAM_POLICY_FILE` is set. The packages are in the shared core's `internal/agents/`, which the server can import too since PAMv2's Phase 5.
 - Direct dependencies, each where a hand-rolled client would be the wrong trade:
   [`golang.org/x/crypto/ssh`](https://pkg.go.dev/golang.org/x/crypto/ssh) (the `ssh_exec` tool),
   [`gopkg.in/yaml.v3`](https://github.com/go-yaml/yaml) (policy),
@@ -31,8 +31,8 @@
   including the MCP/JSON-RPC implementation, which is hand-rolled and small on purpose.
 
 ```
-agentbroker/cmd/pam-broker/main.go   # the flags (-genkey, -healthcheck, -version, -rewrap, ...), then program.Run
-internal/agents/program/program.go   # Run: wiring and lifecycle (pam-broker's, and pam-server's since PAMv2's Phase 5)
+cmd/pam-server/main.go               # the binary: its flags (-checkpolicy, -merge-people, -rewrap, ...), then program.Run when PAM_POLICY_FILE is set
+internal/agents/program/program.go   # Run: wiring and lifecycle, in pam-server only (PAMv2's Phase 5; pam-broker's too until Phase 7)
 internal/agents/program/custody.go   # chain HMAC key + signer seed under vault-sealed custody in the store
 internal/agents/program/discovery.go # the Kubernetes discovery connector from PAM_K8S_*
 internal/agents/program/siem.go      # the SIEM exporter and its sink from PAM_SIEM_*
@@ -93,8 +93,8 @@ server's [low-level architecture](../../docs/ARCHITECTURE-LOW-LEVEL.md#21-vault)
   not distinguished.
 - The KEK is one of the server's providers, chosen by the same settings (`PAM_KEK_PROVIDER`,
   §4): `LocalKEK` (`PAM_MASTER_KEY`), HashiCorp Vault Transit, AWS KMS, PKCS#11 in a build
-  tagged `pkcs11`. `cmd/pam-broker`'s `buildVault` opens it.
-- With a `PAM_MASTER_KEY`, `buildVault` adds `ReadsV1`: the vault also opens this program's
+  tagged `pkcs11`. `program.BuildVault` opens it.
+- With a `PAM_MASTER_KEY`, `BuildVault` adds `ReadsV1`: the vault also opens this program's
   `v1:` tokens from before Phase 2 (the same envelope, its data key wrapped under the master key
   with the AAD `pamvmcp-dek`) and never writes one. `vault.IsCurrent` tells `-rewrap` which
   tokens to convert.
@@ -146,7 +146,7 @@ first, so the tables both programs share exist in `public`: key material is read
 `0053`; the server reads only `PAM_*` keys as configuration), and people (`public.users`, with
 `groups`; migration `0054` refuses while this program's own table holds anyone and otherwise
 drops it and points `user_subjects` and `signin_states` at the server's rows; `MergePeople`,
-`pam-broker -merge-people`, moves them first, with the operator's consent: the plan, its digest,
+`pam-server -merge-people` (`pam-broker`'s until PAMv2's Phase 7), moves them first, with the operator's consent: the plan, its digest,
 then one transaction under the migration lock; a name is one person whatever its case, so
 `CreateUser` checks that and `GetUserByName` prefers the exact spelling; `EndSessions` deletes a
 person's `public.sessions`; `SignedInAs(issuer, subject)` reads the server's
@@ -319,7 +319,7 @@ is the server's `ApproverGroups` (roles or profile, and groups; never the name).
 every other key with the server's `auth.Resolver`, over `OwnPeople` (this program's users, in
 the three roles it provisions, active and unrestricted) or, after `Over`, another directory and
 profile source; a principal of a narrow scope or of the break-glass key is refused. On
-PostgreSQL `cmd/pam-broker` builds it over the server's store (`serverpg.Open`), so people,
+PostgreSQL `program.Run` builds it over the server's store (`serverpg.Open`), so people,
 sign-in sessions and custom profiles are the server's. `CapsOf(role or profile)` is what one
 grants, for the server's rule that no one grants or manages more than they hold
 (`Principal.Covers`); `Accountable(name)` says whether a person of that name, whatever its case,
@@ -1219,7 +1219,7 @@ attachment; filename="pamvmcp-evidence-<from>-<to>.json"`, `X-Evidence-SHA256`. 
 grants{live, standing, time_bound, lapsed, standing_share, standing_by_environment},
 reviews{open, certified, coverage, by_kind}, targets_by_kind}` from `ListAgentKeys`
 (`AgentKey.Status`), `ListGrants` (`TargetGrant.Live`), `reviewFindings` (coverage = certified /
-all, 1 when none) and `ListTargets`. **`pam-broker -verify-export FILE`** (`cmd/pam-broker/verifyexport.go`)
+all, 1 when none) and `ListTargets`. **`-verify-export FILE`** (`pam-server`'s since PAMv2's Phase 7, `pam-broker`'s before; `internal/evidence.CheckFile` since Phase 6)
 with `-trust` (repeatable, comma-separated), `-head` (the body of `GET /api/audit/head` or a bare
 signed head; repeatable), `-previous`, `-allow-unanchored`: prints every check, the warnings and
 the posture, exits 0 only when every check passed. Console menu 13. No migration (`0027` stays
@@ -2427,7 +2427,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_OAUTH_PRIVATE_HOSTS` | *(empty)* | Hosts on a private network that a URL named by an upstream or its authorization server may reach (§2.41; `netguard.NormalizeHost`, a bad entry refuses to start) |
 | `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
 | `PAM_DATABASE_SCHEMA` | `broker` | The schema every table lives in (`pgstore.OpenIn`, `pgstore.DefaultSchema`), created if missing, so the agent broker can share the server's database; never `public` |
-| `PAM_MASTER_KEY` | — (required for the local KEK) | The local KEK's key, from `pam-broker -genkey`; with another provider it opens only the `v1:` tokens from before Phase 2 |
+| `PAM_MASTER_KEY` | — (required for the local KEK) | The local KEK's key, from `pam-server -genkey`; with another provider it opens only the `v1:` tokens from before Phase 2 |
 | `PAM_KEK_PROVIDER`, `PAM_KEK_*` | `local` | The KEK, as the server's (`vault.KEKOptionsFromEnv`): `vault-transit`, `aws-kms`, `pkcs11` |
 | `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
 | `PAM_POLICY_FILE` | — (required unless MCP off) | Broker policy YAML |
@@ -2903,8 +2903,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     (`serverGrantedTarget`, `serverAgentTargets`), a target a person stopped stays stopped,
     `ssh_exec` and `winrm_exec` run through the door's `Exec`, every other tool opens only the
     credentials `AdmitIDs` admits (`usableCredentials`, `callerCredentials`), and
-    `list_credentials` names only those `UsableIDs` covers. `pam-broker` alone refuses a database
-    whose inventory moved (`program.oneInventory`).
+    `list_credentials` names only those `UsableIDs` covers. Until PAMv2's Phase 7 `pam-broker`
+    alone refused a database whose inventory had moved; no program runs without the server's now.
 
 ### One inventory in `pam-server` (PAMv2's Phase 5, step 5c)
 
@@ -3092,7 +3092,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
   - `TestMSSQLLoginPerCall` (created in the template and nothing else, used, dropped, cannot
     log in after) and `TestMSSQLLoginDropRetried` (a failed drop swept; a crashed call's login
     left alone, then swept once by two racing replicas).
-  - `mssqlexec.TestMSSQLLiveEphemeral` (CI `broker-mssql` job, a real SQL Server); storetest
+  - `mssqlexec.TestMSSQLLiveEphemeral` (CI `mssql` job, a real SQL Server); storetest
     `pendingDrops`.
 
   Fourteen mutation probes.
@@ -3123,8 +3123,8 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 - `jwtid.TestUserDelegation` (ten accepted shapes: `client_id`, `azp`, both agreeing, an actor over a client, a chain of actors, a null `act`, the client's own token with no user, an e-mail, a quoted provider-prefixed subject, 255 bytes; eight refused: no client, an empty one, `client_id` and `azp` disagreeing, an `act` with no actor or not an object, a client that is not a string, 256 bytes, a control character; the same claims under an ordinary issuer change nothing, odd shapes included), `TestDelegationInTheIssuersFile`; `agentid.TestSubjectCarriesTheUser` (two people behind one agent are two subjects, no user's name spells another subject or a delegation's), `TestDelegationChainKeepsOneUser`; `policy.TestCallerUser`; storetest `sessionUser` (five awkward users through every read path of a parked call and a delegation, the per-subject count, the sweeps); `api.TestAgentBoundByClient` (eight refused registrations, a second agent on one client 409, the row's `client:`; twelve bearers: a human's token through `client_id`, `azp` and an actor, the client's own, a workload's 200; a client nobody is bound to, a subject that spells the client or a workload, no client, an unbound actor, a workload token claiming the client 401), `TestTheHumanBehindASession` (a named user allowed, another parked, the agent alone denied; every chain row of a session and every trail row under the agent, a tool's own included, carries its user and the agent's own session none; the run shows it; another person's token gets 404 on the session and collects and withdraws nothing with the resume token; the card and the queue name the user and the only decision link is the third human's; the owner and the user are 403, the third human approves, every row of the call including both refusals carries the user, the approver's row too; the delegated child is allowed as the user's, its row carries user and chain, the listing shows `session_user`, the child's own key and a child of the agent alone are denied; an evaluation as three users and with a delegation; a replay under a policy that stops naming the user changes exactly her call and her delegate's), `TestAnAgentCannotDeclareAUser` (a client name spelling `user:"alice"` is a quoted client and no user, in the row, the run and the trail). Probes, each failing the named tests: matching a user issuer's token by subject; the subject without the user; four-eyes without the user; rows without it (chain, then trail); a delegation forgetting it; a replay ignoring it; a decision link for the user; a chain link under another user; `client_id` over the actor.
 - `api.TestDisableTarget` (two replicas: the routes' refusals; after a stop on A, on B the target is in no listing, `ssh_exec` and `list_credentials` answer the reason an ungranted agent's call gets, `request_access` the reason an unknown target gets, `release_access` its no-grant refusal, the host runs nothing more and the other target works; the stopped calls' rows are `requested`, `stopped` with the target and the reason, the ungranted agent's `requested`, `failed`; three `stopped` trail rows and no `failed` one under the agent; its risk score does not move while the prober's does; a call parked before the stop is approved, does not run, the approver reads why in the answer and on the row, the agent collects the ungranted refusal, rows `pending`, `approval.granted`, `requested`, `stopped`, `resumed`; credentials and grants still listed; `targets_disabled` 1 then 0; after the release the listing, the same credential and the ungranted refusal are as before; one `target.disabled` and one `target.enabled` row under the human and one alert each), `TestDisabledUpstreamTarget` (the upstream's tools leave `tools/list` on the replica that did not take the stop, a call to one is `stopped` and the upstream is not called, delegating one is refused as for a delegator without the target and `stopped`, no delegation minted, the pin still there, and after the release the tools are listed and called with no re-pin), `TestEveryTargetToolHonoursTheStop` (one target per kind, nothing behind any: enabled, each of the eight calls fails for want of a credential as the agent's own `failed`; disabled, each is refused as ungranted and `stopped` with its target named; `list_credentials` and `list_targets` likewise), `TestTargetStopFailsClosed` (a trail that refuses the two rows: the disable is 503 and the target is not disabled; the enable is 503 and the stop is whole, `at`, `by` and `reason`), `TestTargetStopRace` and, in CI on `pgx`, `TestTargetStopAcrossReplicasPostgres` (eight disables at once over two replicas: one 200 and seven 409, one row whose reason is the one on the target, the next call on each replica `stopped` for it; eight enables: one; two alerts in all); `broker.TestStoppedIsNotTheAgentsFailure`; storetest `targetDisabled`; `pgstore.TestMigrationFiles` (`0029` on record as unused). Probes, each failing the named tests: `grantedTarget` ignoring the stop; the stop returned as a plain refusal (rows read `failed`); the stop checked before the grants (the ungranted probe reads `stopped`); the listing keeping the tools; no undo when the trail is down; `request_access` not checking (a grant is issued); the approver told the agent's reason.
 - `api.TestCollectFromAStandardClient` (with `initialize`, `tools/list` and `tools/call` alone: the instructions and the pending outcome's `next` name the tools; an agent no rule matches is listed both, with their schema; a poll is `pending_approval`, not an error, token unspent; another agent's collection is a `failed` result that echoes no token; after the approval the outcome and its result are collected once, from a session opened since, and a second collection is refused; the call's chain rows are `pending`, `approval.granted`, `requested`, `executed`, `resumed` and the last carries `resume_jti:`; no chain or trail row holds the token or the tool's name; one `resumed` trail row; the parked call's arguments are in the argument store and the token's are not), `TestWithdrawFromAStandardClient` (a stranger cannot, the queue keeps the call; the owner's withdrawal is the call's `failed` outcome without `isError`, the approval is then 404, nothing ran, the cancellation is collected once; rows `pending`, `withdrawn`, `resumed`), `TestParkedToolsRefuseBadArguments` (no argument, the method's `token`, an extra argument, a non-string, an empty string and omitted arguments, for both tools: a `failed` result naming the tool, no token echoed, no chain or trail row, the call still parked), `TestParkedToolsUnderTheKillSwitch` (both answer `failed` with the reason, nothing chained or trailed; after the release the call is in the queue, the token polls, and the approved outcome is collected), `TestParkedToolsNeedNoRule` (at a rate limit of one a second call is refused and three polls and the collection are not; `policy/evaluate` 400 and a candidate policy naming one refused by `policy/simulate`), `TestDelegatedAgentCollects` (delegating one is refused; a child handed `ssh_exec` alone is listed both, its delegator cannot collect its call, it can, and the `resumed` row carries the chain), `TestOAuthProtectedResource` (both are 403 under `pam:inventory` and answered under `pam:tools`); `policy.TestReservedTools` and two rows of `TestLoadRejects`; `broker.TestRegistryRefusesReservedNames`. Probes: with the dispatcher's branch removed every one of the `api` tests above fails (an implicit deny, a rate refusal, `tool not delegated`); recording the collection's arguments fails `TestCollectFromAStandardClient` on the trail; the method's `isError` on a withdrawal fails `TestWithdrawFromAStandardClient`.
-- CI (the repository's root workflow since PAMv2; the gates run module-wide in its `test` job): `broker-test` (race + coverage), `broker-pgstore`, `broker-mssql`, `broker-image` (docker build + `-version` smoke),
-  `broker-manifests` (kustomize + kubeconform, compose config).
+- CI (the repository's root workflow since PAMv2; the gates run module-wide in its `test` job): since PAMv2's Phase 7 this program's tests run in `test` (race + coverage, a line of its own in the summary), its Postgres suites in `pgstore` (a database of their own), its SQL Server suites in `mssql`, and the boot check of the one image with it on in `docker`. Until then they were `broker-test`, `broker-pgstore`, `broker-mssql`, `broker-image` and
+  `broker-manifests`.
 
 - `oauthcc` (Basic auth and form fields over an `httptest` endpoint, cache until expiry minus the skew, another key mints its own, `Forget`/`ForgetAll`, a short-lived token never cached, the five-minute default, a quoted `expires_in`, a wrong secret's 401 with the secret absent from the error, an echoing error body scrubbed, a non-bearer type refused, a redirect not followed, plaintext and bad schemes refused, invalid JSON and a missing token refused); `storetest` gains `credentialOAuth`; `api.TestSecretlessUpstream` (validation of `client_id` and `token_url`; a wrong secret makes pinning 502 with no MCP request made; the listing shows the registration and never the secret; pin + call cost one mint and the call reuses it; every Authorization the upstream saw is a minted bearer; the result carries neither secret nor token; a revocation is replaced once with `upstream.token_refreshed`; a one-second token re-minted after expiry; a deleted and recreated credential mints again; a second replica mints its own; a wrong secret at run time is `failed: upstream token could not be minted … HTTP 401` with no MCP request and `upstream.token_failed` under the agent; no secret or token in the trail or the chain). ✅
 - `sshexec.TestCAPublicKey` (the three key types and their lines; a password, a public key, garbage, an encrypted key and RSA 1024 refused, no key material in the errors), `TestExecCert` (a host trusting only the authority runs the command; the certificate it saw: principal, key id, serial, window within TTL + skew, no extensions, no options; a fresh key and serial per call; a wiped certificate cannot authenticate; another principal, an expired certificate, another authority and `source-address 10.0.0.0/8` refused by the host for the stated reason, loopback admitted and the option present), `TestRSAAndECDSAAuthorities`; `config.TestSSHCertKnobs`; storetest `credentialSSHCA`; `api.TestSSHCertificates` (create returns and lists the public line, refusals before sealing, not on a postgres target; executed on a host with no password; the host's certificate names the call and matches `ssh.cert_issued`; another principal and authority refused by the host; a mismatched row never reaches it; no authority key in any response, trail row, chain row or result), `TestSSHCertificatesRefusedByHost` (expired, outside `source-address`; inside works), `TestSSHCertificateNotPresentedUnaudited` (a trail that refuses the issuance row: no certificate presented). ✅
@@ -3135,6 +3135,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `cmd/pam-broker` is retired; `program.Run` runs only in `pam-server` and refuses to start without its door, inventory, trail and listener; layout, vault, `-verify-export` and CI say so. |
 | 2026-12-07 | PAMv2's Phase 7, step 3: `program.Options.Mount`; in `pam-server` the console and API are mounted under `/agents/` and this program's listener serves `MCPHandler` alone. |
 | 2026-12-07 | PAMv2's Phase 6, step 4c: the evidence package is the root's (`internal/evidence`); the offline check is `evidence.CheckFile`. |
 | 2026-12-07 | PAMv2's Phase 6, step 4b: in `pam-server` the SIEM stream is the server's one (`Options.SIEM`, `SIEMSink`). |

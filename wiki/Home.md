@@ -39,12 +39,12 @@ happened. The secret reaches the target and never the requester.
 
 ```mermaid
 flowchart LR
-    person["Person"] -- "session" --> server["pam-server"]
-    agent["AI agent"] -- "tool call" --> broker["pam-broker"]
+    person["Person"] -- "session" --> server["The server"]
+    agent["AI agent"] -- "tool call" --> broker["The agent broker"]
     server -- "credential, just in time" --> targets["Targets"]
     broker -- "credential, just in time" --> targets
-    server -. "records" .-> audit[("Audit trail")]
-    broker -. "records" .-> audit2[("Audit chain")]
+    server -. "records" .-> audit[("One audit trail")]
+    broker -. "records" .-> audit
 ```
 
 A **person** opens a session (SSH, RDP, a database, Kubernetes) through the **server**. An
@@ -57,14 +57,15 @@ PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 6 of 7 has shippe
 name; one tag releases both, both seal their secrets with one vault, both can run on one
 database with one migration history, and both know the same people, signed in once; `pam-server`
 runs the agent broker in its process, where the agent broker's targets, credentials and grants are
-the server's and its audit rows are the server's one trail. They are still **two programs**, each with its own console, though one process and one
-PostgreSQL database can hold both. The [roadmap](Roadmap-and-Status) merges them one
-phase at a time.
+the server's and its audit rows are the server's one trail. Phase 7 makes them **one program**:
+`pam-server` is the one binary, with one configuration and one console, and runs the agent
+broker when its policy file is set. What is left is folding the agent broker's documents into
+the root; the [roadmap](Roadmap-and-Status) tracks it.
 
 | | Version | Published image |
 |---|---|---|
 | The server, `pam-server` | v0.1.0 | `ghcr.io/morandeirachema/pamv2:0.1.0`, signed and attested |
-| The agent broker, `pam-broker` | v0.1.0 | `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested |
+| The agent broker, `pam-broker` (in `pam-server` since Phase 7) | v0.1.0, the last of its own | `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested |
 
 ## About this wiki
 

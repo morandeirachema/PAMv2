@@ -12,6 +12,34 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 7, step 4: one binary (2026-12-07)
+
+**Removed**
+
+- `pam-broker`, its image `ghcr.io/morandeirachema/pamv2-broker`, and its manifests
+  (`agentbroker/deploy/docker`, `agentbroker/deploy/k8s`). The agent broker runs in `pam-server`,
+  which starts it when its policy file is set (`PAM_POLICY_FILE`). v0.1.0 is the last release
+  with them.
+- The paths only `pam-broker` took: its own inventory, trail, chain, SIEM stream and
+  administration listener.
+
+**Changed**
+
+- The agent broker refuses to start outside `pam-server`, and its error names `PAM_POLICY_FILE`.
+- `pam-server` refuses to open a database whose default schema holds the agent broker's tables,
+  as one written before Phase 3 does: four of them have the server's names.
+  `pam-server -merge-people` moves them out first.
+- The two RBAC examples are in the server's manifests:
+  - `deploy/k8s/agent-broker-discovery-rbac.example.yaml` binds the service account
+    `pam-server` in `pamv2`;
+  - `deploy/k8s/agent-broker-target-rbac.example.yaml` names its namespace and service accounts
+    `pamv2-agent-tools` and `pamv2-agent-minter`.
+- CI has eight jobs. The agent broker's tests run in the module's `test` job, its Postgres
+  suites in `pgstore`, and its image check in `docker`. `broker-mssql` is renamed `mssql`.
+- A release publishes one image, and the `pam-server` and `pam-agent` binaries.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-7-step-4-one-binary).
+
 ### Phase 7, step 3: one console (2026-12-07)
 
 **Changed**

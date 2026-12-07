@@ -65,56 +65,54 @@ flowchart LR
 
 ## 2. Install and run
 
-**The agent broker runs as a container, under Docker or Kubernetes.** Those are the only supported
-deployments; there is no virtual appliance and no host installation.
+**The agent broker runs in `pam-server`**, which starts it when its policy file is set
+(`PAM_POLICY_FILE`). It deploys with the server, from the repository's
+[`deploy/`](../../deploy/README.md): Docker Compose, the Kubernetes manifests, the Helm chart or
+the Terraform module, each with the agent broker on. Until PAMv2's Phase 7 it was a program of
+its own, `pam-broker`, with its own image and manifests; a deployment of it moves as
+[the upgrade note](../../deploy/UPGRADING.md#phase-7-step-4-one-binary) says.
 
-**Docker Compose** (the agent broker + a hardened PostgreSQL):
+**Docker Compose** (`pam-server` and a hardened PostgreSQL), from the repository root:
 
 ```bash
 cd deploy/docker
-cp .env.example .env            # set PAM_DB_PASSWORD, PAM_API_KEY, and PAM_MASTER_KEY from `pam-broker -genkey`
-$EDITOR policy.yaml command-deny.txt
-docker compose up --build       # console + REST on :8080, MCP front door on :8443
+cp .env.example .env            # set the keys; PAM_MASTER_KEY from `pam-server -genkey`
+cp ../../agentbroker/deploy/policy.example.yaml agent-policy.yaml && $EDITOR agent-policy.yaml
+$EDITOR docker-compose.yml      # uncomment the agent broker's port and policy mount, set PAM_POLICY_FILE
+docker compose up --build       # the server on :8080, this console at /agents/, the MCP front door on :8081
 ```
 
-**Kubernetes** (bring your own PostgreSQL):
+**Kubernetes**: the server's manifests ([`deploy/k8s/`](../../deploy/k8s/README.md)), with the
+agent broker's policy mounted and port `8081` exposed (the commented lines there say where); or
+the Helm chart with `agentBroker.enabled` and `agentBroker.policy`; or the Terraform module with
+`agent_broker_policy`.
 
-```bash
-kubectl apply -k deploy/k8s
-kubectl -n pamv2-broker create secret generic pam-broker-secrets \
-  --from-literal=PAM_MASTER_KEY="$(pam-broker -genkey)" --from-literal=PAM_API_KEY='…' \
-  --from-literal=PAM_DATABASE_URL='postgres://…?sslmode=require'
-```
-
-Two Services come out: `pam-broker-admin:8080` and `pam-broker-mcp:8443`. Read
-[deploy/docker/README.md](../deploy/docker/README.md) and
-[deploy/k8s/README.md](../deploy/k8s/README.md) for what each manifest hardens and why.
-
-**For development only**, build and run the binary directly with the in-memory store:
+**For development only**, build and run `pam-server` with the in-memory store:
 
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH      # wherever your Go lives
-git clone https://github.com/morandeirachema/PAMv2 && cd PAMv2/agentbroker
-go build ./cmd/pam-broker
+git clone https://github.com/morandeirachema/PAMv2 && cd PAMv2
+go build ./cmd/pam-server
 
-export PAM_MASTER_KEY=$(./pam-broker -genkey)   # keep this: it is the vault's root key
+export PAM_MASTER_KEY=$(./pam-server -genkey)   # keep this: it is the vault's root key
 export PAM_API_KEY=change-me-to-16-plus-chars # the bootstrap administrator key
 export PAM_DATABASE_URL=memory               # demo store; nothing survives a restart
-export PAM_POLICY_FILE=deploy/policy.example.yaml
-./pam-broker
+export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+./pam-server
 ```
 
 Check it is alive and ready:
 
 ```bash
-./pam-broker -healthcheck && echo healthy     # liveness, works under native TLS too
-curl -s localhost:8080/readyz              # liveness plus a database ping; 503 when the store is gone
+./pam-server -healthcheck && echo healthy     # the server's liveness, works under native TLS too
+curl -s localhost:8080/agents/readyz       # the agent broker's: liveness plus a database ping; 503 when the store is gone
 ```
 
-Utility flags: `-genkey` prints a new master key; `-healthcheck` probes `/healthz` (the
-container HEALTHCHECK); `-version` prints build metadata; `-rewrap` converts the `v1:` tokens sealed before PAMv2's Phase 2, or moves every vault token to a new KEK (§12); `-checkpolicy FILE` loads a policy
-file with the server's loader and exits 0 only when it loads (§7.1; for CI, needs no other
-configuration).
+`pam-server`'s flags for the agent broker: `-rewrap` converts the `v1:` tokens sealed before
+PAMv2's Phase 2, or moves every vault token to a new KEK (§12); `-checkpolicy FILE` loads a
+policy file with the server's loader and exits 0 only when it loads (§7.1; for CI, needs no
+other configuration); `-merge-people` (§5) and `-verify-export` (§8.3). `-genkey`, `-healthcheck`
+and `-version` are the server's own.
 
 Operational logs go to stdout as JSON (`PAM_LOG_FORMAT=text` for humans). They never carry a
 secret or a header value. The **audit trail** is a different thing: it lives in the store and
@@ -122,14 +120,17 @@ is read through the API (§8).
 
 ## 3. Configuration
 
-Everything is a `PAM_*` environment variable. Parsing is strict: a boolean must be
-`true|false|1|0`, a half-set TLS pair or a missing required variable stops the server with a
-message naming the variable.
+Everything is a `PAM_*` environment variable, in `pam-server`'s environment: the agent broker runs
+there when `PAM_POLICY_FILE` is set. Sixteen of them are the server's too, and mean one thing
+since PAMv2's Phase 7 (`PAM_DATABASE_URL`, `PAM_MASTER_KEY`, `PAM_API_KEY`, the TLS pair, the
+deny list and the rest of `config.SharedSettings`): the server reads them, and the agent broker
+takes its values. Parsing is strict: a boolean must be `true|false|1|0`, a half-set TLS pair or
+a missing required variable stops the server with a message naming the variable.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
-| `PAM_MCP_ADDR` | *(empty)* | Separate listener for the agent front door `/mcp`; `off` disables it |
+| `PAM_LISTEN_ADDR` | `:8080` | The server's listener, where this program's REST API and console are, under `/agents/` |
+| `PAM_MCP_ADDR` | *(empty)* | A second listener for the agent front door `/mcp`, beside `PAM_AGENT_BROKER_LISTEN_ADDR`; `off` turns the front door off |
 | `PAM_DATABASE_URL` | — | `postgres://…` (migrated at start), or `memory` for demos and tests |
 | `PAM_DATABASE_SCHEMA` | `broker` | The PostgreSQL schema every table lives in, created if it is missing, so the agent broker can share the server's database (§12). Never `public`, where the tables both programs will share go |
 | `PAM_MASTER_KEY` | — | The local KEK's key, from `-genkey`; required while `PAM_KEK_PROVIDER` is `local`. With another provider it only opens the `v1:` tokens sealed before PAMv2's Phase 2, until `-rewrap` converts them. Back it up separately from the database |
@@ -139,7 +140,7 @@ message naming the variable.
 | `PAM_KEK_PKCS11_MODULE`, `PAM_KEK_PKCS11_PIN`, `PAM_KEK_PKCS11_KEY_LABEL`, `PAM_KEK_PKCS11_TOKEN_LABEL` | — | A PKCS#11 HSM, in a build tagged `pkcs11` |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
 | `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose |
-| `PAM_NEW_KEK_PROVIDER`, `PAM_NEW_MASTER_KEY`, `PAM_NEW_KEK_*` | — | Read only by `pam-broker -rewrap`: the KEK every token moves to, with the same options as the KEK in use (§12). `PAM_MASTER_KEY_OLD` is no longer read, and a run with it set is refused |
+| `PAM_NEW_KEK_PROVIDER`, `PAM_NEW_MASTER_KEY`, `PAM_NEW_KEK_*` | — | Read only by `pam-server -rewrap`: the KEK every token moves to, with the same options as the KEK in use (§12). `PAM_MASTER_KEY_OLD` is no longer read, and a run with it set is refused |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`, which since v0.1.62 also refuses reading private keys and cloud and tool credential files. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
@@ -217,8 +218,9 @@ message naming the variable.
 | `PAM_K8S_TOOL_MAX_BYTES` | `1048576` | Bytes one `k8s_*` answer is read to (64 KiB–16 MiB): an object or listing over it is an error, a log tail is cut at it (§6.15) |
 | `PAM_WINRM_TIMEOUT_SEC` | `30` | One `winrm_exec` call: the shell, the command and its output (1–600) (§6.16) |
 
-**Separate the two surfaces in production.** `PAM_MCP_ADDR=10.1.0.5:8443` puts the agent front
-door on one interface and leaves administration on `PAM_LISTEN_ADDR`; agents then never see the
+**The two surfaces are apart.** The agent front door has a listener of its own,
+`PAM_AGENT_BROKER_LISTEN_ADDR`, which serves `/mcp` alone; administration is on the server's
+listener, under `/agents/`. Firewall them apart in production: agents then never reach the
 admin API.
 
 ## 4. Authenticating as a human
@@ -226,12 +228,12 @@ admin API.
 Every `/api/*` call carries either `X-API-Key: <key>` or `Authorization: Bearer <key>`. The key
 is the bootstrap `PAM_API_KEY` (→ `admin`), a user token minted in §5, or, on PostgreSQL, a
 person's token or sign-in session from the server: people are PAMv2's (§5). The server's console
-opens this one signed on as you (its menu 43, with `PAM_AGENT_BROKER_URL` set there): the key
-travels in the address's fragment, and the console wipes it from the address at once. Find out
-who you are:
+opens this one signed on as you (its menu 43): the key travels in the address's fragment, and
+the console wipes it from the address at once. This console and its API are under `/agents/` on
+the server's listener (PAMv2's Phase 7). Find out who you are:
 
 ```bash
-export PAM=http://localhost:8080
+export PAM=http://localhost:8080/agents
 export KEY=$PAM_API_KEY
 curl -s -H "X-API-Key: $KEY" $PAM/api/me
 # {"name":"admin","role":"admin","groups":null,"capabilities":["read_inventory",...]}
@@ -304,7 +306,7 @@ Someone who manages people through a custom profile, not as an administrator, cr
 and deletes only people whose capabilities they hold, and gives only groups they are in. A token
 expires after `PAM_USER_TOKEN_TTL_HOURS` when that is set, as in the server, and rotating it or
 deleting the person ends their sign-in sessions. A database from before keeps its own people
-until an operator merges them with `pam-broker -merge-people`, which first prints who gains what
+until an operator merges them with `pam-server -merge-people`, which first prints who gains what
 ([upgrade note](../../deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)); until then the agent broker does not start on it.
 
 List, rotate and delete: `GET /api/users`, `POST /api/users/{id}/rotate` (new token, shown once;
@@ -570,11 +572,11 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
 # a k8s target (§6.15) takes bearer credentials, service-account tokens named by their
 # service account; it may hold several (a reader, a restarter), picked with `username`
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
-  -d "{\"username\":\"pam-broker-tools\",\"secret\":\"$(kubectl -n pam-broker-tools create token pam-broker-tools --duration=720h)\"}"
+  -d "{\"username\":\"pamv2-agent-tools\",\"secret\":\"$(kubectl -n pamv2-agent-tools create token pamv2-agent-tools --duration=720h)\"}"
 # or a k8s_token_request: a minting service account's token, and the service
 # account each call's own token is minted for, namespace/name
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
-  -d '{"kind":"k8s_token_request","username":"pam-broker-minter","template":"pam-broker-tools/pam-broker-tools","secret":"…"}'
+  -d '{"kind":"k8s_token_request","username":"pamv2-agent-minter","template":"pamv2-agent-tools/pamv2-agent-tools","secret":"…"}'
 # a winrm target (§6.16) takes password credentials of local Windows accounts
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/6/credentials \
   -d '{"username":"pamsvc","secret":"…"}'
@@ -780,9 +782,10 @@ spec:
               - serviceAccountToken: { path: token, audience: pamvmcp, expirationSeconds: 3600 }
 ```
 
-Then switch discovery on. In the cluster, apply `deploy/k8s/discovery-rbac.yaml` (a `pamvmcp`
-service account allowed to `get`/`list` pods; replace its ClusterRoleBinding with RoleBindings
-when you scan only some namespaces), set `serviceAccountName: pam-broker` and
+Then switch discovery on. In the cluster, apply the server's
+[`deploy/k8s/agent-broker-discovery-rbac.example.yaml`](../../deploy/k8s/agent-broker-discovery-rbac.example.yaml)
+(a `pam-server` service account allowed to `get`/`list` pods; replace its ClusterRoleBinding with
+RoleBindings when you scan only some namespaces), set `serviceAccountName: pam-server` and
 `automountServiceAccountToken: true` on the Deployment, allow egress to the API server in the
 NetworkPolicy, and set:
 
@@ -1731,7 +1734,7 @@ What the agent broker does, in order:
 
 **The token's RBAC is the outer boundary; the tools' table is the inner one.** Give the service
 account exactly what the tools can use, per namespace you grant:
-[`deploy/k8s/target-rbac.example.yaml`](../deploy/k8s/target-rbac.example.yaml) (get/list on the
+[`deploy/k8s/agent-broker-target-rbac.example.yaml`](../../deploy/k8s/agent-broker-target-rbac.example.yaml) (get/list on the
 table's kinds, `get` on `pods/log`, `patch` on the three workloads; nothing on secrets, exec,
 attach, port-forward or proxy). Split reader and restarter into two service accounts, two
 credentials, if only some agents may restart, and let policy match `args.username`. Mint the token
@@ -1744,7 +1747,7 @@ the calls run as:
 
 ```bash
 curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/7/credentials" -d '{"kind":"k8s_token_request",
-  "username":"pam-broker-minter","template":"pam-broker-tools/pam-broker-tools","secret":"<the minter's token>"}'
+  "username":"pamv2-agent-minter","template":"pamv2-agent-tools/pamv2-agent-tools","secret":"<the minter's token>"}'
 ```
 
 `username` names the minter; `template` is the service account each call runs as,
@@ -1760,8 +1763,8 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/7/credentials" -d '{"kind
 
 The minter's token never reaches a call, and the cluster refuses it for anything but minting. The
 RBAC for both halves is at the end of the
-[example](../deploy/k8s/target-rbac.example.yaml): a Role allowing `create` on
-`serviceaccounts/token` for `pam-broker-tools` alone.
+[example](../../deploy/k8s/agent-broker-target-rbac.example.yaml): a Role allowing `create` on
+`serviceaccounts/token` for `pamv2-agent-tools` alone.
 
 ```yaml
 - id: cluster-reads
@@ -1780,8 +1783,9 @@ RBAC for both halves is at the end of the
 
 `list_targets` shows the agent a k8s target's URL and the namespaces its grant names. A
 just-in-time grant on a k8s target names one namespace (§6.8): `request_access` with
-`namespace`. Egress from the agent broker to the API servers goes in the NetworkPolicy (commented in
-`deploy/k8s/networkpolicy.yaml`).
+`namespace`. Egress from the agent broker to the API servers goes in the server's NetworkPolicy
+(`deploy/k8s/networkpolicy.yaml` at the repository root: its target rule allows the private
+ranges; scope it to yours).
 
 ### 6.16 Windows: `winrm_exec`
 
@@ -1839,7 +1843,8 @@ not implemented yet, and plaintext WinRM (5985) never will be: Basic sends the p
 every request. Give the account only what the agent's commands need; it is the account's rights,
 not the guard, that bound what PowerShell can do. A WinRM password is not rotatable on the target
 yet (`POST /api/credentials/{id}/rotate` answers 409); `credential_old` (§6.10) counts its age.
-Egress to 5986 goes in the NetworkPolicy (commented in `deploy/k8s/networkpolicy.yaml`).
+Egress to 5986 goes in the server's NetworkPolicy (`deploy/k8s/networkpolicy.yaml` at the
+repository root: its target rule allows the private ranges; scope it to yours).
 
 ### 6.17 SQL Server: `db_query` on an `mssql` target
 
@@ -1944,7 +1949,8 @@ The reader is the control: give it reads and nothing else (no `db_owner`, no `CO
 `EXECUTE` on procedures with side effects, no `TRUSTWORTHY` database to escape through). The login
 needs no server role at all. An mssql password is not rotatable on the target yet (`POST
 /api/credentials/{id}/rotate` answers 409); `credential_old` (§6.10) counts its age. Egress to
-1433 goes in the NetworkPolicy (commented in `deploy/k8s/networkpolicy.yaml`).
+1433 goes in the server's NetworkPolicy (`deploy/k8s/networkpolicy.yaml` at the repository root:
+its target rule allows the private ranges; scope it to yours).
 
 ### 6.18 What each agent uses: activity, least privilege, idle agents
 
@@ -2179,8 +2185,8 @@ longer stored. `changes` itemises each call whose **effect** would differ (at mo
 reached, which is how a dead or mistyped rule shows itself. The replay judges every recorded
 call as a key-authenticated agent, which every agent is today.
 
-**In CI**, `pam-broker -checkpolicy deploy/policy.yaml` (or `pam-server -checkpolicy`, the same
-code since PAMv2's Phase 7) loads a file with the same loader, prints `ok: N rules`, and
+**In CI**, `pam-server -checkpolicy deploy/policy.yaml` (`pam-broker -checkpolicy` until PAMv2's
+Phase 7) loads a file with the same loader, prints `ok: N rules`, and
 otherwise exits 1 with the rule id and the problem.
 
 ### 7.2 Policy across calls
@@ -2515,7 +2521,8 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/siem/status          # read_audit
 
 `cursor`, `head`, `lag` and `leader` are the cluster's; `shipped`, `failures`, `last_success` and
 `last_error` are the replica that answered. Console menu 12 shows the same. On Kubernetes, if
-the NetworkPolicy restricts egress, allow the collector's address (`deploy/k8s/networkpolicy.yaml`).
+the NetworkPolicy restricts egress, allow the collector's address (the server's
+`deploy/k8s/networkpolicy.yaml`).
 
 ### 8.3 Evidence packs and posture
 
@@ -2557,8 +2564,8 @@ never reach the trail or the chain, and the arguments are what agents sent.
 image):
 
 ```bash
-pam-broker -verify-export pack.json -trust <public key or kid you archived>
-docker run --rm -v "$PWD:/w:ro" pamvmcp:local -verify-export /w/pack.json -trust 9f8e…   # the same, from an image built with deploy/docker/Dockerfile
+pam-server -verify-export pack.json -trust <public key or kid you archived>
+docker run --rm -v "$PWD:/w:ro" ghcr.io/morandeirachema/pamv2:<version> -verify-export /w/pack.json -trust 9f8e…   # the same, from the image
 #   ok    lineage          2 signer(s) from root kid 7752a3713f6496a1 to kid 70983939215e17c1, each endorsed by the one before it
 #   ok    signature        the body is signed by kid 70983939215e17c1, the lineage's signer in force
 #   ok    trust            anchored by trusted key 7752a3713f6496a1; every later signer was endorsed by the one before it
@@ -2603,7 +2610,7 @@ and reach nothing until the sweep removes them. Review coverage is the certified
 access-review findings (§6.10); 1 when there is nothing to review. `targets_disabled` counts the
 targets a human has stopped (§10.3); they are counted by kind as well. Every pack carries the
 posture at its export, so a pack cut by v0.1.47 or later holds `targets_disabled` and is verified
-with a verifier (`pamvmcp`, now `pam-broker`) of v0.1.47 or later: an older verifier refuses a pack with a field it does not
+with a verifier (`pamvmcp`, then `pam-broker`, now `pam-server`) of PAMvMCP's v0.1.47 or later: an older verifier refuses a pack with a field it does not
 know, rather than skip it. Console menu 13 shows it and exports a pack for a period; administration
 MCP clients read it with `pam___posture` (§9.1).
 
@@ -3620,18 +3627,18 @@ screen shows each login as `PENDING` or `connected`, and for whom.
   version: if anything still drives the API with the bootstrap key after an administrator was
   created, it stops working at the upgrade; the one-line escape is `PAM_API_KEY_MODE=always`,
   the right fix is a user token.
-- **The vault's key: converting and rotating.** `pam-broker -rewrap` runs in the server's
+- **The vault's key: converting and rotating.** `pam-server -rewrap` runs in the server's
   environment while the server is stopped (Kubernetes: a one-off Job, or `kubectl exec` into a
   replica with the extra variables). It does two jobs:
 
   ```bash
   # Once, after upgrading past PAMv2's Phase 2: the v1: tokens sealed before it become v2:,
   # under the KEK in use.
-  pam-broker -rewrap
+  pam-server -rewrap
   # converted: 17 rewrapped: 0 kept: 0
 
   # A rotation: every token moves to the new KEK, any provider to any provider.
-  PAM_NEW_MASTER_KEY=$(pam-broker -genkey) pam-broker -rewrap
+  PAM_NEW_MASTER_KEY=$(pam-server -genkey) pam-server -rewrap
   # converted: 0 rewrapped: 17 kept: 0
   ```
 
@@ -3681,8 +3688,8 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
 | Startup error `kubernetes discovery: PAM_K8S_ISSUER … is not an issuer in PAM_AGENT_ISSUERS_FILE` | Add the cluster's service-account issuer to the issuers file (§6.3.1), or fix the spelling: it must equal the tokens' `iss` exactly |
-| Startup error `kubernetes discovery: in-cluster CA (is automountServiceAccountToken off?)` | The Deployment does not mount a service-account token: set `serviceAccountName: pam-broker` and `automountServiceAccountToken: true` (§6.3.3) |
-| `GET /api/discovery/k8s` → `502 kubernetes API: … 403 Forbidden` | The service account may not list pods: apply `deploy/k8s/discovery-rbac.yaml`, or a RoleBinding in each scanned namespace |
+| Startup error `kubernetes discovery: in-cluster CA (is automountServiceAccountToken off?)` | The Deployment does not mount a service-account token: set `serviceAccountName: pam-server` and `automountServiceAccountToken: true` (§6.3.3) |
+| `GET /api/discovery/k8s` → `502 kubernetes API: … 403 Forbidden` | The service account may not list pods: apply `deploy/k8s/agent-broker-discovery-rbac.example.yaml`, or a RoleBinding in each scanned namespace |
 | `register` → `409 no workload labelled pamvmcp.io/agent runs under service account …` | Discovery registers only a service account a labelled pod runs under right now: check the label on the pod template and that the pod is scheduled |
 | `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |
 | `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
@@ -3714,7 +3721,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `winrm_exec` → `failed: command blocked: … makes what runs differ from what is written` | The command uses a construct the agent broker refuses on Windows (`^` outside quotes, `%VAR:...%`, `cmd /v`, `-EncodedCommand`, a backtick, a control character); write it plainly, quoting where cmd needs quotes (§6.16) |
 | `winrm_exec` → `failed: target …: winrm: the host refused the credential (401)` | The vaulted password no longer logs in, Basic authentication is off on the host (`Set-Item WSMan:\localhost\Service\Auth\Basic $true`), or the account is a domain account (Basic takes local accounts only) |
 | `winrm_exec` → `failed: target …: winrm: Create: x509: …` | The listener's certificate does not chain to the target's `ca` or does not name the host in `url`; give the issuing CA's PEM, or use the name the certificate carries |
-| A `k8s_*` call → `failed: target …: k8s: API server answered 403 Forbidden: …` | The service account's RBAC does not allow it in that namespace; give it the role from `deploy/k8s/target-rbac.example.yaml` there. `401 Unauthorized` is a token the cluster no longer honours (expired or deleted): mint a new one and replace the credential |
+| A `k8s_*` call → `failed: target …: k8s: API server answered 403 Forbidden: …` | The service account's RBAC does not allow it in that namespace; give it the role from `deploy/k8s/agent-broker-target-rbac.example.yaml` there. `401 Unauthorized` is a token the cluster no longer honours (expired or deleted): mint a new one and replace the credential |
 | `k8s_get` → `failed: … response body over the bound` | The object or page is larger than `PAM_K8S_TOOL_MAX_BYTES`: narrow it (`label_selector`, a smaller `limit`, one `name`) or raise the bound |
 | `ssh_exec` → `failed: ssh auth failed` with an `ssh_ca` credential | The host does not trust the authority (`TrustedUserCAKeys`), the principal is not accepted for that account (`AuthorizedPrincipalsFile`), the host's clock is more than 30 s behind or past the validity, or the agent broker connects from outside `PAM_SSH_CERT_SOURCE` (§6.5.1) |
 | `ssh_exec` → `failed: credential inconsistent` | The `ssh_ca` row's `public_key` no longer matches the authority it holds; delete it and create it again |
@@ -3778,13 +3785,14 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | An agent that had a grant gets `failed: agent not authorized for target`, or an upstream's tools are gone from its `tools/list` | The grant expired or was revoked, **or the target is disabled** (§10.3): `GET /api/targets` shows `disabled_at`, and the call's row is `broker.tool_call.stopped` with the reason |
 | An approved call answers `failed: target … is disabled: …` | The target was disabled while the call was parked (§10.3); the call is spent. Enable the target and have the agent ask again |
 | `409 target is already disabled` / `target is not disabled` | Someone got there first, or the target is already in the state you asked for |
-| `pam-broker -verify-export` refuses a pack with `unknown field "targets_disabled"` | The pack was cut by v0.1.47 or later; verify it with a `pam-broker` at least as new (§8.3) |
+| `-verify-export` refuses a pack with `unknown field "targets_disabled"` | The pack was cut by PAMvMCP's v0.1.47 or later; verify it with `pam-server` (§8.3) |
 | `400 plaintext http:// upstream refused` | Use `https://`, or `PAM_UPSTREAM_ALLOW_HTTP=true` in a lab |
 
 ## Change log
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The agent broker runs in `pam-server` alone: §2 installs and runs it there, its flags are `pam-server`'s, its console and API are under `/agents/`, and its Kubernetes examples are the server's. |
 | 2026-12-07 | PAMv2's Phase 7, step 1: `pam-server` runs `-checkpolicy`, `-merge-people` and `-rewrap` too. |
 | 2026-12-07 | PAMv2 Phase 5, step 5c: in pam-server the inventory is the server's; pam-broker alone refuses a moved database. |
 | 2026-12-07 | PAMv2 Phase 5, step 4: in pam-server, `list_targets` names the server's granted targets; the server's own broker's agent keys join this program's. |

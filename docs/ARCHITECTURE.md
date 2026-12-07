@@ -16,8 +16,8 @@
 |---|---|
 | **What it is** | A Privileged Access Management system for two kinds of requester: **people**, who open sessions, and **AI agents**, which call tools |
 | **The one rule** | No requester ever holds a target's secret. It is opened just in time, server-side, used, and recorded |
-| **Today** | Two programs in one Go module: the **server** (`pam-server`) and the **agent broker** (`pam-broker`, under `agentbroker/`) |
-| **They share** | A repository, a module, a CI pipeline and a release (v0.1.0). Not yet a vault, a database, users or an audit trail |
+| **Today** | One binary, `pam-server`, in two halves: the **server**, and the **agent broker** (`internal/agents/`), which it runs in its process when the agent broker's policy file is set |
+| **They share** | A repository, a module, a CI pipeline and a release; one vault (Phase 2), one database (Phase 3), one identity (Phase 4), one inventory (Phase 5), one audit trail (Phase 6), one configuration, one console and one binary (Phase 7) |
 | **Where it is going** | One program, one store, one identity, one audit trail, one console, in seven phases ([§8](#8-where-it-is-going)) |
 | **Detail** | [§9](#9-where-to-read-more) maps every question to the document that answers it |
 
@@ -130,9 +130,9 @@ flowchart TB
         s_sess --> s_audit
     end
 
-    subgraph broker["The agent broker · agentbroker/"]
+    subgraph broker["The agent broker · internal/agents/, in pam-server"]
         direction TB
-        b_in["Listeners<br/>:8080 console and API, /mcp<br/>a separate MCP listener when PAM_MCP_ADDR is set"]
+        b_in["Listeners<br/>console and API under the server's /agents/<br/>/mcp alone on :8081"]
         b_id["Agent identity<br/>keys with an owner · workload tokens<br/>delegation · proof of possession"]
         b_pol["Decision<br/>schema · policy · budgets · approvals<br/>external decision point"]
         b_tools["Tools<br/>ssh_exec · db_query · http_call · k8s_* · winrm_exec<br/>upstream MCP tools, pinned"]
@@ -153,11 +153,11 @@ flowchart TB
 | | The server | The agent broker |
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
-| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` |
-| **Code** | `cmd/`, `internal/` (58 packages) | `agentbroker/cmd/`, `internal/agents/` (35 packages) |
+| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-server`, with `PAM_POLICY_FILE` set (`pam-broker` until Phase 7) |
+| **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (35 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
-| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
+| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
 | **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
 | **Audit** | an append-only trail with an actor on every row, chained always since Phase 6, with a signed head | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head; in `pam-server` both are the server's one trail since Phase 6 |
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
@@ -244,12 +244,12 @@ flowchart LR
             ri["internal/ · the server's 57 packages<br/>the shared core grows here"]
             ai["internal/agents/ · the agent broker's 35 packages<br/>only shrinks"]
         end
-        subgraph ab["agentbroker/ · the agent broker's program, deployment, documents"]
-            ac["agentbroker/cmd/"]
+        subgraph ab["agentbroker/ · the agent broker's documents and deployment examples"]
+            ad["no code since Phase 7"]
         end
     end
     rc --> ri
-    ac --> ai
+    rc --> ai
     ai -. "may import, as phases move code" .-> ri
 ```
 
@@ -288,7 +288,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 | **Migration history** | one `schema_migrations` for both programs since Phase 3: the server's versions by number, the agent broker's under `broker/` | |
 | **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | the same choice, from the same settings, since Phase 2 |
 | **Keys kept in the database** | sealed by the vault: the SSH host key, the certificate authority, live-session keys | sealed by the vault: the chain's HMAC key and the head signer's seed, in the server's `key_material` table since Phase 3, under one KEK |
-| **Rotating the outer key** | `pam-server -rotate-kek`, offline | `pam-broker -rewrap`, offline, from the same `PAM_NEW_KEK_*` settings, in one transaction; it also converts the `v1:` tokens |
+| **Rotating the outer key** | `pam-server -rotate-kek`, offline | `pam-server -rewrap` (`pam-broker`'s until Phase 7), offline, from the same `PAM_NEW_KEK_*` settings, in one transaction; it also converts the `v1:` tokens |
 
 Back up the database and the key **apart**: the
 [backup runbook](BACKUP-AND-RESTORE.md) says why and how. The cryptography itself is in
@@ -348,6 +348,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 4: one binary. `pam-broker` is retired; the at-a-glance table says what the two halves share, the code map has no `agentbroker/cmd/`. |
 | 2026-12-07 | Phase 6 shipped: one audit trail; `evidence` moves to the root (58 packages of the server's, 35 of the agent broker's). |
 | 2026-12-07 | Phase 6, step 3b: in `pam-server` the agent broker's rows are the one trail's. |
 | 2026-12-07 | Phase 6, step 2: `ocsf` is one; fourteen packages share a name; 36 of the agent broker's. |

@@ -1,8 +1,11 @@
-# EXAMPLE — apply this to a CLUSTER YOU REGISTER AS A k8s TARGET (Phase 40), not
-# to the one the agent broker runs in (unless it is the same cluster). It creates the
-# service account whose token you vault as the target's bearer credential, with
-# exactly what the k8s_* tools can use: get/list on the kinds k8s_get reads,
-# get on pods/log, and patch on the workloads k8s_rollout_restart restarts.
+# EXAMPLE — apply this to a CLUSTER YOU REGISTER AS A k8s TARGET (PAMvMCP Phase 40),
+# not to the one pam-server runs in (unless it is the same cluster). Until PAMv2's
+# Phase 7 it was the agent broker's own manifests' example, and named its namespace
+# and accounts pam-broker-tools and pam-broker-minter; ones made from it keep working.
+# It creates the service account whose token you vault as the target's bearer
+# credential, with exactly what the k8s_* tools can use: get/list on the kinds
+# k8s_get reads, get on pods/log, and patch on the workloads k8s_rollout_restart
+# restarts.
 # No secrets, no pods/exec, pods/attach, pods/portforward or */proxy: the tools
 # have no path to them, and the token should hold no right to them either.
 #
@@ -12,26 +15,26 @@
 # username argument) if only some agents may restart.
 #
 # Mint a token with a bounded life and vault it:
-#   kubectl -n pam-broker-tools create token pam-broker-tools --duration=720h
-# then POST /api/targets/<id>/credentials {"username":"pam-broker-tools","secret":"<token>"}.
+#   kubectl -n pamv2-agent-tools create token pamv2-agent-tools --duration=720h
+# then POST <pam-server>/agents/api/targets/<id>/credentials {"username":"pamv2-agent-tools","secret":"<token>"}.
 # Re-mint and replace the credential before it expires; the review's
 # credential_old finding counts its age.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: pam-broker-tools
+  name: pamv2-agent-tools
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: pam-broker-tools
-  namespace: pam-broker-tools
+  name: pamv2-agent-tools
+  namespace: pamv2-agent-tools
 automountServiceAccountToken: false # its token is vaulted in the agent broker, never mounted
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: pam-broker-tools
+  name: pamv2-agent-tools
   namespace: payments
 rules:
   - apiGroups: [""]
@@ -62,54 +65,54 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: pam-broker-tools
+  name: pamv2-agent-tools
   namespace: payments
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: pam-broker-tools
+  name: pamv2-agent-tools
 subjects:
   - kind: ServiceAccount
-    name: pam-broker-tools
-    namespace: pam-broker-tools
+    name: pamv2-agent-tools
+    namespace: pamv2-agent-tools
 ---
-# Phase 60 — no standing token. Instead of vaulting pam-broker-tools' token, vault
+# Phase 60 — no standing token. Instead of vaulting pamv2-agent-tools' token, vault
 # the token of a minting service account whose only right is to create tokens
-# for pam-broker-tools; the agent broker then mints pam-broker-tools' token per call, for ten
+# for pamv2-agent-tools; the agent broker then mints pamv2-agent-tools' token per call, for ten
 # minutes, and never stores it:
-#   kubectl -n pam-broker-tools create token pam-broker-minter --duration=720h
-#   POST /api/targets/<id>/credentials {"kind":"k8s_token_request","username":"pam-broker-minter",
-#     "template":"pam-broker-tools/pam-broker-tools","secret":"<token>"}
+#   kubectl -n pamv2-agent-tools create token pamv2-agent-minter --duration=720h
+#   POST /api/targets/<id>/credentials {"kind":"k8s_token_request","username":"pamv2-agent-minter",
+#     "template":"pamv2-agent-tools/pamv2-agent-tools","secret":"<token>"}
 # The minter's token reads nothing: a leak of it is a leak of the right to ask
 # for tokens of this one account, which the cluster's audit log shows.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: pam-broker-minter
-  namespace: pam-broker-tools
+  name: pamv2-agent-minter
+  namespace: pamv2-agent-tools
 automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: pam-broker-minter
-  namespace: pam-broker-tools
+  name: pamv2-agent-minter
+  namespace: pamv2-agent-tools
 rules:
   - apiGroups: [""]
     resources: [serviceaccounts/token]
-    resourceNames: [pam-broker-tools]
+    resourceNames: [pamv2-agent-tools]
     verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: pam-broker-minter
-  namespace: pam-broker-tools
+  name: pamv2-agent-minter
+  namespace: pamv2-agent-tools
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: pam-broker-minter
+  name: pamv2-agent-minter
 subjects:
   - kind: ServiceAccount
-    name: pam-broker-minter
-    namespace: pam-broker-tools
+    name: pamv2-agent-minter
+    namespace: pamv2-agent-tools

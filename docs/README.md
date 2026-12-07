@@ -20,7 +20,7 @@ flowchart TB
     you --> wiki["<b>The wiki</b><br/>a guided tour:<br/>start, concepts, architecture"]
     you --> arch["<b>PAMv2's architecture</b><br/>both programs together<br/>ARCHITECTURE.md"]
     you --> server["<b>The server's reference</b><br/>this directory<br/>(pam-server)"]
-    you --> broker["<b>The agent broker's reference</b><br/>agentbroker/docs/<br/>(pam-broker)"]
+    you --> broker["<b>The agent broker's reference</b><br/>agentbroker/docs/<br/>(in pam-server)"]
 
     server --> sg["Guides<br/>sysadmin · user · admin"]
     server --> sa["Architecture<br/>high level · low level · code guide"]
@@ -36,7 +36,7 @@ flowchart TB
 | **Both programs together** | [ARCHITECTURE.md](ARCHITECTURE.md) | How the server and the agent broker fit: shared trust zones, the properties every request keeps, the module and its import rule, data and keys, the merge's target shape, and which document answers what. PAMv2's own, the one document here not written as PAMv2 |
 | **The guided tour** | The [wiki](https://github.com/morandeirachema/PAMv2/wiki), written in [`wiki/`](../wiki) | A newcomer: getting started, concepts, architecture, deployment, operations |
 | **The server** (`pam-server`) | This directory, starting at [SERVER.md](SERVER.md) | Reference documents for the half people use |
-| **The agent broker** (`pam-broker`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use |
+| **The agent broker** (in `pam-server`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use |
 
 > **Reading these documents.** They describe the code as it is. A phase number without a
 > project is one of PAMv2's [roadmap](../ROADMAP.md); one of a predecessor says so ("PAMv1 Phase

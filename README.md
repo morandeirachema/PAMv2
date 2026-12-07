@@ -46,9 +46,10 @@ target and never the requester, and every action leaves a record the requester c
 - **Status.** Phase 6 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail. The
   latest release is v0.1.0, both programs from one tag, signed and attested
-  ([changelog](CHANGELOG.md)); Phases 2 to 6 reach a release with the next tag. They are still two programs, though `pam-server` runs
-  the agent broker in its process; the phases that follow merge them into one.
-- **Try it.** Each program runs in a minute with no database: see [Quick start](#quick-start).
+  ([changelog](CHANGELOG.md)); Phases 2 to 6 reach a release with the next tag. Phase 7 makes
+  them one program: since its fourth step `pam-server` is the one binary, and it runs the agent
+  broker in its process when the agent broker's policy file is set.
+- **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
   the [documentation hub](docs/README.md) for the reference documents.
 
@@ -76,16 +77,16 @@ cannot edit.
 | 🧩 **One stack, no sprawl** | One language, one database (PostgreSQL), one repository, one CI. Deploys as code: Docker Compose, Kubernetes, Helm, Terraform, or a virtual appliance. |
 | 🔍 **Readable end to end** | The whole system, its design documents, its self-audits and its 385 phases of history are in this repository. It is meant to be studied. |
 
-## Two programs, one chokepoint
+## Two doors, one chokepoint
 
 | | People | AI agents |
 |---|---|---|
-| **Program** | `pam-server` | `pam-broker` |
+| **Program** | `pam-server`: the server | `pam-server`: the agent broker, on when its policy file is set (`PAM_POLICY_FILE`) |
 | **Unit of privilege** | A session: an interactive stream a person types into | A tool call: typed, bounded, decided one at a time |
 | **How the requester connects** | `ssh`, a browser, `psql`, `kubectl`-shaped operations, RDP and VNC in the console | Any MCP client, over HTTP |
 | **Who decides** | Roles, custom profiles, safes, approvals, time windows, MFA | Policy over caller, tool and arguments; a rule can require a human |
 | **What is recorded** | The session itself (a terminal recording, a database's statements), hashed into the audit trail | Every call, written to a hash chain before it runs |
-| **Where it lives** | The repository root: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`agentbroker/`](agentbroker) |
+| **Where it lives** | The repository root: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`internal/agents/`](internal/agents), and its documents in [`agentbroker/`](agentbroker) |
 | **Its own page** | [The server](docs/SERVER.md) | [The agent broker](agentbroker/README.md) |
 
 ```mermaid
@@ -93,11 +94,11 @@ flowchart LR
     person["Person<br/>ssh · browser · psql"]
     agent["AI agent<br/>any MCP client"]
 
-    subgraph pamv2["PAMv2"]
+    subgraph pamv2["PAMv2 · pam-server"]
         direction TB
-        server["<b>pam-server</b><br/>session gateway · vault · rotation<br/>approvals · 5250 console · REST API"]
-        broker["<b>pam-broker</b><br/>MCP front door · policy · approvals<br/>hash-chained audit · upstream gateway"]
-        db[("PostgreSQL<br/>one database each, today")]
+        server["<b>The server</b><br/>session gateway · vault · rotation<br/>approvals · 5250 console · REST API"]
+        broker["<b>The agent broker</b><br/>MCP front door · policy · approvals<br/>upstream gateway"]
+        db[("PostgreSQL<br/>one database, one audit trail")]
         server --- db
         broker --- db
     end
@@ -110,10 +111,12 @@ flowchart LR
     broker -- "credential injected just in time" --> targets
 ```
 
-Today the two programs share a repository, a Go module and a CI pipeline, and nothing else:
-each has its own vault format, database schema, console and settings. The
-[roadmap](ROADMAP.md) removes that duplication one phase at a time, and every phase leaves both
-programs working.
+One binary runs both. The agent broker starts in `pam-server`'s process when its policy file is
+set, on one vault, one database, one sign-in, one inventory and one audit trail; its console is
+under `/agents/` on the server's listener, and its MCP front door has a listener of its own.
+The [roadmap](ROADMAP.md) took the duplication out one phase at a time, and every phase left
+both halves working. What is left of two is [`agentbroker/`](agentbroker): the agent broker's
+documents and deployment examples, which Phase 7's last step folds into the root.
 
 ## Capabilities
 
@@ -131,7 +134,7 @@ programs working.
 
 Details: **[the server](docs/SERVER.md)**.
 
-### For AI agents: `pam-broker`
+### For AI agents: the agent broker
 
 | Area | What it does |
 |---|---|
@@ -147,12 +150,11 @@ Details: **[the agent broker](agentbroker/README.md)**.
 
 So nobody assumes it:
 
-- The two programs share one database, its key material, its settings and its people, under
-  one KEK and one sign-in, and in `pam-server` the inventory (targets, credentials, grants) and
-  the audit trail: one hash-chained record, streamed and exported once. `pam-broker` alone keeps
-  an inventory and a trail of its own until Phase 7.
-- v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. A deployment made under the
-  predecessors' names moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
+- The agent broker's documents, its deployment examples and its `CLAUDE.md` are still under
+  `agentbroker/`, apart from the server's, until Phase 7's last step.
+- v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. It is also the last release with
+  `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
+  names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
 - The server's own, smaller agent broker, from before the merge, is gone: `pam-server` runs the
   agent broker in its own process instead, and [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) says what a
   deployment that used it changes.
@@ -180,14 +182,16 @@ Everything is infrastructure as code: nothing is hand-applied.
 | Option | For | Where |
 |---|---|---|
 | **In-memory demo** | Trying it, in a minute, with no database | [Quick start](#quick-start) |
-| **Docker Compose** | A single host with a hardened PostgreSQL | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker/README.md) |
-| **Kubernetes** | A cluster, with manifests validated in CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s/README.md) |
-| **Helm** | The server, as a chart | [`deploy/helm/pamv2/`](deploy/helm/pamv2/README.md) |
-| **Terraform** | The server on Kubernetes, as a module, and an example module for a managed PostgreSQL | [`deploy/terraform/`](deploy/terraform/README.md) |
+| **Docker Compose** | A single host with a hardened PostgreSQL | [`deploy/docker/`](deploy/docker/README.md) |
+| **Kubernetes** | A cluster, with manifests validated in CI | [`deploy/k8s/`](deploy/k8s/README.md) |
+| **Helm** | `pam-server` as a chart | [`deploy/helm/pamv2/`](deploy/helm/pamv2/README.md) |
+| **Terraform** | `pam-server` on Kubernetes, as a module, and an example module for a managed PostgreSQL | [`deploy/terraform/`](deploy/terraform/README.md) |
 | **Virtual appliance** | A VM to import, built unattended with no secrets baked in | [`deploy/ova/`](deploy/ova/README.md) |
 
-How to choose between them, and what every deployment needs: [`deploy/`](deploy/README.md) for
-the server and [`agentbroker/deploy/`](agentbroker/deploy/README.md) for the agent broker.
+Compose, the manifests, the chart and the Terraform module each turn the agent broker on with
+its policy file. How to choose between them, and what every deployment needs:
+[`deploy/`](deploy/README.md); the agent broker's policy, issuers and detection examples are in
+[`agentbroker/deploy/`](agentbroker/deploy/README.md).
 Step by step: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** in the
 wiki. Upgrading a deployment that predates PostgreSQL 19:
 [`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
@@ -208,9 +212,8 @@ and the findings in the [self-audits](docs/SECURITY-GAPS.md). Report a vulnerabi
 
 ## Quick start
 
-Both need only a Go toolchain (1.26 or newer) to try, and no database: each uses its
-in-memory store when `PAM_DATABASE_URL=memory`. Both listen on `:8080` by default, so run one
-at a time, or give the second another address with `PAM_LISTEN_ADDR`.
+It needs only a Go toolchain (1.26 or newer) to try, and no database: it uses its in-memory
+store when `PAM_DATABASE_URL=memory`.
 
 **The server**, for people:
 
@@ -228,18 +231,16 @@ the API key as the SSH password:
 ssh -p 2222 root@web-01@localhost
 ```
 
-**The agent broker**, for AI agents:
+**The agent broker**, for AI agents, is the same program, started with its policy file:
 
 ```bash
-cd agentbroker
-go build ./cmd/pam-broker
-export PAM_MASTER_KEY=$(./pam-broker -genkey) PAM_API_KEY=change-me-to-16-plus-chars \
-       PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
-./pam-broker        # console, REST API and the MCP front door on :8080
+PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml ./pam-server
+# the server as above, and the agent broker: its console at http://localhost:8080/agents/
+# (main menu 43), and the MCP front door on :8081
 ```
 
 Mint an agent and grant it a target (the [manual](agentbroker/docs/MANUAL.md) walks through
-it), then point any MCP client at `http://localhost:8080/mcp` with
+it), then point any MCP client at `http://localhost:8081/mcp` with
 `Authorization: Bearer <agent key>`.
 
 For a real deployment with PostgreSQL, see **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)**

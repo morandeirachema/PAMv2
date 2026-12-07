@@ -40,9 +40,9 @@ PAMv2 is the merge of two projects, and for now two programs:
 
 - **The server** (`pam-server`, the code that was PAMv1) is the trunk: `cmd/`,
   `internal/`, `deploy/` and `docs/` at the repository root.
-- **The agent broker** (`pam-broker`, the code that was PAMvMCP) is under
-  [`agentbroker/`](agentbroker), with its own `cmd/`, `internal/`, `deploy/`
-  and `docs/`.
+- **The agent broker** (the code that was PAMvMCP) runs in `pam-server` when
+  its policy file is set. Its packages are [`internal/agents/`](internal/agents);
+  its documents and deployment examples are under [`agentbroker/`](agentbroker).
 
 They share one Go module, one CI and these rules. [ROADMAP.md](ROADMAP.md)
 merges them phase by phase; a change that moves the merge forward follows its
@@ -106,14 +106,11 @@ export PAM_DATABASE_URL=memory
 ./pam-server                  # portal on :8080, SSH proxy on :2222
 ```
 
-And the agent broker (its commands and paths are relative to `agentbroker/`):
+And with the agent broker, in the same process:
 
 ```bash
-cd agentbroker && go build ./cmd/pam-broker
-export PAM_MASTER_KEY=$(./pam-broker -genkey)
-export PAM_API_KEY=$(openssl rand -hex 24)
-export PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
-./pam-broker                     # console, REST API and the MCP front door on :8080
+export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+./pam-server                  # and the agent broker: its console under /agents/, /mcp on :8081
 ```
 
 ## Keeping up with the market
