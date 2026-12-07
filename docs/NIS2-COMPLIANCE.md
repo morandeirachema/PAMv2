@@ -2,7 +2,7 @@
 
 > **Living document.** Update when a mapped control or endpoint changes.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes. Not production, not externally audited, not legal advice.**
 > This maps PAMv2 features to [Directive (EU) 2022/2555 (NIS2)](https://eur-lex.europa.eu/eli/dir/2022/2555/oj)
@@ -37,7 +37,7 @@ dangerous commands before they reach a target) reinforce (b)/(f)/(i);
 **per-statement database audit** through the PostgreSQL session proxy
 extends the audit trail under (b); **safes** (delegated-access containers) sharpen least-privilege access control under (i); and optional
 **CyberArk Conjur** secret sourcing adds machine-identity auth and
-central rotation of PAMv1's own bootstrap secrets under (h)/(i).
+central rotation of the server's own bootstrap secrets under (h)/(i).
 
 **A live version of this table** is available at
 `GET /api/compliance/nis2?since=&until=` — the same ten controls, but scoped
@@ -144,4 +144,5 @@ A minimal record an operator can keep alongside PAMv2 (Art. 21(2)(a)):
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

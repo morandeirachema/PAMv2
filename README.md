@@ -147,8 +147,6 @@ Details: **[the agent broker](agentbroker/README.md)**.
 So nobody assumes it:
 
 - The two programs do not share a vault, a database, users, or an audit trail.
-- The server still calls itself PAMv1 in some of what it says: operator messages, console
-  screens, the browser extension. The [roadmap](ROADMAP.md#open-items-carried-over) lists it.
 - v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. A deployment made under the
   predecessors' names moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
 - The server also contains a smaller agent broker of its own, from before the merge. The

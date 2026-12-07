@@ -249,13 +249,13 @@ what each is worth:
 |---|---|---|
 | `session:` | the agent's declared run id (REST `session_id`; over MCP, the protocol session) | **Declared, unverified** |
 | `client:` | the agent's declared software/model (REST `client`; over MCP, `clientInfo` from `initialize`) | **Declared, unverified** |
-| `jti:` | the SHA-256 of the single-use resume token PAMv2 minted | PAMv1's own, verifiable |
+| `jti:` | the SHA-256 of the single-use resume token PAMv2 minted | the server's own, verifiable |
 
 The first two are provenance an investigator wants and an attacker can lie about,
 so they are recorded and **never consulted for a decision** — they are quoted and
 bounded on the way in (`auditfmt.Field`), because an unverified string reaching a
 `key:value` audit detail is exactly how a record gets forged. The third is
-PAMv1's own and joins the park event, the approval decision and the collection to
+the server's own and joins the park event, the approval decision and the collection to
 one token and one `broker_tokens` row — a row that,, also names the
 **subject** that parked the call, so the token spends for that agent and no other:
 a stranger presenting a leaked token is answered as if it were a bad one, at the
@@ -673,5 +673,6 @@ merely to pass with it present.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |
