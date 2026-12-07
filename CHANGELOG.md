@@ -12,6 +12,34 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6: one audit trail (2026-12-07)
+
+Both programs keep one record. There is one chain library and one OCSF mapping. The server's
+trail is chained always, and in `pam-server` the agent broker's rows are that trail's, under one
+key and one signer. Every path that opens a secret or a session writes its record first. One
+engine streams the trail to a SIEM, and in `pam-server` the stream is one. The export is one
+signed pack. The steps below record how. A deployment changes as
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-3a-the-audit-trail-is-chained-always)
+and the notes after it say.
+
+### Phase 6, step 4c: one export (2026-12-07)
+
+**Changed**
+
+- `GET /api/audit/export?format=pack` answers the one trail's period as an evidence pack,
+  signed by the trail's signer. It is the agent broker's format, scoped by `actor` and `action`
+  as the export always was.
+- A scoped pack is a selection: the verifier checks its rows' form, order, period and scope.
+- `pam-server -verify-export` checks a pack offline, as `pam-broker -verify-export` does
+  (`-trust`, `-head`, `-previous`, `-allow-unanchored`). Both run one check,
+  `evidence.CheckFile`.
+- The evidence package is the root's (`internal/evidence`). The agent broker's packs are
+  unchanged and verify as before.
+- The one trail names the head of the chain the server's own broker wrote until Phase 5. That
+  chain stays readable and verifiable as a record.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-4c-one-export).
+
 ### Phase 6, step 4b: one SIEM stream in `pam-server` (2026-12-07)
 
 **Changed**

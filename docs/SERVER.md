@@ -252,7 +252,8 @@ its own (`PAM_AGENT_BROKER_LISTEN_ADDR`).
   reaches, and the target's safe, its protocol policy, access requests (a person's approval of
   the call stands in for one), credential-scoped grants, vendor contracts, the command deny
   list, live supervision and the recording all hold. An agent never receives a secret.
-- **The old broker's chain** stays verifiable (`GET /v1/audit/verify`) until Phase 6.
+- **The old broker's chain** stays verifiable (`GET /v1/audit/verify`) as a record; since Phase 6
+  the one trail names its head.
 
 ### OT / industrial & compliance
 

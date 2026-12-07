@@ -6,18 +6,19 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 5 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 to 5 are on `main`
+**Phase 6 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 to 6 are on `main`
 and reach a release with the next tag.
 
 | What you can rely on | What is not there yet |
 |---|---|
 | Both programs build from one repository and one Go module | One program: they are still two, though `pam-server` can run the agent broker in its process |
-| One CI runs both test suites, both images and both sets of manifests | One audit trail (Phase 6) |
+| One CI runs both test suites, both images and both sets of manifests | |
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha until Phase 7 |
 | Each program does everything it did before the merge | |
 | In `pam-server`, one inventory: the agent broker's targets, credentials and grants are the server's | |
+| One audit trail, chained always: in `pam-server` both programs' rows, one SIEM stream, one signed export | |
 | Both git histories and all 159 predecessor release tags are preserved | |
 
 Both programs are at **v0.1.0**: images `ghcr.io/morandeirachema/pamv2` and

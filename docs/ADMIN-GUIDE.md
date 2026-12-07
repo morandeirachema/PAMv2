@@ -440,7 +440,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
 | `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is skipped while the HMAC chain is on. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
-| `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable (`GET /v1/audit`, `/verify`, `/head`, `/jwks`) until Phase 6 makes the trails one. Loaded only when that chain holds a row. |
+| `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable as a record (`GET /v1/audit`, `/verify`, `/head`, `/jwks`), and the one trail names its head since Phase 6. Loaded only when that chain holds a row. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
 | `PAM_POLICY_FILE` | | *(unset)* | The agent broker's policy file. Set, this server also runs the agent broker in its own process (PAMv2's Phase 5), reading the agent broker's other settings from the same environment; see the agent broker's [manual](../agentbroker/docs/MANUAL.md). Not together with `PAM_BROKER_POLICY_FILE`: one broker at a time. |
 | `PAM_AGENT_BROKER_LISTEN_ADDR` | | `:8081` | Where the agent broker listens when this server runs it: its MCP front door, API and console. Its own listener, because its API and this server's share paths. Its `ssh_exec` and `winrm_exec` then reach this server's targets too, through this server's own agent gates: grant a target to the agent (subject `user` and the agent's name) or to the `agent` role; a target with no grant is not reached by an agent, whatever `PAM_REQUIRE_TARGET_GRANT` says. |
@@ -3722,7 +3722,8 @@ here on PostgreSQL, the inventory it kept moves into these tables
 
 **The old broker's chain.** What this server's own broker recorded stays readable, never written:
 `GET /v1/audit` lists it, `/v1/audit/verify` walks it, `/v1/audit/head` signs its head and
-`/v1/audit/jwks` publishes the keys (`read_audit`), until PAMv2's Phase 6 makes the trails one.
+`/v1/audit/jwks` publishes the keys (`read_audit`). Since PAMv2's Phase 6 the one trail names its
+head (`server_broker_chain_before:`), so its tail cannot be cut unseen; it stays a record.
 Its agent keys moved into the agent broker's on its first start; what an operator had to do for
 that, and for the old policy file and SPIFFE identities, is in the
 [upgrade note](../deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way).
@@ -4143,6 +4144,11 @@ curl -H "X-API-Key: $PAM_API_KEY" \
 See the [NIS2 Compliance Pack](NIS2-COMPLIANCE.md) for the full Art. 21 control
 matrix and the Art. 23 reporting workflow, and §9.2b below for a live report
 against that same matrix rather than a raw event slice.
+
+**One export, a signed pack.** `GET /api/audit/export?format=pack` (with `since`, `until`,
+`actor`, `action`) answers the one trail's period as an evidence pack signed by the trail's
+signer; check it anywhere with `pam-server -verify-export pack.json -trust <kid>` (a scoped pack
+is a selection: its rows are checked, its completeness is the signer's word).
 
 **Tamper-evident audit trail.** Since PAMv2's Phase 6 every audit event is chained: each
 is HMAC-linked to the one before it, so any edit, reorder or mid-history deletion is detectable.
@@ -6095,6 +6101,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4c: the export as a signed pack (`format=pack`), `pam-server -verify-export`; the old broker chain's head in the trail. |
 | 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server`, from either program's settings. |
 | 2026-12-07 | Phase 6, step 4a: the SIEM stream runs on the one engine (a lease, a kept connection, failure rows and alerts). |
 | 2026-12-07 | Phase 6, step 3c: `-rotate-kek` records its intent first. |

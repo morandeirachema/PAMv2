@@ -48,11 +48,11 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 5 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 6 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
-  agentes. La última versión es la v0.1.0, los dos programas desde una sola etiqueta, firmados y
-  atestiguados ([changelog](CHANGELOG.md)); las fases 2 a 5 llegan a una versión con la próxima
-  etiqueta. Siguen siendo dos programas, aunque `pam-server` ejecuta el bróker de agentes en su
+  agentes, una auditoría. La última versión es la v0.1.0, los dos programas desde una sola
+  etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md)); las fases 2 a 6 llegan a una
+  versión con la próxima etiqueta. Siguen siendo dos programas, aunque `pam-server` ejecuta el bróker de agentes en su
   proceso; las fases siguientes los funden en uno.
 - **Pruébalo.** Cada programa arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
@@ -154,8 +154,9 @@ Para que nadie lo dé por hecho:
 
 - Los dos programas comparten una base de datos, su material de claves, sus ajustes y sus
   personas, con una sola KEK y un solo inicio de sesión, y en `pam-server` el inventario
-  (objetivos, credenciales, permisos), pero no la auditoría: la fase 6 la funde. `pam-broker` solo
-  conserva un inventario propio hasta la fase 7.
+  (objetivos, credenciales, permisos) y la auditoría: un solo registro encadenado, enviado y
+  exportado una vez. `pam-broker` solo conserva un inventario y una auditoría propios hasta la
+  fase 7.
 - La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
   hecho con los nombres de los predecesores se traslada como explica
   [deploy/UPGRADING.md](deploy/UPGRADING.md).
@@ -263,7 +264,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 3 | **Un almacén.** Una base de datos PostgreSQL y una historia de migraciones | ✅ |
 | 4 | **Una identidad.** Los mismos usuarios, roles e inicio de sesión para los dos programas | ✅ |
 | 5 | **Un bróker de agentes.** El bróker pequeño del servidor deja paso al del bróker de agentes | ✅ |
-| 6 | **Una auditoría.** Un registro encadenado, un mapeo OCSF, un envío a un SIEM | Planificada |
+| 6 | **Una auditoría.** Un registro encadenado, un mapeo OCSF, un envío a un SIEM | ✅ |
 | 7 | **Un programa.** Una consola, una configuración, un binario; `agentbroker/` desaparece | Planificada |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.

@@ -1167,7 +1167,12 @@ from the login (case-insensitive), `read_as:<user>` in the trail. An mssql passw
 `PAM_DB_MAX_ROWS`; set on every instance, as `Options.DB` is); `require` is warned about at
 startup. No migration (`0026` stays unused), no new action, no route change.
 
-### 2.28 Evidence packs and posture (`internal/agents/evidence`, `api/evidence.go`) ✅
+### 2.28 Evidence packs and posture (`internal/evidence`, `api/evidence.go`) ✅
+
+Since PAMv2's Phase 6 the package is the root's, `internal/evidence` (the server exports its one
+trail as a pack too, `GET /api/audit/export?format=pack`, and `pam-server -verify-export` checks
+one); a pack may carry a `Scope`, a selection the verifier checks without links. Its tests run
+over this program's builder, `internal/agents/evidence/evidencetest`.
 
 **`auditchain`** gains `LineageEntry` (the signer lineage link, moved here from the api so packs can carry it; `api.signerEntry` is an alias), `VerifyLineage(entries)
 (map[kid]PublicKey, error)` (a root without `handover_sig`; each later key's `VerifyHandover`
@@ -3130,6 +3135,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 6, step 4c: the evidence package is the root's (`internal/evidence`); the offline check is `evidence.CheckFile`. |
 | 2026-12-07 | PAMv2's Phase 6, step 4b: in `pam-server` the SIEM stream is the server's one (`Options.SIEM`, `SIEMSink`). |
 | 2026-12-07 | PAMv2's Phase 6, step 4a: the SIEM engine and sinks move to `internal/auditfwd`; `siem` binds them to this store. |
 | 2026-12-07 | PAMv2's Phase 6, step 3b: `store/trail` (`Open`, `Over`), `program.oneTrail`, `Options.Trail`; `api.Options.Signers` and `ChainBefore` (`before` in verify); the pack verifier reads the join (`auditchain.Joins`); a denial settles a parked call in memory too. |
