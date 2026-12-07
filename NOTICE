@@ -9,7 +9,8 @@ histories are in this repository:
   - PAMv1 (2025-2026), a Privileged Access Management system for people. It is
     the server, at the repository root.
   - PAMvMCP (2026), a Privileged Access Management system for AI agents speaking
-    the Model Context Protocol. It is the agent broker, under agentbroker/.
+    the Model Context Protocol. It is the agent broker, in internal/agents/
+    (under agentbroker/ until PAMv2's Phase 7).
     PAMvMCP followed PAMv1's architecture and conventions and vendored none of
     its source: the shared ideas (envelope vault, policy over tool + arguments,
     just-in-time injection, hash-chained audit, the 5250 console) were

@@ -177,7 +177,7 @@ func writePackageGraph(b *strings.Builder, root, module string) error {
 	}
 
 	b.WriteString("## 1. Package dependency graph\n\n")
-	b.WriteString("Every Go package of the server (the root `cmd/` and `internal/`) and the imports between them. Arrows point from a package to the packages it imports. The agent broker's packages, under `agentbroker/`, are not drawn: its map is `agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md`.\n\n")
+	b.WriteString("Every Go package of the server (the root `cmd/` and `internal/`) and the imports between them. Arrows point from a package to the packages it imports. The agent broker's packages, under `internal/agents/`, are not drawn: its map is `docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md`.\n\n")
 	b.WriteString("```mermaid\nflowchart LR\n")
 
 	// Emit nodes inside per-layer subgraphs (deterministic order).

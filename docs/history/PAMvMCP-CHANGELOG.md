@@ -10,7 +10,7 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](PAMv
 ## v0.1.70 — 2026-12-01
 
 - Phase 69: the eighth review, of Phases 62–68. Four findings, one commit each
-  ([docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md)).
+  ([docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md)).
 - G75: a call nobody could judge (the external decision point gave no answer; policy's state
   across calls was unavailable) is recorded as `broker.tool_call.stopped`, not as the agent's
   failure. An outage on the operator's side no longer raises agents' risk scores, so it no
@@ -797,7 +797,7 @@ first live SQL Server runs found in Phase 42.
   `TestQuery`, `TestQueryBounds`, `TestQueryTransport` (against the in-process TDS server
   `mssqltest`); `config.TestMSSQLTLS`; `api.TestMSSQLDBQuery`. Live `mssqlexec.TestMSSQLLiveQuery`
   and `api.TestMSSQLLiveDBQuery` (`PAM_TEST_MSSQL_URL`) are written, not run locally: the `mssql`
-  CI job and the Mac mini run them ([MAC-MINI.md](../../agentbroker/MAC-MINI.md)). Probes that drop the
+  CI job and the Mac mini run them ([MAC-MINI.md](../MAC-MINI.md)). Probes that drop the
   `EXECUTE AS` or skip the plan check fail `TestQuery` and `TestMSSQLDBQuery`.
 
 ## v0.1.41 — 2026-10-23

@@ -18,7 +18,7 @@ var (
 // headerDirs are the directories whose documents describe the code and carry
 // a currency stamp. Their predecessors' records live in docs/history/ and are
 // not stamped.
-var headerDirs = []string{"docs", "agentbroker/docs"}
+var headerDirs = []string{"docs"}
 
 // headerExempt reflect something other than a release of this repository.
 var headerExempt = map[string]bool{

@@ -89,9 +89,9 @@ continuing without it.
 ## How it checks itself
 
 - **Self-audits**, kept current: [the server's](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md)
-  and [the agent broker's](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/SECURITY-GAPS.md).
+  and [the agent broker's](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-SECURITY-GAPS.md).
   Each lists every gap found, whether it was fixed, mitigated or deferred, and why.
-- **Threat models**: the [agent threat model](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/AGENT-THREAT-MODEL.md)
+- **Threat models**: the [agent threat model](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-THREAT-MODEL.md)
   maps the OWASP LLM Top 10, MITRE ATLAS and MCP-specific threats to controls, each with the
   phase that built it. The server has [its own](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-THREAT-MODEL.md)
   for its agent door: what it still decides for an agent the agent broker brings.

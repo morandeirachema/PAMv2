@@ -101,8 +101,8 @@ cp -r "${here}/provision" "${here}/systemd" "$payload/"
 cp "${here}/firstboot.sh" "$payload/"
 # The full source tree, so the appliance is readable and rebuildable. git archive
 # keeps it to tracked files — no build junk, no .git, no local secrets. Since
-# PAMv2 that tree holds the agent broker (agentbroker/) and the wiki's sources
-# too; the appliance runs the server only.
+# PAMv2 that tree holds the agent broker (internal/agents/) and the wiki's
+# sources too; the appliance runs the server only.
 mkdir -p "${payload}/src"
 git -C "$repo" archive --format=tar HEAD | tar -x -C "${payload}/src"
 cat > "${payload}/BUILD_INFO" <<EOF

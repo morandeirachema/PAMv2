@@ -11,7 +11,7 @@ and reach a release with the next tag.
 
 | What you can rely on | What is not there yet |
 |---|---|
-| One binary, `pam-server`, which runs the agent broker in its process, with one configuration and one console | The agent broker's documents and deployment examples in the root's: they are still under `agentbroker/` |
+| One binary, `pam-server`, which runs the agent broker in its process, with one configuration and one console | |
 | One CI runs every test suite, boots the one image with the agent broker on, and checks one set of manifests | |
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |

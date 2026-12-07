@@ -54,7 +54,7 @@ go build ./cmd/pam-server
 export PAM_MASTER_KEY=$(./pam-server -genkey)
 export PAM_API_KEY=change-me-to-16-plus-chars
 export PAM_DATABASE_URL=memory
-export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+export PAM_POLICY_FILE=deploy/agent-broker/policy.example.yaml
 ./pam-server
 ```
 
@@ -87,7 +87,7 @@ the policy, runs the command itself with the vaulted credential, and returns the
 **4. Write a rule for it.** No rule means no: a call that matches nothing is denied. The example
 policy lets any agent list what it has been granted, allows three named read-only commands on
 its own example staging targets, sends its example production targets to a human for approval,
-and so denies a command on `web-01`. Add a rule to `agentbroker/deploy/policy.example.yaml`:
+and so denies a command on `web-01`. Add a rule to `deploy/agent-broker/policy.example.yaml`:
 
 ```yaml
   - id: web-01-readonly
@@ -105,7 +105,7 @@ not restart it: with the in-memory store a restart loses everything from step 2.
 denial is in the audit chain.
 
 Where next: [The Agent Broker](The-Agent-Broker), and its
-[manual](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/MANUAL.md) for
+[manual](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-MANUAL.md) for
 the full walk-through.
 
 ## With a real database

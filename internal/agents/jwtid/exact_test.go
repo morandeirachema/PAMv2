@@ -412,7 +412,7 @@ func TestSPIFFEInTheIssuersFile(t *testing.T) {
 // operator copies; it parses, builds a verifier, and declares the trust
 // domain its comments describe.
 func TestExampleIssuersFileLoads(t *testing.T) {
-	iss, err := jwtid.LoadIssuers(filepath.Join("..", "..", "..", "agentbroker", "deploy", "issuers.example.yaml"))
+	iss, err := jwtid.LoadIssuers(filepath.Join("..", "..", "..", "deploy", "agent-broker", "issuers.example.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

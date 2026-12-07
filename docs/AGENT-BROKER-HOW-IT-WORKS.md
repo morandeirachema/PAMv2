@@ -1,11 +1,9 @@
 # PAMv2 agent broker — How it works
 
-> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
-
 > 🟢 **Living document.** The mechanism of the agent broker end to end, written from the code: what
 > happens, in what order, and where it lives. The other documents are references (the
-> [manual](MANUAL.md) for operators, the [high-level](ARCHITECTURE-HIGH-LEVEL.md) and
-> [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
+> [manual](AGENT-BROKER-MANUAL.md) for operators, the [high-level](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md) and
+> [low-level](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
@@ -495,7 +493,7 @@ and answers both with the one refusal.
 
 ## 7. The policy engine
 
-`internal/agents/policy/policy.go`. A YAML file of ordered rules (`deploy/policy.example.yaml`):
+`internal/agents/policy/policy.go`. A YAML file of ordered rules (`deploy/agent-broker/policy.example.yaml`):
 
 ```yaml
 rules:
@@ -1183,7 +1181,7 @@ down stops the cursor, not the broker.
 - **Failure** backs off (doubling, capped at five minutes, with jitter), writes
   `siem.export_failed` at most once a minute, and alerts when the backlog passes a threshold.
 
-Sigma rules for the stream live in `deploy/detections/`, keyed on `api.operation`,
+Sigma rules for the stream live in `deploy/agent-broker/detections/`, keyed on `api.operation`,
 the agent broker's action name; a test holds every name they use to the audit vocabulary.
 
 Separately, `internal/agents/alert` posts security events to a webhook (JSON, Slack or Teams), signed
@@ -1537,9 +1535,9 @@ In this order, about a dozen files carry the whole mechanism:
 | Every route and its capability | `internal/agents/api/server.go` (`routes`) |
 | The persistence contract | `internal/agents/store/store.go`, `internal/agents/store/pgstore/migrations/` |
 
-Then the references: [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) §4 for every
+Then the references: [AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) §4 for every
 `PAM_*` variable, §5 for the full audit vocabulary, §6 for the invariants;
-[MANUAL.md](MANUAL.md) for the `curl` recipes; [SECURITY-GAPS.md](SECURITY-GAPS.md) for what the
+[AGENT-BROKER-MANUAL.md](AGENT-BROKER-MANUAL.md) for the `curl` recipes; [AGENT-BROKER-SECURITY-GAPS.md](AGENT-BROKER-SECURITY-GAPS.md) for what the
 self-audits found.
 
 ## Change log
@@ -1554,4 +1552,4 @@ self-audits found.
 | 2026-12-07 | Phase 3: the migrations are one history, applied by the server's runner. |
 | 2026-12-07 | Phase 3, step 2: the store lives in the schema `broker`. |
 | 2026-12-07 | Phase 2: the vault is the server's; its providers, the `v1:` tokens it still reads, and `-rewrap` converting and rotating. |
-| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

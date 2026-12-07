@@ -32,7 +32,7 @@ use them, also back up what is not in the database: the server's session recordi
 server's procedure, including what each key-loss scenario costs, is in
 [Backup and restore](https://github.com/morandeirachema/PAMv2/blob/main/docs/BACKUP-AND-RESTORE.md).
 The agent broker follows the same rule; its
-[manual](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/MANUAL.md) covers
+[manual](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-MANUAL.md) covers
 its keys, including the ones that sign its audit chain.
 
 ## Rotate the vault key
@@ -67,7 +67,7 @@ be followed by a new key.
   events over syslog (UDP, TCP or TLS) as RFC 5424, CEF or LEEF (`PAM_AUDIT_FORWARD_ADDR`) and
   exports OCSF from its API. The agent broker streams OCSF to an HTTPS collector or to syslog
   over TLS, and ships
-  [detection rules](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/detections)
+  [detection rules](https://github.com/morandeirachema/PAMv2/tree/main/deploy/agent-broker/detections)
   in Sigma format.
 - **Verify the chain** regularly. A broken chain is an incident, not a warning.
 

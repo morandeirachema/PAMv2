@@ -221,7 +221,7 @@ data:
   # This server's own broker gave way to the agent broker: any of its old
   # PAM_BROKER_* settings refuses the start (deploy/UPGRADING.md). The agent
   # broker's policy file turns it on here, mounted from a ConfigMap (see
-  # deployment.yaml); its other settings are its own (agentbroker/docs/MANUAL.md).
+  # deployment.yaml); its other settings are its own (docs/AGENT-BROKER-MANUAL.md).
   # It answers on a port of its own: uncomment that port in deployment.yaml,
   # service.yaml and networkpolicy.yaml.
   # PAM_POLICY_FILE: "/etc/pamv2/agent-broker/policy.yaml"

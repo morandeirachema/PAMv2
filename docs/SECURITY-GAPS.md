@@ -6,7 +6,7 @@
 > Privileged Access Management system: what is open, what is accepted by design, what is
 > deferred, what the last review read, and an index of everything already fixed. PAMv2 is
 > educational, and this document is part of that: it shows the reasoning, not just the result.
-> The agent broker keeps [its own](../agentbroker/docs/SECURITY-GAPS.md).
+> The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 

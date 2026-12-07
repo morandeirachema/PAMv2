@@ -153,7 +153,7 @@ Phase 5, shrink until none is left.
   architecture, [generated diagrams](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE-DIAGRAMS.md),
   [ports and flows](https://github.com/morandeirachema/PAMv2/blob/main/docs/PORTS-AND-FLOWS.md),
   [protocols and cryptography](https://github.com/morandeirachema/PAMv2/blob/main/docs/PROTOCOLS-AND-CRYPTO.md).
-- The agent broker: [how it works](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/HOW-IT-WORKS.md),
-  [high-level](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md)
-  and [low-level](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md)
+- The agent broker: [how it works](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-HOW-IT-WORKS.md),
+  [high-level](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md)
+  and [low-level](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md)
   architecture.

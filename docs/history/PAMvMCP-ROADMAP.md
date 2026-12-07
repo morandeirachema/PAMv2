@@ -24,7 +24,7 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - `internal/config`: strict `PAM_*` parsing, cross-field validation, fail-loud.
 - `internal/logging`: slog, per-service tagging.
 - `cmd/pamvmcp`: `-genkey`, `-version`, `-healthcheck`, and a server that starts and answers `/healthz`.
-- The living docs: README, this roadmap, [high-level](../../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md) and [low-level](../../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) architecture, the [agent threat model](../../agentbroker/docs/AGENT-THREAT-MODEL.md).
+- The living docs: README, this roadmap, [high-level](../AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md) and [low-level](../AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) architecture, the [agent threat model](../AGENT-THREAT-MODEL.md).
 
 ### Phase 1 — Inventory, vault, administration API, audit trail ✅ (2026-10-19)
 
@@ -168,7 +168,7 @@ A read-only code review of the last three phases, every finding verified before 
 
 ### Phase 18 — Second audit, one commit each (gaps G32–G39) ✅ (2026-10-21, v0.1.17)
 
-- A second read-only self-audit of v0.1.16 (every source, the manifests, CI and the docs against each other, the toolchain run for real, each finding probed) is recorded in [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md): one Medium (G32, caller-controlled strings retained with no byte bound), five Low (G33–G37), two Hardening (G38, G39) and the documentation drift.
+- A second read-only self-audit of v0.1.16 (every source, the manifests, CI and the docs against each other, the toolchain run for real, each finding probed) is recorded in [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md): one Medium (G32, caller-controlled strings retained with no byte bound), five Low (G33–G37), two Hardening (G38, G39) and the documentation drift.
 - Closed one commit each, in order: G32 the declared client string is clipped to 128 runes before it is cached or chained, and a tool name outside the MCP shape is refused before any work · G33 an `initialize` inside a batch on a live session is refused like the single form · G34 the agent owner is stored as the user's canonical username · G35 the `pending_approval` row is fail-closed · G36 approval rows and responses name the agent · G37 the schema gate refuses `items` in its array form · G38 the Go toolchain is pinned past GO-2026-6809 · G39 both listeners bound request and idle time · the documentation drift the audit found (stamps, a stale hardening bullet, the migration comment, postgres targets in the manual's first paragraph).
 - Noted, not changed: a parked call is executed on approval under the policy in force when it was parked (only the agent key is re-validated); grants are re-checked inside `Execute`.
 
@@ -337,7 +337,7 @@ PathfinderAI answers questions about identity risk in plain language.
 - Sessions are the agent surface's signed ids bound to `user:<username>`; every `tools/call` is recorded in the primary trail as `admin_mcp.tool_call` under the human with the declared client and `executed | refused | failed`; the agents' per-minute rate applies per human, counted from those rows (`admin_mcp.rate_limited` once a minute when it bites). Results are bounded (256 KiB: an oversize listing is an error that says to narrow the request).
 - Proof (`api.TestAdminMCP`, `TestAdminMCPOffByDefault`, `TestAdminMCPNotOnAgentListener`): off by default (404, and refused outright without the front door); an approver's assistant lists exactly the parked calls that approver may decide, two approvers in different groups each see their own, and no method or tool decides anything; a tool outside the role is refused and recorded; an auditor's assistant reads runs, one run, the trail, the chain verification (recorded as `audit.verify` like REST), risk and reviews; an agent key and a wrong token are opaque 401s; one human's session is 404 for another; nothing wrote to the chain; the 31st call in a minute is refused and recorded once, the 32nd refused and not recorded again, another human unaffected; with a split listener `/admin/mcp` is 404 on the agent side and the bootstrap administrator sees all eleven tools on the administration side.
 
-- Review fixes after the v0.1.29 tag (v0.1.30): a code review of Phases 19–30 recorded G40–G49 in [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md) and closed them one commit each: database rows reach the redactor (G40) · a kill-switch stop is chained as `broker.tool_call.stopped` and is never agent risk (G41) · no JWKS fetch under the verifier lock, every attempt throttled (G42) · signer rotation swaps the lineage it read (G43) · policy replay judges bound agents as `jwt` (G44) · retire first, withdraw after (G45) · `release_access` is no existence oracle (G46) · a re-enable restarts the risk window (G47) · the start-up vault check reads without locking (G48) · every Phase 19–30 action name in `store/actions.go` (G49).
+- Review fixes after the v0.1.29 tag (v0.1.30): a code review of Phases 19–30 recorded G40–G49 in [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md) and closed them one commit each: database rows reach the redactor (G40) · a kill-switch stop is chained as `broker.tool_call.stopped` and is never agent risk (G41) · no JWKS fetch under the verifier lock, every attempt throttled (G42) · signer rotation swaps the lineage it read (G43) · policy replay judges bound agents as `jwt` (G44) · retire first, withdraw after (G45) · `release_access` is no existence oracle (G46) · a re-enable restarts the risk window (G47) · the start-up vault check reads without locking (G48) · every Phase 19–30 action name in `store/actions.go` (G49).
 
 ### Phase 31 — Delegation chains ✅ (2026-10-22, v0.1.31)
 
@@ -488,7 +488,7 @@ Target kind `mssql`, one statement, read-only through a dedicated role and
 - **read_only is held by the server three ways:** the session runs `EXECUTE AS USER = N'<reader>' WITH NO REVERT` before the plan is asked for (nothing on the connection can step back to the login), the login asks `ApplicationIntent=ReadOnly` (an availability group routes it to a readable secondary; the routed host's certificate is verified under the same roots), and the transaction is rolled back whatever happened. read_write runs as the login and commits. The session: `XACT_ABORT ON`, `LOCK_TIMEOUT` = the call's timeout, `DEADLOCK_PRIORITY LOW`; at the deadline the driver sends an attention (each network read waits the timeout + 5 s, so the attention path runs first).
 - Before anything is opened: the deny list (the same file, `command.blocked`) and a tripwire for what can hide inside a SELECT: `OPENROWSET`/`OPENDATASOURCE`/`OPENQUERY`, `BULK INSERT`, the trace/audit/XE file readers, the shell, file and registry `xp_` procedures, `sp_OA*`, `sp_configure`/`RECONFIGURE`, `sp_execute_external_script`, linked-server procedures, `EXECUTE AS`, `SETUSER`, `REVERT`, `CREATE ASSEMBLY`. Values: `DECIMAL`/`NUMERIC`/`MONEY` as exact text, `uniqueidentifier` canonical, times RFC 3339, bytes base64; a write's `command` is `"<TYPE> <rows>"`. The application name is `pamvmcp:<agent>:<call id>`. A read's result names `run_as`.
 - `db_query` takes postgres and mssql targets; `list_targets` shows host, port and database. Console: kind `mssql` with its CA, password-only credentials with the read-only user. Deploy: NetworkPolicy comment (1433), compose `PAM_MSSQL_TLS`, example rules `erp-reads-*`/`erp-writes`. CI: an `mssql` job on `mcr.microsoft.com/mssql/server:2022-latest`. `mssqltest` is an in-process TDS 7.4/8.0 server (TLS inside prelogin packets, LOGIN7, scripted batches and plans, attentions), and `mssqltest.NewLive` the live fixture.
-- **Proof** (`mssqlexec.TestPrecheck`, `TestParsePlan`, `TestCheckPlan`, `TestValidators`, `TestQuery`, `TestQueryBounds`, `TestQueryTransport`; `config.TestMSSQLTLS`; `api.TestMSSQLDBQuery`; live `mssqlexec.TestMSSQLLiveQuery` and `api.TestMSSQLLiveDBQuery`, **written, not run locally**: they run in the `mssql` CI job and on the Mac mini, see [MAC-MINI.md](../../agentbroker/MAC-MINI.md)): against `mssqltest`, eight bad targets and nine bad credentials are refused; a read runs over TLS as the vaulted login with the database, the call's application name and the read-only intent, the seven batches in order with the `EXECUTE AS` first and the rollback last; a write parks, runs once after the approver as the login and commits (`UPDATE 1`); two statements, a read_only write, `SELECT INTO`, `EXEC`, an `IF`, DDL and plan errors are refused after the plan with the statement never run and no transaction begun; the deny list and the escape hatches never connect; a server offering no encryption, another CA and the system roots never receive a login, `require` trusts any certificate, strict is TDS 8.0; a wrong or stale password names neither; a hung statement ends at the deadline with an attention; an echoed password comes back redacted, and the password is in no response, trail row or chain row. Probes that drop the `EXECUTE AS` or skip the plan check fail `TestQuery` and `TestMSSQLDBQuery`.
+- **Proof** (`mssqlexec.TestPrecheck`, `TestParsePlan`, `TestCheckPlan`, `TestValidators`, `TestQuery`, `TestQueryBounds`, `TestQueryTransport`; `config.TestMSSQLTLS`; `api.TestMSSQLDBQuery`; live `mssqlexec.TestMSSQLLiveQuery` and `api.TestMSSQLLiveDBQuery`, **written, not run locally**: they run in the `mssql` CI job and on the Mac mini, see [MAC-MINI.md](../MAC-MINI.md)): against `mssqltest`, eight bad targets and nine bad credentials are refused; a read runs over TLS as the vaulted login with the database, the call's application name and the read-only intent, the seven batches in order with the `EXECUTE AS` first and the rollback last; a write parks, runs once after the approver as the login and commits (`UPDATE 1`); two statements, a read_only write, `SELECT INTO`, `EXEC`, an `IF`, DDL and plan errors are refused after the plan with the statement never run and no transaction begun; the deny list and the escape hatches never connect; a server offering no encryption, another CA and the system roots never receive a login, `require` trusts any certificate, strict is TDS 8.0; a wrong or stale password names neither; a hung statement ends at the deadline with an attention; an echoed password comes back redacted, and the password is in no response, trail row or chain row. Probes that drop the `EXECUTE AS` or skip the plan check fail `TestQuery` and `TestMSSQLDBQuery`.
 
 ### Phase 43 — Evidence packs and posture ✅ (2026-10-23, v0.1.43)
 
@@ -503,11 +503,11 @@ standing against time-bound grants, agents by status and review coverage.
 - **Posture** (`GET /api/posture`, every instance; `pam___posture`; menu 13; in every pack): agents by status (active, suspended, retired; workload-bound; keys that never expire), live grants standing against time-bound (and their share, and standing grants by the holder's environment; lapsed ones not yet swept), access-review coverage (certified / all findings, by kind), targets by kind.
 - `auditchain.LineageEntry` and `VerifyLineage` (the Phase 29 lineage, now verifiable outside the api), `Chain.SignEvidence`/`VerifyEvidence`. No migration (`0027` unused), one action (`audit.export`, OCSF API Activity Read), no env var.
 - **Proof** (`auditchain.TestVerifyLineage`, `TestSignEvidence`; `evidence.TestVerifyPack`, `TestVerifyPackTampered`, `TestVerifyArchivedHead`, `TestVerifyPrevious`; `api.TestEvidenceExport`; `cmd.TestVerifyExport`; `ocsf`): a pack through a signer rotation verifies against the root key archived at set-up, by kid and by an archived head, and is refused unanchored or under a stranger's key; every alteration after signing fails the signature (a pretty-printed pack still verifies, a re-spelled value does not); a signer that lies is caught where it cannot hide: a row left out breaks a link, altered or dropped arguments fail their digests, a head behind the rows, a broken hand-over, a renamed hand-over row, a broken HMAC walk each fail their check; an archived head disagrees with rewritten history; adjacent packs link and a row removed at the boundary shows; end to end, the export holds every chain row since `from` with its arguments, the period's trail, the two-key lineage and a posture that matches `GET /api/posture`, carries no secret, and is recorded with the digest of the file; two exports that meet partition the rows and link. A probe that drops the period's denial from the export fails `TestEvidenceExport` on the chain link.
-- Follow-ups after the v0.1.43 tag (v0.1.44, 2026-11-22), no new phase: the toolchain pinned at go1.27.4 past GO-2026-6859 (`net/http`, reachable through both listeners) · GitHub Actions running again, and with it the first live SQL Server runs of Phase 42, which found that a SELECT reading no table is typed `SELECT WITHOUT QUERY` (now admitted) and that a read_only write is refused at plan time by the reader's own permissions (`db plan: …`, error 229) · the live suite sends a `MERGE`, so every admitted statement type has now been named by a real server · `gosec` pinned at v2.30.0 in CI. Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict` ([MAC-MINI.md](../../agentbroker/MAC-MINI.md)).
+- Follow-ups after the v0.1.43 tag (v0.1.44, 2026-11-22), no new phase: the toolchain pinned at go1.27.4 past GO-2026-6859 (`net/http`, reachable through both listeners) · GitHub Actions running again, and with it the first live SQL Server runs of Phase 42, which found that a SELECT reading no table is typed `SELECT WITHOUT QUERY` (now admitted) and that a read_only write is refused at plan time by the reader's own permissions (`db plan: …`, error 229) · the live suite sends a `MERGE`, so every admitted statement type has now been named by a real server · `gosec` pinned at v2.30.0 in CI. Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict` ([MAC-MINI.md](../MAC-MINI.md)).
 
 ### Phase 44 — Third review, one commit each (gaps G50–G55) ✅ (2026-11-28, v0.1.45)
 
-- A code review of Phases 31–43 (`v0.1.30..v0.1.44`), which no audit had covered, is recorded in [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md): every non-test source those phases added and the request path under them, the toolchain run for real, the living documents compared with the code by script, and the behavioural findings confirmed by throwaway probes. One High (G50), one Medium (G51), three Low (G52–G54), one Hardening (G55) and the documentation drift.
+- A code review of Phases 31–43 (`v0.1.30..v0.1.44`), which no audit had covered, is recorded in [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md): every non-test source those phases added and the request path under them, the toolchain run for real, the living documents compared with the code by script, and the behavioural findings confirmed by throwaway probes. One High (G50), one Medium (G51), three Low (G52–G54), one Hardening (G55) and the documentation drift.
 - Closed one commit each, in order: G50 everything recorded after a point of no return runs under `broker.Settled` (the outcome row and the hooks after an execution; the decision, the execution and the sealed outcome after a claim; the collection after a spend), and `api.uninterrupted` detaches every mutating request from its client, so an agent or an approver that hangs up no longer decides which rows are written · G51 a chain row summarises at most 32 arguments · G52 arguments are stored before the delegated-subset, schema and bounds gates · G53 an outcome that cannot be stored is retried, then told to the approver (503) and the trail (`outcome:unstored`) · G54 a scope refusal's row names the refused method · G55 `golang.org/x/crypto` v0.59.0 · the drift (`Result.Sensitive`, the migration numbers that name no file).
 - **Proof**: `broker.TestExecutedRowSurvivesTheRequester`, `TestDecisionSurvivesTheApprover`, `TestClaimIsSettledWhenTheRequesterLeaves`, `TestArgsSummaryBounded`, `TestRefusedCallsKeepTheirArguments`, `TestOutcomeThatCannotBeStored`; `api.TestRequesterHangsUp` (the whole stack over HTTP, a client that hangs up on a running call and on a running approval) and `TestRequesterHangsUpPostgres` (the same on `pgx`, in CI), `TestApproverIsToldWhenTheOutcomeIsLost`, `TestScopeRefusalNamesTheRefusedRequest`; `pgstore.TestMigrationFiles`.
 - No migration (`0028` unused), no new action, no env var, no route. `docs/HOW-IT-WORKS.md` joins the living documents: the mechanism end to end, written from the code.
@@ -726,7 +726,7 @@ fronted. Idira makes the broker the server's OAuth client. A credential kind `oa
 ### Phase 49 — Fourth review, one commit each (gaps G56–G59) ✅ (2026-11-28, v0.1.50)
 
 - A code review of Phases 45–48 (`v0.1.45..v0.1.49`), which no audit had covered, is recorded in
-  [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md): every non-test source those phases added or
+  [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md): every non-test source those phases added or
   changed (54 files, about 3,700 lines) and the path a call takes to reach it, the toolchain run
   for real (`gosec` at every confidence over the new code as well as CI's), the living documents
   compared with the code by script (72 variables, 74 routes, 87 actions, the migrations, the
@@ -814,7 +814,7 @@ The closing run is shipped. What the record said was open, and where it went:
   origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
 - Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
-  ([MAC-MINI.md](../../agentbroker/MAC-MINI.md)).
+  ([MAC-MINI.md](../MAC-MINI.md)).
 
 ## The sign-in run: Phases 51–53
 
@@ -844,7 +844,7 @@ The closing run is shipped. What the record said was open, and where it went:
 ### Phase 51 — Fifth review, one commit each (gaps G60–G63) ✅ (2026-11-30, v0.1.52)
 
 - A code review of Phase 50 (`v0.1.50..v0.1.51`), which no audit had covered, is recorded in
-  [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md). It read every non-test source the phase added
+  [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md). It read every non-test source the phase added
   or changed (26 files, about 730 added lines) and the paths a call and a decision take to reach
   them, and it read again every place that keys a person on the `sub` alone, since the phase made
   a person an (issuer, subject). The toolchain was run for real (`gosec` at every confidence over
@@ -1021,7 +1021,7 @@ The sign-in run is shipped. What the record says is open:
   origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
 - Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
-  ([MAC-MINI.md](../../agentbroker/MAC-MINI.md)).
+  ([MAC-MINI.md](../MAC-MINI.md)).
 
 ## The review of the sign-in run: Phase 54
 
@@ -1034,7 +1034,7 @@ The sign-in run is shipped. What the record says is open:
 ### Phase 54 — Sixth review, one commit each (gaps G64–G68) ✅ (2026-11-30, v0.1.55)
 
 - A code review of Phases 52–53 (`v0.1.52..v0.1.54`), which no audit had covered, is recorded in
-  [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md). It read the 27 non-test Go files the two phases
+  [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md). It read the 27 non-test Go files the two phases
   added or changed (about 2,060 lines), migrations `0036` and `0037`, the console's two new
   screens, and the paths a sign-in, a login and a decision take, with the configuration they
   read. The toolchain was run for real (`gosec` at every confidence). The documents were
@@ -1071,7 +1071,7 @@ leaders and of the standards. What the record says is open:
   origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
 - Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
-  ([MAC-MINI.md](../../agentbroker/MAC-MINI.md)).
+  ([MAC-MINI.md](../MAC-MINI.md)).
 
 ## The next run: Phases 55–61
 
@@ -1494,13 +1494,13 @@ ephemeral credentials for databases and Kubernetes.
   - Storetest `pendingDrops`.
 
   Fourteen mutation probes each fail at least one of them.
-- Migration `0044_pending_drops`. A live cluster check is in [MAC-MINI.md](../../agentbroker/MAC-MINI.md) §4; CI
+- Migration `0044_pending_drops`. A live cluster check is in [MAC-MINI.md](../MAC-MINI.md) §4; CI
   has no cluster.
 
 ### Phase 61 — Seventh review, one commit each (gaps G69–G73) ✅ (2026-12-01, v0.1.62)
 
 - A code review of Phases 55–60 (`v0.1.55..v0.1.61`) by the method of Phases 49, 51 and 54,
-  recorded in [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md):
+  recorded in [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md):
   - it read the 86 non-test sources the phases added or changed (about 6,700 lines), migrations
     `0039` to `0044`, and the paths a call, a decision, a poll and a sweep take;
   - it ran the toolchain for real;
@@ -1613,7 +1613,7 @@ ephemeral credentials for databases and Kubernetes.
   domain or refused. A `jwt-svid` key verifies nothing for an issuer not declared `spiffe:`.
 - **Gap G74**, found reading the key loader for the bundles and closed before the phase: keys
   from a URL are fetched again once five minutes old, so a key its issuer withdrew stops
-  verifying ([SECURITY-GAPS](../../agentbroker/docs/SECURITY-GAPS.md)).
+  verifying ([SECURITY-GAPS](../AGENT-BROKER-SECURITY-GAPS.md)).
 - **Entra agent users: not built, still waiting.** Microsoft's page on agent identities (read
   again 2026-12-01, last updated 2026-11-17) names no claim that tells an agent's own user
   account from a person's. Until it does, such an account under a `delegation: user` issuer is
@@ -1866,7 +1866,7 @@ Four things a rule can say about more than one call. Each narrows; none widens.
 ### Phase 69 — Eighth review, one commit each (gaps G75–G78) ✅ (2026-12-01, v0.1.70)
 
 - A code review of Phases 62–68 (`v0.1.62..v0.1.69`) by the method of Phases 49, 51, 54 and 61,
-  recorded in [docs/SECURITY-GAPS.md](../../agentbroker/docs/SECURITY-GAPS.md):
+  recorded in [docs/SECURITY-GAPS.md](../AGENT-BROKER-SECURITY-GAPS.md):
   - it read again, each against its own claims, the proof-of-possession verifier and its half
     of the front door, the fetch guard, the token type and actor rules, the task and
     elicitation wrappers, the backchannel worker, and the decision point's client and the

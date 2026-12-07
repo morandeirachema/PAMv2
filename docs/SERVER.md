@@ -1,7 +1,7 @@
 # The server (`pam-server`)
 
 > 🧭 **This is the server of [PAMv2](../README.md)**, the program `pam-server`: the half of
-> PAMv2 that people use. The [agent broker](../agentbroker/README.md) is the other half, and
+> PAMv2 that people use. The [agent broker](AGENT-BROKER.md) is the other half, and
 > PAMv2's [roadmap](../ROADMAP.md) merges the two. The server was a project of its own,
 > PAMv2, until 2026-12-04; its record is kept for reference in
 > [docs/history/](history/PAMv1-ROADMAP.md).
@@ -239,12 +239,12 @@ What the server does, grouped by area. Every capability is exercised by tests an
 ### AI agents
 
 PAM for AI agents — the same chokepoint, extended to autonomous tools. Since PAMv2's Phase 5
-the server has no broker of its own: it runs the [agent broker](../agentbroker/README.md) in
+the server has no broker of its own: it runs the [agent broker](AGENT-BROKER.md) in
 its own process when the agent broker's policy file is set (`PAM_POLICY_FILE`), on a port of
 its own (`PAM_AGENT_BROKER_LISTEN_ADDR`).
 
 - **Policy over tool + arguments, approvals, a verifiable trail, MCP and workload identity** —
-  the agent broker's; its [README](../agentbroker/README.md) says what each does.
+  the agent broker's; its [README](AGENT-BROKER.md) says what each does.
 - **The server's targets, under the server's gates** — in this process the agent broker's
   targets, credentials and grants are the server's (one inventory): its `ssh_exec` and
   `winrm_exec` run through the server's agent door, and its other tools open only what that door
@@ -775,7 +775,7 @@ reverse proxy's. Each row below was checked against the code.
 One thing those updates describe is not a row of the server's: Secure AI Agents' Identity
 Broker sits in front of *other* MCP servers — a policy of user × agent × tool, OAuth apps
 registered by DCR, every call audited (2 August and 2 September 2026). In PAMv2 that shape is
-the agent broker's upstream mode ([agentbroker/README.md](../agentbroker/README.md)), which
+the agent broker's upstream mode ([AGENT-BROKER.md](AGENT-BROKER.md)), which
 fronts other MCP servers with pinned tools and a credential injected per call.
 
 ### Deliberate non-goal

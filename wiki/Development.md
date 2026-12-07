@@ -12,10 +12,9 @@ PAMv2/
 │   ├── pam-server/         the server
 │   ├── pam-agent/          the outbound-only agent that runs on unreachable targets
 │   └── archgen/            regenerates the architecture diagrams from the code
-├── internal/               the server's packages (and, phase by phase, the shared core)
-├── deploy/                 the server: Docker, Kubernetes, Helm, Terraform, appliance
-├── docs/                   the server's reference documents, and docs/history/
-├── agentbroker/            the agent broker: its own cmd/, internal/, deploy/, docs/
+├── internal/               the shared core: the server's packages, and the agent broker's in internal/agents/
+├── deploy/                 Docker, Kubernetes, Helm, Terraform, appliance; the agent broker's examples in agent-broker/
+├── docs/                   both halves' reference documents, and docs/history/
 ├── wiki/                   the source of this wiki
 └── .github/                one CI workflow, the release workflow, Dependabot
 ```
@@ -37,7 +36,7 @@ staticcheck ./...
 go run ./cmd/archgen       # after changing routes, stores or the schema
 ```
 
-To work on one program, name its tree: `go test ./agentbroker/...`, or
+To work on one half, name its packages: `go test ./internal/agents/...` for the agent broker, or
 `go test ./internal/proxy -run TestJITInjection -v` for one test.
 
 The suites that need a real PostgreSQL or SQL Server skip themselves unless

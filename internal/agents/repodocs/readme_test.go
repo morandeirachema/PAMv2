@@ -13,13 +13,12 @@ import (
 
 const tldrHeading = "## TL;DR"
 
-// brokerDir is the agent broker's directory under the module root. Since
-// PAMv2 the broker shares one module with the server, so go.mod no longer
-// marks where its README, ROADMAP, CHANGELOG and deploy files live.
-const brokerDir = "agentbroker"
+// brokerPage is the agent broker's page, relative to the module root: its
+// README until PAMv2's Phase 7 folded agentbroker/ into the root.
+const brokerPage = "docs/AGENT-BROKER.md"
 
 // repoRoot walks up from the package's directory to the one holding go.mod,
-// the module root, and returns the agent broker's own root beneath it.
+// the module root, where every file this test reads is named from.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -28,11 +27,10 @@ func repoRoot(t *testing.T) string {
 	}
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			root := filepath.Join(dir, brokerDir)
-			if _, err := os.Stat(filepath.Join(root, "README.md")); err != nil {
-				t.Fatalf("the agent broker's root is not at %s: %v", root, err)
+			if _, err := os.Stat(filepath.Join(dir, brokerPage)); err != nil {
+				t.Fatalf("the agent broker's page is not at %s: %v", brokerPage, err)
 			}
-			return root
+			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -77,13 +75,13 @@ func readFacts(t *testing.T, root string) facts {
 
 	// The agent broker ships with PAMv2 since its Phase 1: one tag releases
 	// both programs, so the release and the phases are PAMv2's own.
-	m := releaseRE.FindStringSubmatch(mustRead(t, root, "../CHANGELOG.md"))
+	m := releaseRE.FindStringSubmatch(mustRead(t, root, "CHANGELOG.md"))
 	if m == nil {
 		t.Fatal("CHANGELOG.md: no `## [X.Y.Z]` release section")
 	}
 	f.version = "v" + m[1]
 
-	phases := phaseRE.FindAllStringSubmatch(mustRead(t, root, "../ROADMAP.md"), -1)
+	phases := phaseRE.FindAllStringSubmatch(mustRead(t, root, "ROADMAP.md"), -1)
 	if len(phases) == 0 {
 		t.Fatal("ROADMAP.md: no `## Phase N — …` heading")
 	}
@@ -116,10 +114,10 @@ func readFacts(t *testing.T, root string) facts {
 		}
 	}
 
-	registered := len(toolRE.FindAllString(mustRead(t, root, "../internal/agents/api/tools.go"), -1))
-	reserved := len(reservedRE.FindAllString(mustRead(t, root, "../internal/agents/policy/reserved.go"), -1))
+	registered := len(toolRE.FindAllString(mustRead(t, root, "internal/agents/api/tools.go"), -1))
+	reserved := len(reservedRE.FindAllString(mustRead(t, root, "internal/agents/policy/reserved.go"), -1))
 	f.tools = registered + reserved
-	f.kinds = len(kindRE.FindAllString(mustRead(t, root, "../internal/agents/store/store.go"), -1))
+	f.kinds = len(kindRE.FindAllString(mustRead(t, root, "internal/agents/store/store.go"), -1))
 	if registered == 0 || reserved == 0 || f.kinds == 0 {
 		t.Fatalf("read %d registered and %d reserved native tools and %d target kinds; the patterns no longer match the source", registered, reserved, f.kinds)
 	}
@@ -178,7 +176,7 @@ func statusLine(t *testing.T, readme string) string {
 func TestRootStatusLine(t *testing.T) {
 	root := repoRoot(t)
 	f := readFacts(t, root)
-	status := statusLine(t, mustRead(t, root, "README.md"))
+	status := statusLine(t, mustRead(t, root, brokerPage))
 	for _, want := range []string{
 		f.version,
 		fmt.Sprintf("Phases 0–%d shipped", f.shipped),

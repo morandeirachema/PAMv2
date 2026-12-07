@@ -315,7 +315,7 @@ func TestAcrossCallsRefusedAtLoad(t *testing.T) {
 // starts from. It loads as it is, and so do the examples of policy across
 // calls it carries commented out, once the comment marks are taken off.
 func TestExamplePolicyLoads(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "agentbroker", "deploy", "policy.example.yaml"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "agent-broker", "policy.example.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
