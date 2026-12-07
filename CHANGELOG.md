@@ -12,6 +12,29 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 3c: the intent before the action (2026-12-07)
+
+**Changed**
+
+These paths of the server now write their record first, and do not act if they cannot, as
+the agent broker's calls do:
+
+- An operator SSH certificate leaves only once `ssh.cert_issued` is written.
+- Watching a live text session starts only once `session.monitor` is written, as the
+  graphical watch already did.
+- A request under the break-glass key is served only once `breakglass.access` is written;
+  otherwise it is refused (503) after the alert.
+- Through the SSH proxy, an `exec` is forwarded only once `ssh.exec` is written. Each WinRM
+  command runs only once `credential.use` (`op:winrm`, `via:proxy`) is written, as the REST
+  WinRM endpoint writes it; before, the command ran and only its output was withheld.
+- In both database proxies, a statement is forwarded only once `db.query` is written;
+  otherwise the operator is told and the session ends.
+- `-rotate-kek` writes `vault.kek_rotation_started` before it opens any secret, and its rows
+  are chained in the one trail. Until now they were written unchained. It also exits non-zero
+  when its completion cannot be recorded.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-3c-the-intent-before-the-action).
+
 ### Phase 6, step 3b: the agent broker's rows in the one trail (2026-12-07)
 
 **Changed**
