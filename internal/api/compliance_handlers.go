@@ -51,6 +51,11 @@ func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request) {
 	if since.IsZero() {
 		since = until.Add(-defaultExportWindow)
 	}
+	// The one export (PAMv2's Phase 6): the same scoped slice as a signed pack.
+	if q.Get("format") == "pack" {
+		s.exportPack(w, r, since, until)
+		return
+	}
 	events, err := s.store.ExportAudit(r.Context(), since, until)
 	if err != nil {
 		storeError(w, err)

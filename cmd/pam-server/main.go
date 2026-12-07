@@ -48,6 +48,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/config"
 	"github.com/morandeirachema/pamv2/internal/conjur"
+	"github.com/morandeirachema/pamv2/internal/evidence"
 	"github.com/morandeirachema/pamv2/internal/icap"
 	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/keycustody"
@@ -98,7 +99,8 @@ func buildInfo() string { return version + " (" + commit + ")" }
 // main parses the utility flags and dispatches: -genkey prints a fresh vault
 // master key, -hashkey prints the SHA-256 of a break-glass key read from stdin,
 // -rotate-kek re-encrypts secrets under a new master key, -split-key emits
-// Shamir shares of a break-glass key, and the default path runs the server.
+// Shamir shares of a break-glass key, -verify-export checks an evidence pack
+// offline, and the default path runs the server.
 func main() {
 	genkey := flag.Bool("genkey", false, "print a new vault master key and exit")
 	hashkey := flag.Bool("hashkey", false, "read a break-glass key from stdin, print its SHA-256 hex and exit")
@@ -106,6 +108,15 @@ func main() {
 	splitKey := flag.Bool("split-key", false, "read a break-glass key from stdin and print N Shamir shares (PAM_BREAK_GLASS_SHARES / _THRESHOLD)")
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit 0 if healthy (for container HEALTHCHECK)")
 	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
+	// The offline check of an evidence pack (GET /api/audit/export?format=pack),
+	// as pam-broker's (PAMv2's Phase 6).
+	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export?format=pack) offline and exit 1 unless it verifies")
+	var vx evidence.FileArgs
+	var trust, heads evidence.ListFlag
+	flag.Var(&trust, "trust", "with -verify-export: a public key (hex) or kid you archived; repeatable or comma-separated")
+	flag.Var(&heads, "head", "with -verify-export: a head archived from GET /api/audit/head; repeatable")
+	flag.StringVar(&vx.Previous, "previous", "", "with -verify-export: the pack of the period before, to prove no row fell between them")
+	flag.BoolVar(&vx.AllowUnanchored, "allow-unanchored", false, "with -verify-export: accept a pack no trusted key or archived head anchors")
 	flag.Parse()
 
 	switch {
@@ -130,6 +141,15 @@ func main() {
 	case *healthcheck:
 		if err := runHealthcheck(); err != nil {
 			fatal(err)
+		}
+	case *verifyExport != "":
+		vx.Trust, vx.Heads = trust, heads
+		ok, err := evidence.CheckFile(*verifyExport, vx, os.Stdout)
+		if err != nil {
+			fatal(err)
+		}
+		if !ok {
+			os.Exit(1)
 		}
 	default:
 		if err := run(); err != nil {
@@ -570,6 +590,9 @@ func openTrail(ctx context.Context, cfg *config.Config, st store.Store, v *vault
 	}
 	if err := store.OpenTrail(ctx, st, c); err != nil {
 		return nil, err
+	}
+	if err := store.JoinFrozenChain(ctx, st, c); err != nil {
+		return nil, fmt.Errorf("the audit trail: naming the old broker chain's head: %w", err)
 	}
 	log.Info("the audit trail is chained (GET /api/audit/verify, /api/audit/head)", "signer", auditchain.KeyID(c.PublicKey()))
 	return c, nil
