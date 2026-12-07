@@ -449,7 +449,7 @@ func run() error {
 			log.Info("external decision point on: every call policy does not deny is evaluated there too, and no answer refuses the call",
 				"timeout", cfg.AuthZENTimeout.String(), "arguments_sent", cfg.AuthZENSendArgs)
 			if cfg.AuthZENTokenFile == "" {
-				log.Warn("PAM_AUTHZEN_URL set without PAM_AUTHZEN_TOKEN_FILE: the decision point cannot tell PAMvMCP's questions from anyone else's")
+				log.Warn("PAM_AUTHZEN_URL set without PAM_AUTHZEN_TOKEN_FILE: the decision point cannot tell the agent broker's questions from anyone else's")
 			}
 		}
 		if cfg.AlertWebhookURL != "" {
@@ -459,7 +459,7 @@ func run() error {
 			}
 			opts.Alerts = alert.NewWebhookFormat(cfg.AlertWebhookURL, 5*time.Second, cfg.AlertWebhookSecret, format)
 			if cfg.AlertWebhookSecret == "" {
-				log.Warn("PAM_ALERT_WEBHOOK_SECRET not set: alert deliveries are unsigned; the receiver cannot verify they came from PAMvMCP")
+				log.Warn("PAM_ALERT_WEBHOOK_SECRET not set: alert deliveries are unsigned; the receiver cannot verify they came from the agent broker")
 			}
 			// Approval channels (Phase 38): a card for a parked call, and with
 			// links on, one signed single-use decision link per approver.
@@ -666,7 +666,7 @@ func run() error {
 	if opts.SIEM != nil {
 		go opts.SIEM.Run(ctx)
 		if cfg.SIEMURL != "" && cfg.SIEMTokenFile == "" && cfg.SIEMSecret == "" {
-			log.Warn("PAM_SIEM_URL set with neither PAM_SIEM_TOKEN_FILE nor PAM_SIEM_SECRET: the collector cannot tell PAMvMCP's batches from anyone else's")
+			log.Warn("PAM_SIEM_URL set with neither PAM_SIEM_TOKEN_FILE nor PAM_SIEM_SECRET: the collector cannot tell the agent broker's batches from anyone else's")
 		}
 	}
 	if cfg.MCPEnabled() && cfg.ConfigReload > 0 {

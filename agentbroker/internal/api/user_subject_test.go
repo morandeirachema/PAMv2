@@ -188,7 +188,7 @@ func TestThePersonBehindASessionByWhoTheyAre(t *testing.T) {
 		t.Fatalf("the queue: %v", q)
 	}
 	bobLink := linkOf(card, "bob")
-	if code, page := hit(t, r.srv.URL, "GET", bobLink, nil, nil, ""); code != 200 || !strings.Contains(page, "<dt>For user</dt><dd>"+danaSub+" (PAMvMCP user dana)</dd>") {
+	if code, page := hit(t, r.srv.URL, "GET", bobLink, nil, nil, ""); code != 200 || !strings.Contains(page, "<dt>For user</dt><dd>"+danaSub+" (PAMv2 user dana)</dd>") {
 		t.Fatalf("the link's page: %d %s", code, page)
 	}
 	if code, body := hit(t, r.srv.URL, "GET", bobLink, nil, nil, "application/json"); code != 200 || !strings.Contains(body, `"user":"`+danaSub+`"`) || !strings.Contains(body, `"user_account":"dana"`) {

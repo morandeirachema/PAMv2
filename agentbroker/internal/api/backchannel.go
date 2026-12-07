@@ -370,7 +370,7 @@ func (s *Server) ask(ctx context.Context, p *store.ParkedCall, r *store.Backchan
 	}
 	// The moment before the question: the answer's token is issued after it.
 	asking := time.Now().UTC().Add(-time.Second)
-	asked, err := ciba.Ask(ctx, c, prov, r.Subject, ciba.BindingMessage("PAMvMCP", id, p.Agent, p.Tool), expiry)
+	asked, err := ciba.Ask(ctx, c, prov, r.Subject, ciba.BindingMessage("PAMv2", id, p.Agent, p.Tool), expiry)
 	var refused *ciba.Refused
 	switch {
 	case errors.As(err, &refused):

@@ -1,10 +1,10 @@
-title: "PAMvMCP run stopped by a human"
+title: "PAMv2 run stopped by a human"
 id: 555fc29f-8777-4414-a0d7-ba74d8ed1fd6
 status: experimental
 description: "An approver stopped one run of an agent: an incident response to a conversation that went wrong."
 references:
   - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
-author: PAMvMCP
+author: PAMv2
 date: 2026-12-01
 tags:
   - attack.impact

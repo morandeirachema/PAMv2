@@ -23,7 +23,7 @@ type sshExecTool struct{ s *Server }
 
 func (t *sshExecTool) Name() string { return "ssh_exec" }
 func (t *sshExecTool) Description() string {
-	return "Run one non-interactive command on a granted ssh target. PAMvMCP authenticates to the host " +
+	return "Run one non-interactive command on a granted ssh target. PAMv2 authenticates to the host " +
 		"with the vaulted credential; the agent receives output, exit_code and truncated, never the credential."
 }
 func (t *sshExecTool) InputSchema() map[string]string {

@@ -1,10 +1,10 @@
-title: "PAMvMCP four-eyes refusal: a human tried to approve their own agent's call"
+title: "PAMv2 four-eyes refusal: a human tried to approve their own agent's call"
 id: 3e60b0a1-db35-4f15-b415-69f04ae67c36
 status: experimental
-description: "A human tried to approve a call of an agent they own, or a call made for them, and PAMvMCP refused it. Repeated tries are an insider trying to approve their own privileged action."
+description: "A human tried to approve a call of an agent they own, or a call made for them, and the agent broker refused it. Repeated tries are an insider trying to approve their own privileged action."
 references:
   - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
-author: PAMvMCP
+author: PAMv2
 date: 2026-12-01
 tags:
   - attack.privilege-escalation
