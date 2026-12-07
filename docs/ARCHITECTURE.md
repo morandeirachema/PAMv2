@@ -159,7 +159,7 @@ flowchart TB
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
 | **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
-| **Audit** | an append-only trail with an actor on every row, chained always since Phase 6, with a signed head | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head |
+| **Audit** | an append-only trail with an actor on every row, chained always since Phase 6, with a signed head | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head; in `pam-server` both are the server's one trail since Phase 6 |
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
 | **Deploys as** | Docker, Kubernetes (manifests, Helm, Terraform, Flux), a virtual appliance | Docker, Kubernetes (manifests) |
 
@@ -171,7 +171,9 @@ third step that agent broker's `ssh_exec` and `winrm_exec` reach the server's ta
 the server's own agent door, every gate the server applies to an agent included, and since its
 fourth the server has no broker of its own: the agent broker is the only one. Since its fifth, in
 `pam-server` the inventory is one: the agent broker's targets, credentials and grants are the
-server's rows, and every tool asks the server's door before it opens a credential.
+server's rows, and every tool asks the server's door before it opens a credential. Since Phase 6
+the server's audit trail is chained always, and in `pam-server` the agent broker's rows are its
+rows, under one key and one signer: the agent broker's own two tables end at one joining row.
 
 ## 5. Two requests, side by side
 
@@ -346,6 +348,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3b: in `pam-server` the agent broker's rows are the one trail's. |
 | 2026-12-07 | Phase 6, step 2: `ocsf` is one; fourteen packages share a name; 36 of the agent broker's. |
 | 2026-12-07 | Phase 6, step 1: `auditchain` is one (the agent broker's); fifteen packages share a name; 37 of the agent broker's. |
 | 2026-12-07 | Phase 5 shipped: in `pam-server` the inventory is one. |

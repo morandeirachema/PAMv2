@@ -486,13 +486,13 @@ name nothing of the server's.
    door. One table read by a program that does not ask the server's gates would be the hole
    Phase 3's decision describes, so the gates come first and go everywhere the table goes:
 
-      a. **The server's store learns the agent broker's inventory** (done, 2026-12-07): its `Target`, `Credential`
+   a. **The server's store learns the agent broker's inventory** (done, 2026-12-07): its `Target`, `Credential`
       and `TargetGrant` read and write the columns of `0078`, grants gain a subject type
       `agent` (with namespaces, an expiry and a reason), and it gains the methods only the
       agent broker has (stop and start a target, reserve a credential id, rotate a secret by
       compare-and-swap, touch, sweep and delete an agent's grant), both stores and `storetest`.
       Nothing reads them yet.
-      b. **The door admits, and grants name agents** (done, 2026-12-07). `AgentDoor.Admit(agent,
+   b. **The door admits, and grants name agents** (done, 2026-12-07). `AgentDoor.Admit(agent,
       target, approvedBy)` answers the target and the credentials the agent may use there by the
       server's gates (grants and safes, protocol policy, an access request or a reason a
       person's approval stands in for, credential scopes, vendor contracts); `ssh_exec` and
@@ -507,14 +507,14 @@ name nothing of the server's.
       registry and live hub, recordings, the WinRM client, approvals, the protocol policy) built
       by a second copy of its wiring; Phase 7 makes the two programs one, so `pam-broker` alone
       keeps an inventory of its own until then, as it keeps its own people in memory.
-      c. **One table, in `pam-server`** (done, 2026-12-07). In `pam-server` the agent broker's targets, credentials
+   c. **One table, in `pam-server`** (done, 2026-12-07). In `pam-server` the agent broker's targets, credentials
       and grants move into the server's tables at its first start: in Go, under the migration
       lock, in one transaction, with the vault (an id kept where the server's table has none by
       that number, else a new one and its credentials re-sealed, as their AAD binds the ids; a
       name both hold stops the move, naming it); its other tables' references follow, its three
       tables go, and a test moves a database of the old format. Its inventory there is the
       server's store, through one adapter in both stores' vocabularies, in memory too, and every
-            tool asks `Admit` before it opens a credential. `pam-broker` alone refuses a database
+      tool asks `Admit` before it opens a credential. `pam-broker` alone refuses a database
       whose inventory moved, naming the way to run it (in `pam-server`). As built: the agent
       broker's store over the server's is `internal/agents/store/inventory` (the agent broker's
       whole store contract holds over it), the move is `pgstore.MoveInventory`, which also seals a
@@ -586,14 +586,14 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
    are in two tables (`audit_events`, unchained, and `chain_events`, chained), which eleven of its
    store's methods read and write (the chain's walk, runs, counts, its stream's cursor). So:
 
-      a. **The server's trail is chained always, with the library** (done, 2026-12-07). `public.audit_events` takes the
+   a. **The server's trail is chained always, with the library** (done, 2026-12-07). `public.audit_events` takes the
       library's columns (`on_behalf_of`, `scope`, `session_id`, `client`) and says which chain a
       row is in (none, the server's keyed chain from before, or the one trail). From the first
       start of this step every row the server writes is chained with `internal/auditchain` under
       the one trail's keys: `PAM_AUDIT_HMAC_KEY` and `PAM_AUDIT_SIGN_SEED` when set, else
       generated once into shared custody under the names the agent broker's chain uses, so that
       both programs, in one process or two, chain with one key. Its first row opens the trail and
-            carries the head of the chain before it; `GET /api/audit/verify` verifies both, and
+      carries the head of the chain before it; `GET /api/audit/verify` verifies both, and
       `GET /api/audit/head` signs the one trail's head, with the signer's lineage. As built:
       migration `0081` (the columns and `chain`: 0 none, 1 keyed before, 2 the one trail),
       `store.TrailStore` (the library's store side), `store.OpenTrail` (the opening row, named
@@ -604,16 +604,28 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       before (`"before"` in the answer). The signer's lineage came with b's first part;
       retention archives and never prunes, as it did with the chain on.
       `RunTrailContract` holds both stores to it.
-   b. **The agent broker writes the one trail in `pam-server`.** Its primary rows and its chain's
+   b. **The agent broker writes the one trail in `pam-server`** (done, 2026-12-07). Its primary rows and its chain's
       are rows of `public.audit_events` there: its trail's store methods over the server's, as
       its inventory is, and every reader with them (the chain's walk, runs, counts, its stream).
       Its own two tables stay as they are, verifiable, and the one trail carries its chain's
-            signed head where it joins. `pam-broker` alone keeps its own trail until Phase 7.
+      signed head where it joins. `pam-broker` alone keeps its own trail until Phase 7.
       First part done (2026-12-07), **one signer**: the lineage that rotates the agent broker's
       head signer (the `signer_lineage` setting, a rotated seed in key custody) is
       `auditchain.Signers`, which both programs keep their chains signing under, so the server's
       `GET /api/audit/head` is signed by the signer in force and answers the lineage, as the
-      agent broker's does. Its second part, the rows, follows.
+      agent broker's does. Second part, **the rows**: `internal/agents/store/trail` (`Open`,
+      `Over`, as `inventory` for the inventory). At the agent broker's first start in `pam-server`
+      the server's audit ids are lifted above both of its own tables' (`ReserveAuditIDs`, under the
+      trail's lock), then one joining row (`audit.trail_joined`) names its last primary row and its
+      chain's head, signed by the trail's signer; from then on its rows are the trail's, its broker
+      chains with the server's chain, and every reader reads its own tables up to the join, then
+      the trail from the joining row on, so a cursor walks one rising sequence. Counts (the rate,
+      the budget, the risk windows), finds and runs read across the join, a run that spans it
+      counted whole. `GET /api/audit/verify` answers `before`, the chain kept until the join;
+      an evidence pack across the join verifies, the joining row naming the last row before it
+      (`auditchain.Joins`), and so does the pack after one that ends before it. The server's store
+      gained the agent broker's reads (`TrailReadStore`: the chain's walk, runs, counts, a window,
+      the backlog). Until step 4 both programs' SIEM exports read the one trail.
    c. **The intent before the action.** Every path of the server's that opens a secret or a
       session writes its record first and does not act if it cannot, as the agent broker's calls
       do; the paths that do not yet are listed and changed, each with a test.
@@ -701,6 +713,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3b done: the agent broker's rows are the one trail's in `pam-server` (`trail.Open`, `trail.Over`, the joining row); its readers read its own tables, then the trail. |
 | 2026-12-07 | Phase 6, step 3b, first part: one signer. `auditchain.Signers` keeps both programs' chains signing under the agent broker's lineage; the server's head answers it. |
 | 2026-12-07 | Phase 6, step 3a: the server's trail is chained always with the library (migration `0081`, `TrailStore`, `OpenTrail`), under keys both programs share. |
 | 2026-12-07 | **Phase 6's third step re-planned from the code:** the server's trail chained always with the library, the agent broker writing it in `pam-server` (eleven store methods over the server's), and the intent before the action on the server's paths. |
