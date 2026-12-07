@@ -448,11 +448,29 @@ name nothing of the server's.
    in the agent broker reaches the door, where it stands in for an access request or a reason.
    `TestTheAgentDoorKeepsTheServersGates` and `TestToolsReachTheServersTargetsThroughItsDoor`
    hold it.
-4. **The server's broker gives way.** Its front is deleted: its policy engine, MCP and REST
-   doors, approvals, agent keys and token exchange; its tools' gates stay, as the server's door
-   of step 3. What only it did is carried across or dropped, here, with the reason:
-   `reveal_credential` is dropped (an agent never sees a secret); its agent keys join the agent
-   broker's (`agent_keys` becomes one table); its policy file loads in the agent broker's engine.
+4. **The server's broker gives way** (done, 2026-12-07). Its front is deleted: its policy
+   engine, MCP and REST doors (`/mcp`, `/v1/tool-calls`), approvals, agent keys and SPIFFE
+   identities (`/v1/agents`), quarantine, budgets and token exchange (`/v1/token`), the packages
+   `broker`, `policy`, `agentid` and `mcp`, its store methods and console menus 20, 26 and 27;
+   its tools' gates stay, as the server's door of step 3. What only it did is carried across or
+   dropped, with the reason. Carried: `list_targets` (the agent broker's, in `pam-server`, names
+   the server's targets granted to the agent, marked as the server's); its agent keys, which
+   join the agent broker's on that program's first start (`broker/0055`, so an agent keeps its
+   token; a key stopped by quarantine or a zero budget moves disabled; a key the agent broker
+   would not have made stops the move, naming it); and the chain it wrote, readable and
+   verifiable until Phase 6. Dropped: `reveal_credential` (an agent never sees a secret),
+   `rotate_credential` (rotation is an administrator's act) and `list_credentials` over the
+   server's inventory; the REST door (MCP is the door); token exchange (the agent broker's
+   delegation does it); SPIFFE identities, quarantine and per-key budgets (the agent broker's
+   issuers, disabling and per-rule budgets do it, and an operator re-registers each identity).
+   Its policy file does not load as it was planned to: three of its words are not the agent
+   broker's (`not_agents`, `caller.delegation_depth`, `caller.spiffe_id`) and three of its tools
+   are gone, so its setting refuses the start, like every `PAM_BROKER_*` setting but the old
+   chain's keys, and `deploy/UPGRADING.md` translates it (`pam-broker -checkpolicy` names what
+   does not load). The server's analytics and OCSF mapping read its action names from older
+   rows; Phase 6 brings the agent broker's into the one trail.
+   `TestTheServersAgentKeysJoinTheAgentBroker` and `TestRetiredBrokerSettingsRefuseTheStart`
+   hold it.
 5. **One inventory.** The agent broker's own targets, credentials and grants move into the
    server's tables, which carry its columns since Phase 3, as Phase 3's step 4 decided (one
    vocabulary of protocols and of credential types; ids kept, or re-sealed where they collide;
@@ -548,6 +566,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: the server's broker gives way; what it alone did is carried across (`list_targets`, its agent keys, its chain read-only) or dropped, with the reason. |
 | 2026-12-07 | Phase 5, step 3: the agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through the server's own agent door. |
 | 2026-12-07 | **Phase 5 re-planned from the code:** before the server's broker gives way, the agent broker reaches the server's targets through the server's own agent door, whose gates already decide every control the server puts on a target or a credential; one inventory comes last. |
 | 2026-12-07 | Phase 5, step 2: `pam-server` runs the agent broker in its own process (`internal/agents/program`, `PAM_AGENT_BROKER_LISTEN_ADDR`). |

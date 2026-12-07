@@ -48,6 +48,7 @@ terraform apply \
 | `namespace` | `pamv2` | |
 | `replicas` | `1` | |
 | `kubeconfig`, `kube_context` | `~/.kube/config`, the current context | |
+| `agent_broker_policy` | `""` | The agent broker's policy (YAML). Set, pam-server runs the agent broker in its process, on `agent_broker_port` (`8081`), which the Service exposes |
 
 Outputs: `namespace`, and `service`, the in-cluster host of the portal and API.
 

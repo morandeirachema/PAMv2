@@ -83,7 +83,7 @@ Also in scope: privilege escalation between roles, authentication bypass on any
 of the bearer surfaces, injection into a brokered session, and anything that lets
 an agent's call escape the policy or approval gates described in the agent
 threat models ([the agent broker's](agentbroker/docs/AGENT-THREAT-MODEL.md),
-and [the server's](docs/AGENT-THREAT-MODEL.md) for its own built-in broker):
+and [the server's](docs/AGENT-THREAT-MODEL.md) for its agent door):
 tool poisoning, a pinned upstream tool that changes unnoticed, a confused
 deputy, argument smuggling past a rule.
 

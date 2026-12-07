@@ -103,7 +103,7 @@ flowchart TB
 | [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md) | Every protocol brokered and every cryptographic mechanism relied on: the vault envelope and its KEK providers, the audit chains, key custody, per-protocol TLS posture, and where verification is opt-in |
 | [SECURITY-GAPS.md](SECURITY-GAPS.md) | The security self-audit: every gap found, and whether it was fixed, mitigated or deferred |
 | [SECURITY-AUDIT-2026-08-26.md](history/PAMv1-SECURITY-AUDIT-2026-08-26.md) · [SECURITY-AUDIT-2026-08-27.md](history/PAMv1-SECURITY-AUDIT-2026-08-27.md) | Two dated, redacted audit reports (five read-only passes each, every finding re-verified by hand) |
-| [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The server's smaller AI-agent broker: OWASP LLM Top 10 and MITRE ATLAS mapped to controls |
+| [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The server's agent door: what the server still decides for an AI agent the agent broker brings |
 | [NIS2-COMPLIANCE.md](NIS2-COMPLIANCE.md) | Maps features to Directive (EU) 2022/2555 (NIS2) Art. 21 and 23 |
 | [OT-DEPLOYMENT.md](OT-DEPLOYMENT.md) | The IEC 62443 / Purdue-model deployment pattern and the OT-specific controls |
 

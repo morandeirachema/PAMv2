@@ -42,7 +42,7 @@ internal/
   winrm/       # WinRM command Runner (Windows targets) + real client (basic/NTLM)
   guacd/       # Apache Guacamole protocol client (RDP handshake + JIT injection); transfergate.go holds desktop file and clipboard streams until an ICAP verdict
   oidc/        # OIDC Authorization Code + PKCE, RS256 JWKS validation
-  jwtutil/     # JWT/JWKS primitives shared by oidc (id_tokens) and agentid (SPIFFE JWT-SVIDs)
+  jwtutil/     # JWT/JWKS primitives of oidc (id_tokens); shared with the server's own agentid until PAMv2's Phase 5
   radius/      # RADIUS (RFC 2865) PAP client: Access-Accept/Reject/Challenge, response-authenticator verification; radiustest/ is the in-process server the tests run against
   sessionforensics/ # post-session reconstruction of what a PTY actually ran, from the TARGET's kernel audit records
   testutil/    # test-only helpers shared across suites (imported only by _test.go files)
@@ -73,12 +73,8 @@ internal/
   slack/       # interactive Slack access-request approvals: post the message, verify and decode the button callback
   icap/        # minimal RFC 3507 ICAP client: submit a whole object as RESPMOD, report clean or flagged (SFTP and desktop transfer scanning)
   auth/        # roles, capabilities, Principal, Resolver (RBAC), LDAP/Entra/OIDC
-  auditchain/  # keyed-HMAC tamper-evident chain + ed25519 signed checkpoints (broker + primary audit)
-  # AI-agent access broker:
-  agentid/     # agent identity + SPIFFE JWT-SVID verification
-  policy/      # broker policy engine (allow/deny over tool + args)
-  broker/      # JIT server-side tool execution, verifiable audit, approval/resume
-  mcp/         # Model Context Protocol transport for the broker
+    auditchain/  # keyed-HMAC tamper-evident chain + ed25519 signed checkpoints (primary audit; the old broker's chain, read-only)
+  agents/      # the agent broker's packages since PAMv2's Phase 5 (mapped in agentbroker/docs/), which this server runs in-process
   store/       # Store interface + domain types + CredentialAAD
     memstore/  # in-memory impl (tests, demo)
     pgstore/   # PostgreSQL impl + embedded versioned migrations
@@ -93,7 +89,7 @@ internal/
   expect/      # SEND/EXPECT startup scenarios: parse/validate/canonicalise, ${login}/${password} in a send only, Run against a Stream with a per-step timeout, the transcript never returned
   recording/   # at-rest encryption for session recordings (chunked AEAD under the KEK)
   recarchive/  # the portable recording archive: a tar of MANIFEST.json then recordings/<name> as stored, each file's stamping audit row in the manifest; Write re-hashes as it copies, Read verifies size and SHA-256 per file as it streams
-  keycustody/  # shared custody of the SSH host + ZSP CA keys and the broker audit keys across replicas
+  keycustody/  # shared custody of the SSH host + ZSP CA keys and the old broker's audit keys across replicas
   tds/         # Microsoft SQL Server wire-protocol codec (framing, LOGIN7, refusal tokens)
   proxy/       # SSH + PostgreSQL + SQL Server gateways, JIT injection, recording, sftpguard
   web/         # embedded AS/400 portal (static/index.html) + vendored RDP viewer (guacamole-common.min.js)
@@ -182,8 +178,8 @@ optional `prev_hash`/`hmac` chain columns from `0018`), `users` (since `0054` wi
 `mfa_enrollments`, `mfa_recovery_codes`, `access_requests`, `checkouts` (partial
 UNIQUE index — one active lease per credential), `oidc_states`, `sso_subjects` (`0077` — which OIDC subject holds which name, one holder per `lower(username)`; filled as people sign in), `settings` (config
 overrides), `profiles` (custom capability sets), `safes` + `safe_members` (since `0056` with `permissions` — `use` / `retrieve` / `approve`), `label_rules` + `targets.labels` (since `0057` — allow/deny rules over target labels),
-`credential_dependencies`, `campaigns` + `campaign_items`, `agent_keys`, `agent_call_reservations` (`0050` — the compare-and-spend ledger behind the agent budget and the per-token ceiling; one window per agent, purged on write),
-`broker_audit_events` (the hash-chained agent-broker audit log), `broker_tokens` (single-use resume tokens; since `0051` each carries the `subject` that parked its call),
+`credential_dependencies`, `campaigns` + `campaign_items`, `agent_keys` (the server's own broker's, until PAMv2's Phase 5: the agent broker's migration `0055` moves them into its own and drops this table), `agent_call_reservations` (`0050`), `agent_quarantine`, `agent_identities` and `broker_tokens` (the old broker's ledger, stop list, SPIFFE identities and resume tokens: unread since Phase 5),
+`broker_audit_events` (the hash-chained audit log of the server's own broker: read-only since Phase 5, `GET /v1/audit…`),
 `app_keys` + `app_secret_grants`, `ssh_certificates` (operator-cert revocation
 handles, `0020`), `vendors` + `vendor_grants` (`0021`), `key_material`
 (shared custody of the host/CA keys and, when not env-set, the broker
@@ -191,7 +187,7 @@ audit-chain keys, `0022`), and `live_sessions` (`0025`, **UNLOGGED** — the
 cross-replica live-session inventory, heartbeat-refreshed and freshness-filtered
 at read time, so it is rebuilt in seconds and crash-losing it is correct).
 Cross-process serialization uses Postgres
-advisory locks keyed `pam_mig` (migrations), `pam_br` (broker chain), `pam_audc`
+advisory locks keyed `pam_mig` (migrations), `pam_br` (the old broker's chain), `pam_audc`
 (primary audit chain), and `pam_lfc`/`pam_ana` (worker leader election).
 
 ### 2.3 `auth`
@@ -200,8 +196,8 @@ RBAC. Four `Role`s — `admin`, `user`, `auditor`, `approver` — each granted a
 of `Capability` values by the authoritative `roleCaps` matrix (`Role.Can(cap)`).
 Since PAMv2's Phase 4 this is the agent broker's vocabulary too (its `auth` names
 these types): `CapManageAgents` (`manage_agents`, held by `admin`) is the agent
-broker's and nothing in the server checks it; the server's own broker keeps its
-agent keys under `CapManageUsers` until Phase 5 replaces it. The agent broker also
+broker's and nothing in the server checks it; the server's own broker, which
+kept its agent keys under `CapManageUsers`, gave way to it in Phase 5. The agent broker also
 resolves people with this `Resolver` since Phase 4's second step; for it a
 `Principal` carries the person's `Groups` (from `store.User.Groups`) and a
 `Bootstrap` mark (the bootstrap key's principal, which has no row), and `Can` and
@@ -253,8 +249,8 @@ the two-reads-per-target loop that was the only way to ask before. That loop was
 correct and the drift risk it avoided is real, so the equivalence is pinned
 rather than assumed: `TestReachMatchesCanConnect` compares the two answers over a
 fixture covering every shape, and a randomized variant does it again over
-generated estates. Consumers: `GET /api/access/reach` and the broker's
-`agentVisibleTargets`.
+generated estates. Consumers: `GET /api/access/reach` and the agent door's
+`Targets`.
 
 **Password identity sources** (`Authenticator` interface): verify
 username+password and return a Principal whose role comes from the directory.
@@ -529,7 +525,7 @@ endpoints arrive with the OT/approval phase).
   `gateCredentialAccess` / `gateSecretDelivery` (reveal, checkout,
   DoubleLock, app grants, rotate, reconcile), `credentialScopeGate` on
   WinRM and kubectl (which choose the credential after their target-level
-  gate), the viewer tunnel and the broker's `agentCanUseCredential`.
+  gate), the viewer tunnel and the agent door's `agentCanUseCredential`.
   Operator certificates (`signOperatorCert`, for the credential the principal
   names) and a dependency's management credential
   (`gateManagementCredential`, as a retrieval) are credential-scoped too;
@@ -585,8 +581,8 @@ endpoints arrive with the OT/approval phase).
   REST call sites pass their action to `authorizedForTarget` /
   `gateCredentialAccess` / `gateSecretDelivery` (retrieve: reveal, checkout,
   DoubleLock, `app.grant`; use: WinRM, kubectl, `ssh.cert_issue`; reach:
-  rotate, reconcile, dependencies), and the broker to `agentCanSeeTarget` /
-  `authorizeAgentCredential`. **Delegation:** managing a safe's
+  rotate, reconcile, dependencies), and the agent door to `agentCanSeeTarget` /
+  `agentCanUseCredential`. **Delegation:** managing a safe's
   roster reads the same bounds every access decision does — an expired or
   out-of-frame `can_manage` membership no longer manages — and a delegated
   manager grants only what its own live membership carries
@@ -1208,33 +1204,13 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_SAML_GROUP_ATTR` | — (`groups`, `memberOf`, `role`, ADFS Token-Groups/Role and Entra `…/claims/groups`) | comma-separated attribute names whose values are the group/role claims |
 | `PAM_SAML_ROLE_ADMIN` / `_USER` / `_AUDITOR` / `_APPROVER` | — | SAML group/role attribute value → role |
 | `PAM_PORTAL_URL` | `/` | OIDC callback / SAML ACS redirect base. Also the base a session-share invite's emailed link is built from — external (email+QR) invites additionally need it set to an ABSOLUTE `http(s)://` URL, since the recipient has no other browser context to resolve a relative path against |
-| `PAM_BROKER_POLICY_FILE` | — (broker off) | AI-agent broker: YAML policy rules; set to enable the broker |
-| `PAM_BROKER_AUDIT_KEY` | — (shared custody) | base64 32-byte HMAC key for the broker audit chain; unset = generated once under shared custody (KEK-sealed in `key_material`, converged on by every replica) |
+| `PAM_BROKER_AUDIT_KEY` | — (shared custody, loaded only when the chain holds a row) | The key of the chain this server's own broker wrote until PAMv2's Phase 5: read, never written (`GET /v1/audit…`, `broker_chain_handlers.go`), until Phase 6. Every other `PAM_BROKER_*` refuses the start (`config.retiredBrokerSettings`) |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | — (shared custody) | base64 32-byte ed25519 seed for signed head checkpoints; unset = shared custody like the HMAC key. Set it explicitly to drive a signing-key rotation |
-| `PAM_BROKER_TOKEN_TTL_MIN` | `15` | Maximum lifetime (minutes) of a single-use approval resume token, and of the parked call it collects. A rule's `ttl_seconds` may narrow this per call, never extend it |
-| `PAM_BROKER_MAX_ARG_BYTES` | `16384` | Cap on a tool call's serialized arguments; `0` disables |
-| `PAM_BROKER_BUDGET_PER_DAY` | `0` | Default cumulative cap on brokered tool calls per agent over a **rolling 24h** (`0` = unlimited); a per-agent value on the key overrides it. Counted from the audit trail (`broker.tool_call.executed` + `.resumed` only). Fails closed |
-| `PAM_BROKER_MAX_RESULT_BYTES` | `65536` | Cap on how much of a tool's RESULT travels back to the agent; `0` disables. Oversized results are shortened with a visible marker plus `truncated: true`, never refused (the command already ran) — and never for a secret-bearing result. The full output is in the stored transcript |
-| `PAM_BROKER_RATE_PER_MIN` | `0` (off) | Per-agent tool-call rate limit (calls per minute) |
-| `PAM_BROKER_AUDIT_CHECKPOINT_EVERY` | `0` (off) | Emit a signed in-chain audit checkpoint every N broker events |
 | `PAM_BROKER_AUDIT_SIGN_PREV` | — | Comma-separated base64 ed25519 **public** keys still trusted to verify older checkpoints during a signing-key rotation overlap |
-| `PAM_BROKER_TRUST_DOMAIN_JWKS` | — (SVID off) | File with the SPIFFE trust-domain JWKS; set to accept JWT-SVIDs. **Re-read when the file changes**: its mtime/size is checked at most every 30 s and on any unknown `kid`; a failed re-read keeps the last good bundle; the broker's own `TrustIssuer` key survives reloads |
-| `PAM_BROKER_TRUST_DOMAIN` | — | SPIFFE trust domain host (e.g. `example.org`); required with the JWKS |
-| `PAM_BROKER_AUDIENCE` | — | Required SVID audience; required with the JWKS |
-| `PAM_BROKER_POSTURE_REQUIRED` | `false` | Also ask `PAM_POSTURE_ATTEST_URL` about AGENT identities, not only human operators. Separate knob because a webhook that has been answering about laptops has never heard of an agent name |
-| `PAM_BROKER_REQUIRE_KNOWN_OWNER` | `false` | Refuse a broker approval when the calling agent's owner matches no PAMv2 user. Off by default: an unrecognised owner is audited as `broker.approval.four_eyes_unverified` rather than blocked, because a team address is a legitimate owner |
 | `PAM_REQUIRE_TARGET_GRANT` | `false` | Refuse a connection to a target with **no grants at all** — no direct grant, and not in a safe with members. Off by default, which is PAMv2's historical behaviour: such a target is reachable by every connect-capable principal, human or agent. That is an estate-wide default rather than a decision about a particular system, which is why the reachability review renders those targets red. Turning it on is a real change for a running estate — read menu 31 first, grant the `open` targets deliberately, then set it. Admins still bypass; a safe-scoped target with no members was already default-deny |
-| `PAM_BROKER_REQUIRE_ENROLLED_SVID` | `false` | Refuse an SVID whose SPIFFE ID has no **enrolled** row in `agent_identities`. Off by default: with it off PAMv2 records every attested identity it sees, so the inventory builds itself; with it on the trust domain's word is necessary but no longer sufficient. Static agent keys are unaffected |
-| `PAM_BROKER_REQUIRE_POP` | `false` | Refuse an SVID-authenticated agent whose token carries no RFC 7800 `cnf` key binding — i.e. make sender-constrained tokens mandatory rather than merely available. Off by default: turning it on refuses every unbound token already in circulation. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`**, or it is a refusal that can never fire. Static agent keys carry no claims and so are exempt by construction — the way to stop accepting bearer agent keys is to stop configuring them |
-| `PAM_BROKER_MAX_CALLS_PER_TOKEN` | `0` (off) | Cap how many brokered calls may be spent while presenting **one token**, keyed on its `jti`. A separate control from `PAM_BROKER_BUDGET_PER_DAY`, not a replacement: the budget bounds an agent's *day*, this bounds a single credential's whole life — the thing an operator actually worries about when handing a sub-agent a delegated token. **Deliberately keyed on `jti` and not on the caller's declared `session:`**, which the party being limited chooses for itself. Identities carrying no token id (static agent keys, and an SVID whose issuer stamped no `jti`) are unaffected; their ceiling is the per-day budget. Refusals audit `agent.token_budget_exhausted` |
 | `PAM_POLICY_FILE` | — (off) | The agent broker's policy file (Phase 5): set, `main` builds the agent broker's configuration from the same environment (`agentBrokerConfig`) and runs `internal/agents/program.Run` as one more listener (`serveProxy`), drained with the others; refused beside `PAM_BROKER_POLICY_FILE` |
 | `PAM_AGENT_BROKER_LISTEN_ADDR` | `:8081` | The agent broker's listener when this process runs it; `main` hands it `handler.AgentDoor()` (`api/agent_door.go`: `Reaches`, `Exec` over this server's own `ssh_exec` and `winrm_exec` and their gates; `Reaches` decides with `auth.UngatedDeny`, so only a grant to the agent or its role reaches, and `Exec` asks it again; an approval from the agent broker arrives as `broker.WithApproved`) |
 | `PAM_AGENT_BROKER_URL` | — (none) | The agent broker's console (Phase 4): `/api/me` names it (`agent_broker_url`) to a person signed in in full, never to a bootstrap or break-glass key, and the portal's menu 43 opens it with the person's key in the address's fragment. Not overridable from the console; absolute https (http to loopback), no query, fragment or credentials |
-| `PAM_BROKER_PUBLIC_URL` | — (derive per request) | The base origin agents address the broker at (e.g. `https://pam.example.com`), which an RFC 9449 proof's `htu` claim is compared against. Unset derives it from each request, which is **wrong behind a TLS-terminating proxy** — the request arrives as plain http on an internal name while the client signed the external https one. `X-Forwarded-*` is deliberately never consulted: letting a caller choose what its own proof is checked against would remove the check. Must be a bare origin, no path |
-| `PAM_BROKER_MAX_DELEGATION_DEPTH` | `1` | RFC 8693 `act`-chain depth cap (fail-closed beyond it) — applied both when verifying a presented chain and when minting a new link |
-| `PAM_BROKER_TOKEN_EXCHANGE` | `false` | enable `POST /v1/token`, the RFC 8693 token-exchange endpoint that MINTS delegated JWT-SVIDs. Needs the broker and a trust-domain JWKS; fail-loud otherwise |
-| `PAM_BROKER_EXCHANGE_TTL_MIN` | `5` | lifetime of a minted delegated token, additionally capped by the delegator's own expiry |
-| `PAM_BROKER_TOKEN_SIGN_SEED` | *(shared custody)* | base64 32-byte ed25519 seed the broker signs delegated SVIDs with; unset = generated once into KEK-sealed shared custody, so every replica issues and accepts under one key |
 
 ## 4a. Logging (operational, to stdout)
 
@@ -1294,7 +1270,7 @@ tools, Kubernetes) are stamped too, by `api.auditAs` from the context
 `session.forensics` · `session.forensics_unavailable` · `session.forensics_failed` (the post-session reconstruction: the artifact and its hash, the honest "the target could not tell us" FINDING, and PAMv2 being unable to ask) ·
 `k8s.run` · `k8s.denied` · `k8s.refused` · `k8s.error` (the brokered Kubernetes twin of the `winrm.*` family; `k8s.run` carries the canonical `kubectl …` command, the cluster's HTTP status, and the transcript + hash) ·
 `endpoint_agent.create` · `endpoint_agent.revoke` · `endpoint_agent.connected` · `endpoint_agent.disconnected` · `endpoint_agent.auth_failed` · `endpoint_agent.refused` (an endpoint-agent key asking for a channel its kind does not allow, `reason:not-a-tunnel`) (the last four under actor `endpoint-agent:<name>`; a session that rode a tunnel carries `via:endpoint-agent:<name>` on its `session.start` detail) ·
-`agent.create` · `agent.revoke` · `agent.disable` · `agent.enable` · `agent.quarantine` · `agent.quarantine_release` · `agent.disable.failed` · `agent.quarantine_refused` · `agent.budget_set` · `agent.budget_exhausted` · `agent.posture_denied` (the calling agent's workload failed, or could not complete, its posture check) · `agent.token_budget_exhausted` · `agent.token_budget_check_failed` (one token has spent its per-token ceiling, or the ceiling could not be evaluated and the call was refused fail-closed. Distinct from `agent.budget_exhausted`, which is about the agent's day rather than one credential; the detail carries the `svid_jti:` of the token in question, written through the same `store.AgentTokenAuditField` the count searches for, so the refusal joins to the calls that spent it and to the `broker.token.exchanged` row that minted it) · `agent.pop_denied` (a key-bound token was presented without a valid RFC 9449 proof of possession, or an unbound one arrived under `PAM_BROKER_REQUIRE_POP`; the detail carries a `reason:` the responder can act on — `proof-header-missing`, `proof-replayed`, `proof-not-bound-to-this-token`, `proof-key-is-not-the-bound-key`, `token-not-key-bound` and the rest — while the CALLER is told only "invalid or missing agent credential") · `broker.approval.four_eyes_unverified` (the decision proceeded, but the agent's owner matches no PAMv2 user, so "a different human approved it" could not be established) · `agent.identity_first_seen` · `agent.identity_enrolled` · `agent.not_enrolled` (an attested identity calling for the FIRST time, audited once rather than per call; an operator claiming a discovered row; and a refusal where enrollment is required) · `agent.identity_register` · `agent.identity_owner_set` · `agent.identity_remove` · `agent.quarantine_failed` (the SPIFFE owner registry's own lifecycle, plus the offboarding cascade's failure record, the quarantine twin of `agent.disable.failed`) · `agent.budget_check_failed` (the cumulative call budget: set/cleared by an admin, hit by an agent, or unevaluable, which refuses the call) (the agent identity's own lifecycle and its stop button; `agent.quarantine_refused` is written under the refused agent's own name, and covers the SVID identities that have no key row; its detail also carries a `subject:` field, present only when the quarantined identity is an actor in the presented token's delegation chain rather than the presenter itself) · `broker.tool_call.requested` · `broker.tool_call.executed` · `broker.tool_call.denied` · `broker.tool_call.pending_approval` · `broker.tool_call.failed` · `broker.tool_call.resumed` · `broker.tool_call.withdrawn` (these names are now written to the **primary trail too**, not only the hash chain: until then the primary trail got a flat `broker.tool_call` with the outcome buried in the detail, so `internal/ocsf`'s Detection-Finding classification of `broker.tool_call.denied` could never fire and `internal/analytics` had no agent action in any signal map. They are spelled once as `broker.ActionToolCall*` constants so both trails and the classifier cannot drift. A brokered call's detail also gained `session:` and `client:` — the caller's DECLARED run id and software, quoted and bounded, recorded for reconstruction and never used for a decision — `target:` when the arguments name one (which is what the risk engine's baseline reads for novelty), and `jti:`, the resume token's id, joining a parked call to its later collection) · `broker.approval.granted` · `broker.approval.denied` · `broker.approval.refused` · `broker.elicit.accepted` · `broker.elicit.declined` · `broker.audit.checkpoint` · `broker.token.exchanged` · `broker.token.refused` · `audit.ocsf_export` · `compliance.nis2_report` ·
+(written by the server's own broker until PAMv2's Phase 5, and still read from older rows by the analytics and the OCSF mapping:) `agent.create` · `agent.revoke` · `agent.disable` · `agent.enable` · `agent.quarantine` · `agent.quarantine_release` · `agent.disable.failed` · `agent.quarantine_refused` · `agent.budget_set` · `agent.budget_exhausted` · `agent.posture_denied` (the calling agent's workload failed, or could not complete, its posture check) · `agent.token_budget_exhausted` · `agent.token_budget_check_failed` (one token has spent its per-token ceiling, or the ceiling could not be evaluated and the call was refused fail-closed. Distinct from `agent.budget_exhausted`, which is about the agent's day rather than one credential; the detail carries the `svid_jti:` of the token in question, written through the same `store.AgentTokenAuditField` the count searches for, so the refusal joins to the calls that spent it and to the `broker.token.exchanged` row that minted it) · `agent.pop_denied` (a key-bound token was presented without a valid RFC 9449 proof of possession, or an unbound one arrived under `PAM_BROKER_REQUIRE_POP`; the detail carries a `reason:` the responder can act on — `proof-header-missing`, `proof-replayed`, `proof-not-bound-to-this-token`, `proof-key-is-not-the-bound-key`, `token-not-key-bound` and the rest — while the CALLER is told only "invalid or missing agent credential") · `broker.approval.four_eyes_unverified` (the decision proceeded, but the agent's owner matches no PAMv2 user, so "a different human approved it" could not be established) · `agent.identity_first_seen` · `agent.identity_enrolled` · `agent.not_enrolled` (an attested identity calling for the FIRST time, audited once rather than per call; an operator claiming a discovered row; and a refusal where enrollment is required) · `agent.identity_register` · `agent.identity_owner_set` · `agent.identity_remove` · `agent.quarantine_failed` (the SPIFFE owner registry's own lifecycle, plus the offboarding cascade's failure record, the quarantine twin of `agent.disable.failed`) · `agent.budget_check_failed` (the cumulative call budget: set/cleared by an admin, hit by an agent, or unevaluable, which refuses the call) (the agent identity's own lifecycle and its stop button; `agent.quarantine_refused` is written under the refused agent's own name, and covers the SVID identities that have no key row; its detail also carries a `subject:` field, present only when the quarantined identity is an actor in the presented token's delegation chain rather than the presenter itself) · `broker.tool_call.requested` · `broker.tool_call.executed` · `broker.tool_call.denied` · `broker.tool_call.pending_approval` · `broker.tool_call.failed` · `broker.tool_call.resumed` · `broker.tool_call.withdrawn` (these names are now written to the **primary trail too**, not only the hash chain: until then the primary trail got a flat `broker.tool_call` with the outcome buried in the detail, so `internal/ocsf`'s Detection-Finding classification of `broker.tool_call.denied` could never fire and `internal/analytics` had no agent action in any signal map. They are spelled once as `broker.ActionToolCall*` constants so both trails and the classifier cannot drift. A brokered call's detail also gained `session:` and `client:` — the caller's DECLARED run id and software, quoted and bounded, recorded for reconstruction and never used for a decision — `target:` when the arguments name one (which is what the risk engine's baseline reads for novelty), and `jti:`, the resume token's id, joining a parked call to its later collection) · `broker.approval.granted` · `broker.approval.denied` · `broker.approval.refused` · `broker.elicit.accepted` · `broker.elicit.declined` · `broker.audit.checkpoint` · `broker.token.exchanged` · `broker.token.refused` · `audit.ocsf_export` · `compliance.nis2_report` ·
 `config.update` · `config.revert` · `config.secret_refreshed` (actor `system-conjur`) · `profile.create` · `profile.delete` ·
 `session.share_requested` · `session.share_approved` · `session.share_denied` · `session.share_revoked` · `session.share_joined` (`via:portal` for a desktop redeemed in the portal) · `session.share_join_denied` (reasons: `graphical-session`, `not-a-desktop`, `break-glass`, `guacd-join-failed`, `read-only-unenforceable`; from the SSH join door, before the invite is read: `enrollment-incomplete`, `mfa-pending`, `session-mfa-ticket`, `narrow-scoped-token`, `source-ip-not-allowed`, `source-network-not-allowed`, each with `remote:`) · `session.share_ended` · `session.share_kicked` · `session.suspended` · `session.resumed`. The actor is the Principal name
 (`bootstrap-admin`, `break-glass`, a username, or an agent name) — or, for a
@@ -1456,6 +1432,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: this server's own broker (`broker`, `policy`, `agentid`, `mcp`, its routes, settings, store methods and console screens) is deleted; `AgentDoor` and the read-only chain stay. |
 | 2026-12-07 | Phase 5, step 3: `AgentDoor`, this server's agent door for the agent broker in this process. |
 | 2026-12-07 | Phase 5, step 2: `main` runs the agent broker (`agentBrokerConfig`, `program.Run`) with `PAM_POLICY_FILE`; `PAM_AGENT_BROKER_LISTEN_ADDR`. |
 | 2026-12-07 | Phase 4, step 4: `PAM_AGENT_BROKER_URL`; `/api/me`'s `agent_broker_url`; the portal's menu 43. |

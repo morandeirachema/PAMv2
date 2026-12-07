@@ -96,7 +96,7 @@ database to verify end-to-end (see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.
 | **Break-glass** | Sealed key + M-of-N quorum unseal, auto-expiring, alerted | ✅ |
 | **Session Proxy** | Broker SSH; **JIT credential injection**; record sessions | ✅ |
 | **Database Proxy** | Broker PostgreSQL; JIT injection; **per-statement query audit** | ✅ |
-| **Supervised sessions** | Live watch (SSE) + **command control** (block on exec/WinRM/SQL, the REST WinRM run, and the broker's exec tools) | ✅ |
+| **Supervised sessions** | Live watch (SSE) + **command control** (block on exec/WinRM/SQL, the REST WinRM run, and an agent's exec tools through the agent door) | ✅ |
 | **Safes & dependent accounts** | Delegated-access containers; rotation updates service/task/app-pool consumers | ✅ |
 | **Access certification** | Periodic campaigns to recertify/revoke who has access to what — scoped to a safe or a subject so a review is finishable, recurring on a schedule, with per-item reviewers and reminders before the due date | ✅ |
 | **ITSM ticket gate** | Require + validate a change ticket before an access request — first-class ServiceNow/Jira connectors check its state, its change window and that it names the operator; re-checked at the moment access is used | ✅ |
@@ -125,7 +125,7 @@ database to verify end-to-end (see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.
 | **NIS2 incident export** | Tamper-evident audit export (JSON/CSV, SHA-256), Art. 21 control matrix; a live, window-scoped report against that matrix with audit-derived evidence per control | ✅ |
 | **Observability & ops** | Prometheus `/metrics`, `/healthz`+`/readyz`, Helm chart, SBOM + cosign-signed releases | ✅ | |
 | **Custom profiles & config subsystem** | Named capability sets beyond the four roles; DB-persisted, hot-swappable `PAM_*` overrides | ✅ |
-| **AI-agent access broker** | Policy over tool + args, JIT server-side execution, keyed-HMAC verifiable audit, MCP transport, SPIFFE SVID | ✅ |
+| **AI agents** | The agent broker, run in this server's process (`PAM_POLICY_FILE`), reaches this server's targets through its agent door, under this server's gates; the server's own broker gave way to it in PAMv2's Phase 5 | ✅ |
 | **Zero Standing Privilege** | `ssh_ca` credentials store no secret; a short-lived SSH certificate is minted per session | ✅ |
 | **Privileged threat analytics** | Behavioral risk scoring over the audit trail — history-aware since 86 (baseline from the preceding window, new-target novelty, peer-outlier vs the group median); automated response on the actor's own actions: revoke logins (step-up) or kill sessions | ✅ |
 | **Application-secrets API** | Conjur-style pull of explicitly-granted secrets by a non-agent app (bearer key) | ✅ |
@@ -145,7 +145,7 @@ capability matrix:
 
 Beyond the four built-in roles, admins define **custom permission profiles** — named
 capability sets assignable to users — and AI agents authenticate as a
-non-human `agent` role that can only call broker tools.
+non-human `agent` role that can only call the agent door's tools.
 
 Identity is a per-user access token, the bootstrap admin key, the break-glass key,
 or a directory login (AD/LDAP, Entra ID, OIDC or SAML). A directory user in
@@ -218,5 +218,6 @@ flowchart LR
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: the server's own broker gave way to the agent broker; the feature table says so. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

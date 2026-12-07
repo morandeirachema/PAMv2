@@ -152,8 +152,9 @@ So nobody assumes it:
   trail: Phases 5 and 6 merge those, each when it decides what they mean.
 - v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. A deployment made under the
   predecessors' names moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
-- The server also contains a smaller agent broker of its own, from before the merge. The
-  roadmap replaces it with the agent broker's.
+- The server's own, smaller agent broker, from before the merge, is gone: `pam-server` runs the
+  agent broker in its own process instead, and [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) says what a
+  deployment that used it changes.
 - No outside party has audited PAMv2. The [self-audits](docs/SECURITY-GAPS.md) record what the
   project found in itself, including what it got wrong.
 

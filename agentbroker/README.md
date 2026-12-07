@@ -297,7 +297,8 @@ The agent broker is maintained by one person, as part of PAMv2, and has no comme
 ## Relationship to the server
 
 The [server](../docs/SERVER.md) is the other half of PAMv2: it brokers a human's SSH, RDP,
-WinRM or database *session*, and has a smaller AI-agent broker of its own. The agent broker
+WinRM or database *session*, and since PAMv2's Phase 5 runs this one in its own process (its
+own, smaller AI-agent broker gave way to it). The agent broker
 inverts the proportions: agents are the only requesters, and there is no human session path at
 all. Same language, same high- and low-level architecture, same conventions, one kind of
 requester. If you want to understand how a PAM thinks about agents, this is the smaller codebase

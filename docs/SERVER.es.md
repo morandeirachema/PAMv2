@@ -117,7 +117,7 @@ flowchart TB
         direction LR
         API["Portal + API REST<br/>authn · RBAC · auditoría"]
         PROXY["Proxy de sesión<br/>inyección JIT · grabación"]
-        BROKER["Bróker de agentes<br/>política · JIT · MCP"]
+        BROKER["Bróker de agentes, en el proceso<br/>política · JIT · MCP"]
         VAULT["Vault<br/>sobre AES-256-GCM"]
     end
 
@@ -170,7 +170,7 @@ sequenceDiagram
     PX->>A: session.end (al cerrar)
 ```
 
-El bróker de agentes de IA hace el mismo movimiento con una llamada a herramienta: la política
+El bróker de agentes que ejecuta hace el mismo movimiento con una llamada a herramienta: la política
 decide `permitir / denegar / requerir-aprobación` sobre la herramienta **y sus argumentos**, una
 llamada aprobada se ejecuta en el servidor con una credencial JIT, y el agente recibe solo el
 resultado.
@@ -227,15 +227,23 @@ Lo que hace el servidor, agrupado por área. Cada capacidad está cubierta por t
 
 - **Configuración con hot-swap** — los ajustes de identidad, SSO y política operativa pasan a ser editables y **persistidos en la BD**, y se **aplican en caliente sin reiniciar** (secretos cifrados en el vault, un cambio rechazado se revierte). Una pantalla de solo lectura de config efectiva + salud de backends y una **exportación a IaC** (`env` / Helm / Terraform) devuelven los cambios de la consola a código. El arranque y la red/TLS permanecen solo en el entorno a propósito.
 
-### El bróker de acceso para agentes de IA
+### Agentes de IA
 
 PAM para agentes de IA — el mismo punto de estrangulamiento, extendido a herramientas autónomas.
-Opcional vía `PAM_BROKER_POLICY_FILE`.
+Desde la Fase 5 de PAMv2 el servidor no tiene bróker propio: ejecuta el
+[bróker de agentes](../agentbroker/README.md) en su propio proceso cuando se fija el fichero de
+política de este (`PAM_POLICY_FILE`), en un puerto propio (`PAM_AGENT_BROKER_LISTEN_ADDR`).
 
-- **Política sobre herramienta + argumentos** — un motor [YAML](https://yaml.org/) estilo sudoers decide `permitir / denegar / requerir-aprobación` sobre la herramienta **y sus argumentos** (gana la primera coincidencia, denegación implícita); una llamada aprobada se ejecuta **en el servidor con una credencial just-in-time** y el agente recibe solo el resultado. Herramientas: `winrm_exec`, `ssh_exec`, `list_targets`, `list_credentials`, `rotate_credential` y `reveal_credential` (entregado **denegado por defecto**). Los agentes obedecen las mismas concesiones por objetivo y la puerta de cuatro ojos que los humanos.
-- **Aprobación humana + reanudación de un solo uso** — una llamada `require_approval` queda en espera de una decisión humana (`/v1/approvals`); al aprobarse se ejecuta y el agente recoge el resultado **exactamente una vez** con un token de un solo uso.
-- **Auditoría verificable** — cada paso es un evento **encadenado por hash con HMAC con clave** (`GET /v1/audit/verify`, más un checkpoint de cabeza firmado con ed25519 para detectar truncamiento) separado del registro general. Las claves de esa cadena viven en **custodia compartida** — generadas una vez, selladas por la KEK en el almacén, convergidas por todas las réplicas y reenvueltas por `-rotate-kek` — salvo que las fijes explícitamente en el entorno, que es además cómo se rota el firmante.
-- **Transporte MCP + identidad SPIFFE** — el bróker habla **[MCP](https://modelcontextprotocol.io/)** (JSON-RPC 2.0 en `POST /mcp`, revisiones del protocolo de 2024-11-05 a 2025-06-18 negociadas con cada cliente) a la par con REST, y los agentes se autentican con una clave estática o un **JWT-SVID de [SPIFFE](https://spiffe.io/)** (RS256/ES256/EdDSA, JWKS del dominio de confianza) con cadenas de delegación [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) acotadas por un límite de profundidad.
+- **Política sobre herramienta + argumentos, aprobaciones, un registro verificable, MCP e
+  identidad de carga de trabajo** — los del bróker de agentes; su
+  [README](../agentbroker/README.md) dice qué hace cada uno.
+- **Los objetivos del servidor, bajo las puertas del servidor** — `ssh_exec` y `winrm_exec` del
+  bróker de agentes alcanzan un objetivo de este servidor por su puerta de agentes. Solo alcanza
+  una concesión al agente, y se mantienen la caja fuerte del objetivo, su política de protocolo,
+  las solicitudes de acceso (la aprobación de la llamada por una persona hace sus veces), las
+  concesiones limitadas a una credencial, los contratos de proveedor, la lista de comandos
+  denegados, la supervisión en vivo y la grabación. Un agente nunca recibe un secreto.
+- **La cadena del bróker antiguo** sigue verificable (`GET /v1/audit/verify`) hasta la Fase 6.
 
 ### OT / industrial y cumplimiento
 
@@ -327,9 +335,11 @@ PAMv2 es un proyecto **educativo y alfa** — no un reemplazo directo de
 **bucle central de sesión/credencial** ya está a la par — proxy de inyección JIT
 (SSH/WinRM/RDP), grabaciones encadenadas por hash a prueba de manipulación, rotación
 + reconciliación + concesiones de checkout, break-glass M-de-N, RBAC + AD/Entra/OIDC +
-MFA, y una cadena de auditoría verificable — y su **bróker de acceso para agentes de
-IA** (política sobre la herramienta *y sus argumentos*, transporte MCP, identidad
-SPIFFE) va por delante de la mayoría de los titulares.
+MFA, y una cadena de auditoría verificable — y el **bróker de agentes** que ejecuta
+(política sobre la herramienta *y sus argumentos*, transporte MCP, identidad
+SPIFFE) va por delante de la mayoría de los titulares. (Las tablas por niveles de más abajo son
+un registro: sus filas sobre agentes de IA las entregó el bróker propio del servidor, y desde la
+Fase 5 de PAMv2 responde de ellas el bróker de agentes.)
 
 Las brechas siguientes son de **amplitud y gobierno**. Cada una indica cómo encaja en
 la arquitectura de punto de estrangulamiento existente de PAMv2, y se corresponden con
@@ -676,7 +686,7 @@ las de arranque y transporte de abajo permanecen solo en el entorno.
 | `PAM_REQUIRE_RECORDING` | no | Rechaza cualquier sesión que no se pueda grabar — el ajuste de fallo cerrado; cubre todas las vías hacia un objetivo |
 | `PAM_DB_ADDR` | no | Dirección de escucha del proxy de sesiones PostgreSQL, por defecto `off` |
 | `PAM_MSSQL_ADDR` | no | Dirección de escucha del proxy de sesiones SQL Server, por defecto `off` |
-| `PAM_BROKER_POLICY_FILE` | no | Política YAML del bróker de agentes; ponerla activa el bróker de IA |
+| `PAM_POLICY_FILE` | no | El fichero de política del bróker de agentes; fijado, el servidor ejecuta el bróker de agentes en su propio proceso. Todo ajuste `PAM_BROKER_*` salvo las claves de la cadena antigua impide arrancar (Fase 5 de PAMv2) |
 
 ### Flags de utilidad
 

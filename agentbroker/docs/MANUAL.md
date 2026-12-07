@@ -161,7 +161,7 @@ message naming the variable.
 | `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the audit chain so it holds across replicas; 0 = off. Bounds a burst |
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed sign-ins per client address per minute, on both surfaces; after that the address gets 429 until the minute passes. 0 = off |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Behind N reverse proxies you control, the client address is the Nth-from-last `X-Forwarded-For` entry |
-| `PAM_AGENT_BROKER_LISTEN_ADDR` (with the server) | `:8081` | Read by `pam-server`, not here: with this program's settings (and `PAM_POLICY_FILE`) in the server's environment, the server runs this program in its own process and it listens there instead of `PAM_LISTEN_ADDR`, which is the server's. There `ssh_exec` and `winrm_exec` also reach the server's targets granted to the agent (or to the `agent` role), through the server's own agent gates, inside this program's policy and approvals |
+| `PAM_AGENT_BROKER_LISTEN_ADDR` (with the server) | `:8081` | Read by `pam-server`, not here: with this program's settings (and `PAM_POLICY_FILE`) in the server's environment, the server runs this program in its own process and it listens there instead of `PAM_LISTEN_ADDR`, which is the server's. There `ssh_exec` and `winrm_exec` also reach the server's targets granted to the agent (or to the `agent` role), through the server's own agent gates, inside this program's policy and approvals, and `list_targets` names them, marked `"inventory": "server"`. The server's own broker gave way to this program in PAMv2's Phase 5: its agents' keys join this program's on its first start (`deploy/UPGRADING.md` at the repository's root) |
 | `PAM_USER_TOKEN_TTL_HOURS` | `0` | How long a person's token works from when it is issued or rotated, as in the server; 0 = never expires |
 | `PAM_DEVICE_HEADER` | unset | The header your reverse proxy sets to the client certificate's fingerprint, as in the server: a person whose record binds a device is refused from any other. A person's IP allowlist is always checked |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
@@ -3784,6 +3784,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 4: in pam-server, `list_targets` names the server's granted targets; the server's own broker's agent keys join this program's. |
 | 2026-12-07 | PAMv2 Phase 5, step 3: in pam-server, `ssh_exec` and `winrm_exec` reach the server's granted targets. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: `pam-server` runs this program in its own process. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
