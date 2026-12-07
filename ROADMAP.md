@@ -292,6 +292,30 @@ One set of people, roles and ways to sign in.
 - **Done when** a person signs in once and is the same person, with the same rights, in both
   consoles and both APIs.
 
+**How it goes, step by step** (planned 2026-12-07, from both programs' code). Both name their
+roles and most capabilities alike (`admin`, `approver`, `auditor`, `agent`; `ReadInventory`,
+`ManageTargets`, `ManageCredentials`, `ManageUsers`, `ReadAudit`, `Approve`, `CallTool`), and
+both hash a person's token the same way. The server adds `user`, `RevealSecret`, `Connect`,
+custom profiles, sign-in through a directory or a provider, MFA and sessions; the agent broker
+adds only `ManageAgents`, an approver's groups, and its proof of a provider subject.
+
+1. **One vocabulary.** The agent broker's `Role` and `Capability` are the server's
+   (`internal/auth`), which gains `CapManageAgents`, held by `admin`; the agent broker's own
+   role matrix is deleted. No row changes: the role names are the same.
+2. **One table of people.** The agent broker's `users` move into the server's, which gains
+   `groups`: a migration with no secret in it (a token is kept as its hash). A name both programs
+   hold is one person only if an operator says so: the move stops on such a name, naming it, and
+   nothing moves, so no one's rights ever merge silently. A server `user`, who connects to
+   targets, holds no right in the agent broker.
+3. **Sign in once.** The agent broker resolves a key the way the server does, from the shared
+   tables: a person's token, and a session the server's sign-in issued (a directory, Entra ID,
+   OIDC or SAML, with MFA). The server's console opens the agent broker's with that session, as
+   its single sign-on already hands one to the console. The agent broker's `auth` package is
+   deleted; its bootstrap key stays its own deployment's.
+4. **One record of who proved what.** The agent broker's proofs that a person holds a provider
+   subject (`user_subjects`) and the server's record of which subject holds which name
+   (`sso_subjects`) become one.
+
 ## Phase 5 — One agent broker ⬜
 
 The server's own agent broker gives way to the agent broker's.
@@ -399,6 +423,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 4, planned in steps** from both programs' code: one vocabulary, one table of people (a name both hold stops the move), sign in once through the shared tables and the server's session, one record of who proved which subject. |
 | 2026-12-07 | **Phase 3 shipped: one database, one migration history.** The inventory moves with Phase 5, where the agent broker's calls come under the server's governance (decided from the code: sharing it sooner would let each program use the other's credentials under its own rules). |
 | 2026-12-07 | **Phase 3, step 4: the server's inventory tables carry the agent broker's columns** (migration `0078`), ready for its rows. |
 
