@@ -88,7 +88,7 @@ The two most load-bearing cross-package couplings:
 
 ## Access model (RBAC)
 
-`internal/auth` is the single source of truth for authorization, and since Phase 4 its roles and capabilities are the agent broker's too (`agentbroker/internal/auth` names these types; it has no matrix of its own). **Four roles** — `admin`, `user`, `auditor`, `approver` — map to a `Capability` set via the `roleCaps` matrix; check with `Role.Can(cap)`, never inline a role name. Identity is resolved by `auth.Resolver` from a presented key (`X-API-Key` header / SSH proxy password): the bootstrap `PAM_API_KEY` (→ admin), the break-glass key (→ admin, loudly audited), or a per-user token (looked up by SHA-256).
+`internal/auth` is the single source of truth for authorization, and since Phase 4 its roles, capabilities, resolver and table of people are the agent broker's too (`agentbroker/internal/auth` names these types; it has no matrix of its own). **Four roles** — `admin`, `user`, `auditor`, `approver` — map to a `Capability` set via the `roleCaps` matrix; check with `Role.Can(cap)`, never inline a role name. Identity is resolved by `auth.Resolver` from a presented key (`X-API-Key` header / SSH proxy password): the bootstrap `PAM_API_KEY` (→ admin), the break-glass key (→ admin, loudly audited), or a per-user token (looked up by SHA-256).
 
 - **admin** — full management + reveal + connect + audit + users, and the agent broker's agents (`manage_agents`, which only the agent broker checks).
 - **user** — connect through the proxy, read inventory.

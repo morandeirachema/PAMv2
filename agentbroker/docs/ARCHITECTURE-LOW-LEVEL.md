@@ -109,7 +109,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|oauth_login\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt, RevokeURL, Resource, ForUser, ConnectedAt, ForUserIssuer` (for `oauth_login`: the four of §2.32, and the issuer of `ForUser`, gap G61) | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation; `Template` is the role an `ephemeral_role` login mints into; `RotatedAt` is the last rotation on the target (nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON`; a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
 | `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, Namespaces, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies; `Namespaces` (a grant on a k8s target; nil otherwise, memstore clones it) and `Covers(ns)`, membership with no wildcard |
-| `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
+| `User` | `ID, Username, Role, TokenHash json:"-", Groups, TokenExpiresAt?, CreatedAt` | people; on PostgreSQL the server's `public.users` since PAMv2's Phase 4 (this program provisions admin/approver/auditor; the server's roles and profiles are read too) |
 | `AuditEvent` | `ID, TS, Actor, Action, Detail` | the primary trail |
 | `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, SessionID, Client, PrevHash json:"-", HMAC` | the broker chain (§2.6); `SessionID`/`Client` index a run and are HMAC-covered whenever set |
 | `RunSummary` | `SessionID, Agent, Owner, Client, FirstAt, LastAt, Events, Executed, Denied, Pending` | `ListRuns`, `ListChainBySession` |
@@ -141,7 +141,13 @@ schema and recorded under `broker/`, the history it kept in its schema adopted),
 first, so the tables both programs share exist in `public`: key material is read and written there
 (`public.key_material`, migration `0052` moved the agent broker's rows; the re-wrap walk and
 `VaultTokens` cover the server's keys too), and so are settings (`public.settings`, migration
-`0053`; the server reads only `PAM_*` keys as configuration);
+`0053`; the server reads only `PAM_*` keys as configuration), and people (`public.users`, with
+`groups`; migration `0054` refuses while this program's own table holds anyone and otherwise
+drops it and points `user_subjects` and `signin_states` at the server's rows; `MergePeople`,
+`pam-broker -merge-people`, moves them first, with the operator's consent: the plan, its digest,
+then one transaction under the migration lock; a name is one person whatever its case, so
+`CreateUser` checks that and `GetUserByName` prefers the exact spelling; `EndSessions` deletes a
+person's `public.sessions`);
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: on a phase keeps a number whether or not it
@@ -296,11 +302,17 @@ The matrix for these roles:
 `Principal` is the server's since PAMv2's Phase 4 (`Name`, `Role`, `Roles`, `Caps`, `Groups`,
 `Bootstrap`, the narrow scopes, `IPAllowlist`, `DeviceFingerprint`); `Can(cap)` and `IsAdmin()`
 are false for nil. `ApproverNames(p)` = name + every role or profile + groups, what a rule's
-`approvers:` is matched against here (the server's `ApproverGroups` leaves the name out).
+`approvers:` was matched against here in Phase 4's second step; since its third the matching
+is the server's `ApproverGroups` (roles or profile, and groups; never the name).
 `Resolver.Resolve(ctx, key)` takes this program's bootstrap key itself (below) and resolves
 every other key with the server's `auth.Resolver`, over `OwnPeople` (this program's users, in
 the three roles it provisions, active and unrestricted) or, after `Over`, another directory and
-profile source; a principal of a narrow scope or of the break-glass key is refused. It accepts the bootstrap
+profile source; a principal of a narrow scope or of the break-glass key is refused. On
+PostgreSQL `cmd/pam-broker` builds it over the server's store (`serverpg.Open`), so people,
+sign-in sessions and custom profiles are the server's. `CapsOf(role or profile)` is what one
+grants, for the server's rule that no one grants or manages more than they hold
+(`Principal.Covers`); `Accountable(name)` says whether a person of that name, whatever its case,
+is active and not locked; `Reserved(name)` holds the names no person or agent may take. It accepts the bootstrap
 `PAM_API_KEY` (constant-time compare → admin) or a per-user token looked up by SHA-256.
 `TokenHash(s)` is the one hashing function for every bearer the agent broker stores.
 
@@ -310,7 +322,12 @@ profile source; a principal of a narrow scope or of the break-glass key is refus
 `Authorization: Bearer` for human tokens), holds the person to their row's IP allowlist and,
 with `PAM_DEVICE_HEADER`, device (`passesSourceGates`, as the server's API; `humanAuth`, the
 administrators' MCP, does the same), checks `principal.Can(cap)`, and sets the actor for
-audit. Routes (final set grows per phase):
+audit. People's routes add the server's rule (`mayGrant`: someone who is not an administrator
+creates, rotates and deletes only people whose capabilities they hold and gives only groups they
+are in); binding a person to a provider subject is an administrator's (`onlyAdmin`); a token's
+lifetime is `PAM_USER_TOKEN_TTL_HOURS`, and a rotation or a deletion ends the person's sign-in
+sessions. At the agent door `agentAuth` refuses an agent whose owner, or any owner in its
+delegation chain, is not accountable, and suspends its key once (`offboardForOwner`). Routes (final set grows per phase):
 
 | Route | Capability | Phase |
 |---|---|---|
@@ -2396,6 +2413,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the chain (one limit across replicas; 0 = off) |
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed authentications per client address per minute on both surfaces; the window then refuses everything from that address with 429 (0 = off; per replica) |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Reverse-proxy hops you control; the client address is that entry from the end of `X-Forwarded-For` |
+| `PAM_USER_TOKEN_TTL_HOURS` | `0` | Lifetime of a person's token from when it is issued or rotated (the server's setting); 0 = never |
 | `PAM_DEVICE_HEADER` | unset | The header a trusted proxy sets to the client certificate's fingerprint (the server's setting); a person whose row binds a device is refused from any other |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | How long after a decision the agent may still collect its outcome |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | Policy file and deny list re-read interval (`policy.Watch`, `cmdguard.Watch`; 0 = off) |
@@ -2839,8 +2857,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     never about a call the engine denies; its permit leaves the engine's verdict as it was, an
     approval still to be had included; its denial denies; and anything that is not a `200`
     carrying a boolean decision for that request refuses the call. There is no setting that
-    lets a call through unasked. What it said, and the question's id, are on the call's chain
-    rows before anything runs; what it says for an administrator never reaches the agent.
+    lets a call through unasked. What it said, and the question's id, are on the call's chain rows before anything runs;
+    what it says for an administrator never reaches the agent.
+61. An agent acts only while the people it acts for can (PAMv2's Phase 4): its owner, and every
+    owner in its delegation chain, must be a person who is active and not locked, wherever they
+    were deleted, deactivated or locked; otherwise the call is refused and the key suspended.
+62. People merge only with an operator's consent: nothing moves this program's people into the
+    server's table but `-merge-people -confirm` with the digest of the plan that was printed,
+    and the program does not start until they have moved.
 
 ## 7. Testing
 
@@ -3026,6 +3050,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 3: people in `public.users` (migration `0054`, `MergePeople`, `-merge-people`); `CapsOf`, `Accountable`, `Reserved`; `mayGrant`, `onlyAdmin`, the owner check at the agent door; invariants 61 and 62. |
 | 2026-12-07 | PAMv2 Phase 4, step 2: people resolve through the server's resolver; the principal is the server's; both human doors check the IP allowlist and device; `PAM_DEVICE_HEADER`. |
 | 2026-12-07 | PAMv2 Phase 4, step 1: roles and capabilities are the server's (`internal/auth`); this program's matrix is deleted. |
 | 2026-12-07 | Phase 3: one migration history; this program's runner is the server's, as a second track. |

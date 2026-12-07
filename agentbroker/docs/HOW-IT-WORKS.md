@@ -986,7 +986,7 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
 1. the call exists and is inside its window;
 2. the kill switch is not engaged;
 3. the decider is an administrator, or belongs to one of the rule's `approvers` (matched against
-   the human's name, role and groups);
+   the roles and groups they hold; not their name, since PAMv2's Phase 4);
 4. **four eyes**: the decider is not the agent's owner, nor the owner of any agent in a
    delegation chain, nor the human the call was made for (the session's user, §5.4): someone
    whose username is the `sub`, or the human bound to that (issuer, subject). The binding is
@@ -1545,6 +1545,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 3: `approvers:` admits roles and groups. |
 | 2026-12-07 | Phase 3: the migrations are one history, applied by the server's runner. |
 | 2026-12-07 | Phase 3, step 2: the store lives in the schema `broker`. |
 | 2026-12-07 | Phase 2: the vault is the server's; its providers, the `v1:` tokens it still reads, and `-rewrap` converting and rotating. |

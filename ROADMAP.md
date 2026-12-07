@@ -320,7 +320,8 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    agent broker keeps matching a rule's `approvers:` against a person's name too
    (`ApproverNames`); the server's own broker leaves names out, and step 3 decides for both.
    `TestResolverIsTheServers` and `TestAPersonsNetworkAndDeviceHoldHere` hold it.
-3. **One table of people, merged with the operator's consent.** Reading both programs' code
+3. **One table of people, merged with the operator's consent** (done, 2026-12-07). Reading
+   both programs' code
    showed that merging people silently would widen rights: an administrator of the agent broker
    would become one of the server, able to reveal its secrets, and the server's administrators
    would start deciding agents' calls, without anyone having chosen it. So the agent broker's
@@ -332,9 +333,19 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    exactly that plan, in one transaction. Until then the agent broker refuses to start and says
    why. From then on it resolves through the server's tables: a person's token, or a session
    the server's sign-in issued (a directory, Entra ID, OIDC or SAML, with MFA), so a lock,
-   deactivation, token expiry or IP allowlist placed on a person holds in both programs; and
-   managing a person from the agent broker follows the server's rule that no one grants or
-   manages more than they hold.
+   deactivation, token expiry or IP allowlist placed on a person holds in both programs; and managing a person from the agent broker follows the server's rule that no one grants or
+   manages more than they hold. Shipped as planned, with what one table of people also needed:
+   a person's token lives as long as the server's `PAM_USER_TOKEN_TTL_HOURS` says, and rotating
+   it or deleting the person ends their sign-in sessions; an agent acts only while the people it
+   acts for can (an owner the server deletes, deactivates or locks takes the agent with them, as a
+   deletion in the agent broker always did); binding a person to a provider subject is an
+   administrator's act; and a rule's `approvers:` admits roles and groups, no longer a person's
+   name, in both programs (the server's rule: a name lives where whoever manages people can
+   create it). The plan also stops on a person of the server under a name the agent broker keeps
+   for itself or under an agent's name. `TestPeopleMergeWithConsent`,
+   `TestAPersonInBothStopsTheMerge`, `TestPeopleFromScratch`, `TestNoOneGrantsMoreThanTheyHold`,
+   `TestTokensLiveAsLongAsTheServerSays` and `TestAnAgentStopsWithItsOwner` hold it
+   ([upgrade note](deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)).
 4. **Sign in once.** The server's console opens the agent broker's with its session, as its
    single sign-on already hands one to the console, and the agent broker's console accepts it.
 5. **One record of who proved what.** The agent broker's proofs that a person holds a provider
@@ -448,6 +459,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 3: one table of people, merged with the operator's consent (`pam-broker -merge-people`). |
 | 2026-12-07 | Phase 4, step 2: the agent broker resolves people with the server's resolver, and holds them to their networks and device. |
 | 2026-12-07 | **Phase 4 re-planned from the code:** people merge only with the operator's consent, because a silent merge would make each program's administrators administrators of the other; the agent broker first resolves people with the server's resolver, then the tables merge, then the consoles share a sign-in. |
 | 2026-12-07 | Phase 4, step 1: one vocabulary. The agent broker's roles and capabilities are the server's, which gains `manage_agents`. |

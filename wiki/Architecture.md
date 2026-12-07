@@ -71,7 +71,7 @@ One Go module, `github.com/morandeirachema/pamv2`, with one `go.mod` at the root
 |---|---|---|
 | Programs | `cmd/pam-server`, `cmd/pam-agent` | `agentbroker/cmd/` |
 | Packages | `internal/`, 61 of them | `agentbroker/internal/`, 37 of them |
-| Database | 48 tables, 78 migrations | 31 tables, 43 migrations, in its own schema; its keys and settings in the server's tables |
+| Database | 48 tables, 79 migrations | 30 tables, 44 migrations, in its own schema; its people, keys and settings in the server's tables |
 
 Sixteen packages have the same name in both trees (`store`, `auth`, `policy`, `broker`, `mcp`,
 `auditchain` and ten more), and no file is identical. `vault` was the seventeenth: since Phase 2
