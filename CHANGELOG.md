@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 3, step 1: one database, two schemas (2026-12-07)
+
+**Added**
+
+- **`PAM_DATABASE_SCHEMA`** puts every agent broker table in that PostgreSQL schema, created if
+  it is missing, so the agent broker can share the server's database. The server's tables stay
+  in the default schema, and nothing else of the two collides: their advisory locks differ, and
+  only the server uses notification channels. Empty, the default, is the database's default
+  schema, as before. [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-3-step-1-one-database) says how an existing agent broker
+  database moves in.
+- CI's `broker-pgstore` job runs both programs against one database
+  (`TestBothProgramsInOneDatabase`).
+
 ### Phase 2: one vault (2026-12-07)
 
 The agent broker's secrets are sealed by the server's vault. Nothing has to change at the

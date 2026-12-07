@@ -163,8 +163,9 @@ flowchart TB
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
 | **Deploys as** | Docker, Kubernetes (manifests, Helm, Terraform, Flux), a virtual appliance | Docker, Kubernetes (manifests) |
 
-The two programs do not call each other, do not share a database, and do not import each
-other's code.
+The two programs do not call each other. Since Phase 2 the agent broker imports one root
+package, the vault; since Phase 3's first step they can share one PostgreSQL database, each in
+its own schema, but not its tables.
 
 ## 5. Two requests, side by side
 
@@ -265,7 +266,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start |
+| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start; in a schema of the server's database when `PAM_DATABASE_SCHEMA` names one |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material` | |
 | **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | the same choice, from the same settings, since Phase 2 |
@@ -330,6 +331,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 1: the agent broker can live in a schema of the server's database. "Do not import each other's code" was left over from before Phase 2. |
 | 2026-12-07 | Phase 2: one vault. The agent broker uses `internal/vault` and its KEK providers; package counts, the shared names and the import rule's "today" say so. |
 | 2026-12-07 | **Audited with the rest of the documentation.** The agent broker is `pam-broker`, both programs ship in v0.1.0, and the predecessors appear only as the origin of each program. |
 | 2026-12-06 | **Written.** PAMv2's first architecture document for the product as a whole: the idea, the context, the trust zones both programs share, the two programs side by side, two requests side by side and the properties they share, the module and its import rule, data and keys, the roadmap's target shape, and a map of the per-program documents. Those documents are unchanged and remain the reference for each program. |
