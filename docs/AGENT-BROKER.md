@@ -16,15 +16,15 @@ and never hands them a credential.</p>
 > audited by anyone outside the project and is **not** production-ready. Read it, run it,
 > learn from it, contribute to it. Do not trust it with real privileged credentials yet.
 >
-> 🟢 **Living document**, updated in the same change as the code ([docs hub](docs/README.md)).
+> 🟢 **Living document**, updated in the same change as the code ([docs hub](README.md)).
 >
 > 🧭 **This is the agent broker of [PAMv2](../README.md)**, which `pam-server` runs when its
 > policy file is set (`pam-broker`, its own binary, until PAMv2's Phase 7): the half of PAMv2
-> that AI agents use. The [server](../docs/SERVER.md) is the other half, and PAMv2's
+> that AI agents use. The [server](SERVER.md) is the other half, and PAMv2's
 > [roadmap](../ROADMAP.md) merges the two. The agent broker was a project of its own, the agent broker,
 > until 2026-12-04; its record is kept for reference in
-> [docs/history/](../docs/history/PAMvMCP-ROADMAP.md). Paths and commands on this page are
-> relative to `agentbroker/`; `go.mod` and the CI workflow are at the repository root.
+> [docs/history/](history/PAMvMCP-ROADMAP.md). Until PAMv2's Phase 7 this page was
+> `agentbroker/README.md`; paths and commands on it are the repository root's.
 
 ---
 
@@ -48,7 +48,7 @@ and never hands them a credential.</p>
 - **Status**: **v0.1.0** · Phases 0–6 shipped · Phase 7 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
-- **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
+- **Read next**: [How it works](AGENT-BROKER-HOW-IT-WORKS.md) → [Manual](AGENT-BROKER-MANUAL.md) →
   PAMv2's [roadmap](../ROADMAP.md).
 
 The status line is held to PAMv2's `CHANGELOG.md` and `ROADMAP.md`, the tool registry and the
@@ -220,14 +220,13 @@ PAMv2's [roadmap](../ROADMAP.md) it took:
 - the server's vault (Phase 2), its database (Phase 3), and its people and sign-in (Phase 4);
 - one inventory, when the server's smaller broker gave way to this one (Phase 5);
 - one audit trail (Phase 6);
-- one configuration, one console and one binary (Phase 7).
+- one configuration, one console and one binary, and its documents and examples in the
+  repository's own `docs/` and `deploy/` (Phase 7).
 
-What is left is this directory, which Phase 7's last step folds into the repository root.
-
-What it does today is above and in the [manual](docs/MANUAL.md). How it got here, phase by
-phase, is PAMvMCP's record: [roadmap](../docs/history/PAMvMCP-ROADMAP.md) and
-[changelog](../docs/history/PAMvMCP-CHANGELOG.md). What its reviews found, and what is still
-open, is in its [self-audit](docs/SECURITY-GAPS.md).
+What it does today is above and in the [manual](AGENT-BROKER-MANUAL.md). How it got here, phase by
+phase, is PAMvMCP's record: [roadmap](history/PAMvMCP-ROADMAP.md) and
+[changelog](history/PAMvMCP-CHANGELOG.md). What its reviews found, and what is still
+open, is in its [self-audit](AGENT-BROKER-SECURITY-GAPS.md).
 
 ## Quick start
 
@@ -240,12 +239,12 @@ go build ./cmd/pam-server
 export PAM_MASTER_KEY=$(./pam-server -genkey)
 export PAM_API_KEY=change-me-to-16-plus-chars
 export PAM_DATABASE_URL=memory
-export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+export PAM_POLICY_FILE=deploy/agent-broker/policy.example.yaml
 ./pam-server        # the server on :8080; the agent broker's console at /agents/, its MCP front door on :8081
 ```
 
 Open `http://localhost:8080/agents/` for the console (sign on with `PAM_API_KEY`; main menu 43
-of the server's console opens it too), or follow the **[Manual](docs/MANUAL.md)** with `curl`:
+of the server's console opens it too), or follow the **[Manual](AGENT-BROKER-MANUAL.md)** with `curl`:
 create a human, mint an agent, grant it a target, point an MCP client at
 `http://localhost:8081/mcp` with `Authorization: Bearer <agent key>`.
 
@@ -262,13 +261,13 @@ For PostgreSQL, Docker Compose or Kubernetes, deploy `pam-server` from the repos
 | Option | For | Where |
 |---|---|---|
 | **In-memory demo** | Trying it in a minute, no database | The quick start above |
-| **Docker Compose** | One host, hardened PostgreSQL 19: `pam-server` with the agent broker's policy mounted, its MCP front door on `:8081` | [`../deploy/docker/`](../deploy/docker/README.md) |
-| **Kubernetes** | A cluster: the server's manifests, Helm chart or Terraform module, with the agent broker on | [`../deploy/k8s/`](../deploy/k8s/README.md) |
-| **Optional stores** | PostgreSQL for the primary store; SQL Server targets for `db_query` | [Manual](docs/MANUAL.md) |
+| **Docker Compose** | One host, hardened PostgreSQL 19: `pam-server` with the agent broker's policy mounted, its MCP front door on `:8081` | [`deploy/docker/`](../deploy/docker/README.md) |
+| **Kubernetes** | A cluster: the server's manifests, Helm chart or Terraform module, with the agent broker on | [`deploy/k8s/`](../deploy/k8s/README.md) |
+| **Optional stores** | PostgreSQL for the primary store; SQL Server targets for `db_query` | [Manual](AGENT-BROKER-MANUAL.md) |
 
 What the agent broker adds to a deployment, its example files and a checklist before agents use
-it: [`deploy/`](deploy/README.md). Sigma rules for the audit stream:
-[`deploy/detections/`](deploy/detections/README.md).
+it: [`deploy/`](../deploy/agent-broker/README.md). Sigma rules for the audit stream:
+[`deploy/agent-broker/detections/`](../deploy/agent-broker/detections/README.md).
 
 Every manifest is code and is checked in CI: the module's `docker` job boots the one image with
 the agent broker on, `manifests` validates the server's manifests, and `pgstore` and `mssql`
@@ -277,15 +276,15 @@ PAMv2's Phase 7 ([upgrading](../deploy/UPGRADING.md#phase-7-step-4-one-binary)).
 
 ## Documentation
 
-**[📚 Documentation hub](docs/README.md)**
+**[📚 Documentation hub](README.md)**
 
-- **[Manual](docs/MANUAL.md)**: install, configure, onboard, write policy, connect, approve, audit.
-- **[How it works](docs/HOW-IT-WORKS.md)**: the mechanism end to end, written from the code: one tool call gate by gate, identity, authorization, the vault, each tool, approval, the record, what fails closed.
-- **[High-Level Architecture](docs/ARCHITECTURE-HIGH-LEVEL.md)**: actors, trust zones, components, the two brokering modes, data flows.
-- **[Low-Level Architecture](docs/ARCHITECTURE-LOW-LEVEL.md)**: packages and contracts, wire formats, every `PAM_*` variable, the audit vocabulary, the invariants.
-- **[Security Gaps](docs/SECURITY-GAPS.md)**: the self-audit, every known gap ranked with its status. Read it before trusting anything above.
-- **[Agent Threat Model](docs/AGENT-THREAT-MODEL.md)**: OWASP LLM Top 10, MITRE ATLAS and the MCP-specific threats (tool poisoning, shadowing, confused deputy, session hijack, argument smuggling), each mapped to a control.
-- **[ROADMAP.md](../docs/history/PAMvMCP-ROADMAP.md)** · **[CHANGELOG.md](../docs/history/PAMvMCP-CHANGELOG.md)** (the agent broker's record) · **[CONTRIBUTING.md](../CONTRIBUTING.md)** · **[SECURITY.md](../SECURITY.md)** (PAMv2's, at the repository root)
+- **[Manual](AGENT-BROKER-MANUAL.md)**: install, configure, onboard, write policy, connect, approve, audit.
+- **[How it works](AGENT-BROKER-HOW-IT-WORKS.md)**: the mechanism end to end, written from the code: one tool call gate by gate, identity, authorization, the vault, each tool, approval, the record, what fails closed.
+- **[High-Level Architecture](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md)**: actors, trust zones, components, the two brokering modes, data flows.
+- **[Low-Level Architecture](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md)**: packages and contracts, wire formats, every `PAM_*` variable, the audit vocabulary, the invariants.
+- **[Security Gaps](AGENT-BROKER-SECURITY-GAPS.md)**: the self-audit, every known gap ranked with its status. Read it before trusting anything above.
+- **[Agent Threat Model](AGENT-THREAT-MODEL.md)**: OWASP LLM Top 10, MITRE ATLAS and the MCP-specific threats (tool poisoning, shadowing, confused deputy, session hijack, argument smuggling), each mapped to a control.
+- **[ROADMAP.md](history/PAMvMCP-ROADMAP.md)** · **[CHANGELOG.md](history/PAMvMCP-CHANGELOG.md)** (the agent broker's record) · **[CONTRIBUTING.md](../CONTRIBUTING.md)** · **[SECURITY.md](../SECURITY.md)** (PAMv2's, at the repository root)
 
 ## Community and support
 
@@ -297,7 +296,7 @@ The agent broker is maintained by one person, as part of PAMv2, and has no comme
 
 ## Relationship to the server
 
-The [server](../docs/SERVER.md) is the other half of PAMv2: it brokers a human's SSH, RDP,
+The [server](SERVER.md) is the other half of PAMv2: it brokers a human's SSH, RDP,
 WinRM or database *session*, and since PAMv2's Phase 5 runs this one in its own process (its
 own, smaller AI-agent broker gave way to it), where this program's targets, credentials and
 grants are the server's, under the server's gates. The agent broker

@@ -1,7 +1,7 @@
 # PAMv2 appliance (OVA)
 
 A single-file virtual appliance: **Debian 13 (trixie)**, PostgreSQL, the
-`pam-server` binary and the **full source tree** (PAMv2's since the merge: the server this appliance runs, and the agent broker beside it under `agentbroker/`), packaged as an `.ova` you
+`pam-server` binary and the **full source tree** (PAMv2's since the merge: the server this appliance runs, and the agent broker's packages in `internal/agents/`), packaged as an `.ova` you
 can import into VirtualBox, VMware Workstation/Fusion or ESXi.
 
 It is built by [`build.sh`](build.sh), which needs **no root, no VirtualBox and no

@@ -62,7 +62,7 @@ var skipCasing = []string{
 	"go.mod",
 	"go.sum",
 	"internal/store/pgstore/migrations/",
-	"agentbroker/internal/store/pgstore/migrations/",
+	"internal/agents/store/pgstore/migrations/",
 }
 
 // TestProjectNameCasing is the gate for house style §8 (docs/README.md): the

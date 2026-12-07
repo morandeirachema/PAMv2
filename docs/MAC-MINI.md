@@ -1,9 +1,9 @@
 # MAC-MINI.md — work that runs on the Mac mini
 
-> 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository. Paths and commands here
-> are relative to `agentbroker/`, unless they say otherwise; the CI workflow is the
-> repository's, `../.github/workflows/ci.yml`. This tree's jobs were named `broker-…` until
-> PAMv2's Phase 7 folded them into the module's (`test`, `pgstore`, `docker`, `mssql`).
+> 🧭 Until PAMv2's Phase 7 this file was `agentbroker/MAC-MINI.md`, the agent broker's. Paths
+> and commands here are the repository root's; the CI workflow is `.github/workflows/ci.yml`.
+> The agent broker's jobs were named `broker-…` until Phase 7 folded them into the module's
+> (`test`, `pgstore`, `docker`, `mssql`).
 
 The maintainer builds the agent broker on two machines. The **MacBook** runs Go and node only: no
 Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. The **Mac mini**
@@ -15,7 +15,7 @@ suite on every push, PostgreSQL and SQL Server included, and every job is green 
 **One item is open here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a
 real SQL Server, which CI does not run. The Mac mini is for what CI cannot settle, and for any
 tool newer than what the MacBook has (nothing is installed there). CI pins `gosec` to v2.30.0 for
-this tree (`../.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
+the agent broker's packages (`.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
 `gosec` here are new rules to read, not a regression.
 
 When an item below passes, tick it here and note the date. When it fails, fix it in a
@@ -117,7 +117,7 @@ docker build -f deploy/docker/Dockerfile --build-arg VERSION=dev --build-arg COM
 docker run --rm pamv2:local -version
 KEY=$(docker run --rm pamv2:local -genkey)
 CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory \
-  -e PAM_POLICY_FILE=/etc/pamv2/agent-policy.yaml -v "$PWD/agentbroker/deploy/policy.example.yaml:/etc/pamv2/agent-policy.yaml:ro" pamv2:local)
+  -e PAM_POLICY_FILE=/etc/pamv2/agent-policy.yaml -v "$PWD/deploy/agent-broker/policy.example.yaml:/etc/pamv2/agent-policy.yaml:ro" pamv2:local)
 sleep 3; docker exec "$CID" /pam-server -healthcheck && docker logs "$CID" | grep "mcp listening"
 docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" "http://127.0.0.1:8080/agents/api/audit/export?from=2020-01-01T00:00:00Z" > pack.json
 ROOT=$(docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" http://127.0.0.1:8080/agents/api/audit/head | sed -E 's/.*"public_key":"([0-9a-f]+)".*/\1/')
@@ -134,7 +134,7 @@ A `k8s_token_request` credential mints a token per call through the API server's
 `api.TestKubernetesTokenPerCall` proves it against the in-process API server; CI has no
 cluster, so this runs here, on a kind or k3d cluster:
 
-1. Apply the minting half of `../deploy/k8s/agent-broker-target-rbac.example.yaml`
+1. Apply the minting half of `deploy/k8s/agent-broker-target-rbac.example.yaml`
    (`pamv2-agent-minter`, its Role allowing `create` on `serviceaccounts/token` for
    `pamv2-agent-tools` alone, and the RoleBinding).
 2. `kubectl auth can-i list pods --as=system:serviceaccount:pamv2-agent-tools:pamv2-agent-minter -n payments`
@@ -154,13 +154,13 @@ cluster, so this runs here, on a kind or k3d cluster:
 
 ## 5. Moving a database into the server's (PAMv2's Phase 3, pending)
 
-- [ ] The procedure in `../deploy/UPGRADING.md` ("Phase 3, step 1: one database") moves a
+- [ ] The procedure in `deploy/UPGRADING.md` ("Phase 3, step 1: one database") moves a
   populated agent broker database, started once on this release so that its tables are in
   `broker`, into a server's database, and the agent broker starts there with every row. CI proves the two programs share a database
   (`TestBothProgramsInOneDatabase`), not the dump and restore, which needs PostgreSQL 19's own
   client tools: run it here, in the `postgres:19-alpine` container of §2. Since PAMv2's Phase 7
   its first two steps need the `pam-broker` of the commit before the one that retired it
-  (`../deploy/UPGRADING.md`, "Phase 7, step 4").
+  (`deploy/UPGRADING.md`, "Phase 7, step 4").
 - [ ] A database the agent broker wrote alone, before Phase 3 (v0.1.0's `pam-broker`), becomes the
   one: `pam-server -merge-people` in its environment moves its tables into `broker` and shows the
   plan, `-confirm` moves its people, and `pam-server` with `PAM_POLICY_FILE` then starts on it,
@@ -169,7 +169,7 @@ cluster, so this runs here, on a kind or k3d cluster:
 
 ## 6. What comes after
 
-What comes next is PAMv2's roadmap (`../ROADMAP.md`). The per-call SQL Server logins run in
+What comes next is PAMv2's roadmap (`ROADMAP.md`). The per-call SQL Server logins run in
 CI's `mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`), and every migration is covered by the
 contract suite in CI's `pgstore` job, so sections 2 and 3 are run instructions only.
 Once the last box of §1 is ticked, this file can shrink to whatever still needs a machine of its

@@ -40,7 +40,7 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	}
 
 	// The server's own broker gave way: its policy file refuses the start.
-	t.Setenv("PAM_POLICY_FILE", "../../agentbroker/deploy/policy.example.yaml")
+	t.Setenv("PAM_POLICY_FILE", "../../deploy/agent-broker/policy.example.yaml")
 	t.Setenv("PAM_BROKER_POLICY_FILE", "/etc/pam/broker.yaml")
 	if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "PAM_BROKER_POLICY_FILE: this server's own broker gave way") {
 		t.Fatalf("the server's own broker's policy file: %v", err)

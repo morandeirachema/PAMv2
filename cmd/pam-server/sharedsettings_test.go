@@ -60,7 +60,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 	// allow, and the agent broker allows it too.
 	clearPAMEnv(t)
 	for k, v := range map[string]string{
-		"PAM_POLICY_FILE":          "../../agentbroker/deploy/policy.example.yaml",
+		"PAM_POLICY_FILE":          "../../deploy/agent-broker/policy.example.yaml",
 		"PAM_DATABASE_URL":         " memory\n",
 		"PAM_MASTER_KEY":           " AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
 		"PAM_API_KEY":              " short-key\n",

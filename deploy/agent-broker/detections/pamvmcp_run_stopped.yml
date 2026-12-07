@@ -3,7 +3,7 @@ id: 555fc29f-8777-4414-a0d7-ba74d8ed1fd6
 status: experimental
 description: "An approver stopped one run of an agent: an incident response to a conversation that went wrong."
 references:
-  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMv2
 date: 2026-12-01
 tags:

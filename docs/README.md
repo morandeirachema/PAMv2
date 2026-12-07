@@ -11,7 +11,8 @@ Come back to this page when you need a reference document.
 
 ## The map
 
-PAMv2 is two programs in one repository, so its documentation is in four places:
+PAMv2 is one program in two halves, the server and the agent broker, and its documentation is
+in four places:
 
 ```mermaid
 flowchart TB
@@ -20,7 +21,7 @@ flowchart TB
     you --> wiki["<b>The wiki</b><br/>a guided tour:<br/>start, concepts, architecture"]
     you --> arch["<b>PAMv2's architecture</b><br/>both programs together<br/>ARCHITECTURE.md"]
     you --> server["<b>The server's reference</b><br/>this directory<br/>(pam-server)"]
-    you --> broker["<b>The agent broker's reference</b><br/>agentbroker/docs/<br/>(in pam-server)"]
+    you --> broker["<b>The agent broker's reference</b><br/>this directory, AGENT-BROKER-*<br/>(in pam-server)"]
 
     server --> sg["Guides<br/>sysadmin · user · admin"]
     server --> sa["Architecture<br/>high level · low level · code guide"]
@@ -36,7 +37,7 @@ flowchart TB
 | **Both programs together** | [ARCHITECTURE.md](ARCHITECTURE.md) | How the server and the agent broker fit: shared trust zones, the properties every request keeps, the module and its import rule, data and keys, the merge's target shape, and which document answers what. PAMv2's own, the one document here not written as PAMv2 |
 | **The guided tour** | The [wiki](https://github.com/morandeirachema/PAMv2/wiki), written in [`wiki/`](../wiki) | A newcomer: getting started, concepts, architecture, deployment, operations |
 | **The server** (`pam-server`) | This directory, starting at [SERVER.md](SERVER.md) | Reference documents for the half people use |
-| **The agent broker** (in `pam-server`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use |
+| **The agent broker** (in `pam-server`) | This directory too, starting at [AGENT-BROKER.md](AGENT-BROKER.md) | Reference documents for the half AI agents use: `AGENT-BROKER-*` and the agent threat model |
 
 > **Reading these documents.** They describe the code as it is. A phase number without a
 > project is one of PAMv2's [roadmap](../ROADMAP.md); one of a predecessor says so ("PAMv1 Phase
@@ -61,10 +62,10 @@ flowchart TB
 
 | You are… | Read, in order |
 |---|---|
-| **New / evaluating** | [Its README](../agentbroker/README.md) → [How it works](../agentbroker/docs/HOW-IT-WORKS.md) |
-| **Operator / administrator** | [Manual](../agentbroker/docs/MANUAL.md) |
-| **Developer / contributor** | [Low-level architecture](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) → [High-level architecture](../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md) |
-| **Security reviewer** | [Agent threat model](../agentbroker/docs/AGENT-THREAT-MODEL.md) → [Security gaps](../agentbroker/docs/SECURITY-GAPS.md) |
+| **New / evaluating** | [The agent broker](AGENT-BROKER.md) → [How it works](AGENT-BROKER-HOW-IT-WORKS.md) → [High-level architecture](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md) → [Agent threat model](AGENT-THREAT-MODEL.md) |
+| **Operating agents** (onboard a target, write policy, approve) | [Manual](AGENT-BROKER-MANUAL.md) → [High-level architecture §5–§7](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md) → [`deploy/agent-broker/policy.example.yaml`](../deploy/agent-broker/policy.example.yaml) |
+| **Developer / contributor** | [How it works](AGENT-BROKER-HOW-IT-WORKS.md) → [Low-level architecture](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) → [ROADMAP](../ROADMAP.md) → [CLAUDE.md](../CLAUDE.md) |
+| **Auditor / security reviewer** | [Security gaps](AGENT-BROKER-SECURITY-GAPS.md) → [Agent threat model](AGENT-THREAT-MODEL.md) → [Low-level §5 audit vocabulary, §6 invariants](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) |
 
 ## Every document
 
@@ -103,15 +104,37 @@ flowchart TB
 | [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md) | Every protocol brokered and every cryptographic mechanism relied on: the vault envelope and its KEK providers, the audit chains, key custody, per-protocol TLS posture, and where verification is opt-in |
 | [SECURITY-GAPS.md](SECURITY-GAPS.md) | The security self-audit: every gap found, and whether it was fixed, mitigated or deferred |
 | [SECURITY-AUDIT-2026-08-26.md](history/PAMv1-SECURITY-AUDIT-2026-08-26.md) · [SECURITY-AUDIT-2026-08-27.md](history/PAMv1-SECURITY-AUDIT-2026-08-27.md) | Two dated, redacted audit reports (five read-only passes each, every finding re-verified by hand) |
-| [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The server's agent door: what the server still decides for an AI agent the agent broker brings |
+| [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each, the server's agent door among them |
 | [NIS2-COMPLIANCE.md](NIS2-COMPLIANCE.md) | Maps features to Directive (EU) 2022/2555 (NIS2) Art. 21 and 23 |
 | [OT-DEPLOYMENT.md](OT-DEPLOYMENT.md) | The IEC 62443 / Purdue-model deployment pattern and the OT-specific controls |
+
+### The agent broker: run it, understand it, judge it
+
+| Document | What it is | Read it when |
+|---|---|---|
+| [AGENT-BROKER.md](AGENT-BROKER.md) | Its page: what it is, one call gate by gate, what an agent can reach, status | You are new to it |
+| [AGENT-BROKER-MANUAL.md](AGENT-BROKER-MANUAL.md) | The administrator and operator manual: run it, configure every `PAM_*` variable, onboard targets, mint agents, grant, write policy, connect an MCP client, approve, audit. Copy-paste `curl` recipes | You are running it |
+| [AGENT-BROKER-HOW-IT-WORKS.md](AGENT-BROKER-HOW-IT-WORKS.md) | The walk-through, written from the code: start-up order, one tool call gate by gate, identity, the three authorization layers, the vault, each tool, approval, the trail, the replica model, what fails closed, a reading order for the source | You want to understand it |
+| [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md) | The conceptual view: actors, trust zones, components, the two brokering modes, data flows, deployment shapes | You are evaluating it |
+| [AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) | The engineer's map: packages and contracts, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants, testing | You are changing it |
+| [AGENT-BROKER-SECURITY-GAPS.md](AGENT-BROKER-SECURITY-GAPS.md) | Its self-audit: every known gap, ranked, with its status | You are judging it |
+| [MAC-MINI.md](MAC-MINI.md) | The hand-off to the machine that runs Docker: the live suites (SQL Server, PostgreSQL), the container checks CI also runs, and the runs CI does not make | You are verifying what CI cannot |
+| [PAMvMCP's roadmap](history/PAMvMCP-ROADMAP.md) · [changelog](history/PAMvMCP-CHANGELOG.md) | The agent broker's record as PAMvMCP, phase by phase and release by release; kept as written, for reference | You want to know why something is the way it is |
 
 ### Landscape
 
 | Document | What it is |
 |---|---|
 | [RELATED-PROJECTS.md](RELATED-PROJECTS.md) | Where the server sits among open-source projects and commercial PAM vendors |
+
+Dated snapshots of what other products do for AI agents, each set against the agent broker as it
+was then, are records in [history/](history/PAMv1-ROADMAP.md): a note says when it was read and is
+not revised afterwards.
+
+- **[Idira, 2026-11](history/PAMvMCP-RESEARCH-IDIRA-2026-11.md)**: Idira (Palo Alto Networks, the CyberArk estate), what shipped for AI agents from May to November 2026, what is announced, and the gaps the agent broker then closed.
+- **[PAM and AI, 2026-11](history/PAMvMCP-RESEARCH-PAM-AI-2026-11.md)**: the AI features of the five leading PAM products (Idira, BeyondTrust, Delinea, Saviynt, One Identity), shipped and announced, side by side with the agent broker.
+- **[The Leaders and MCP, 2026-11](history/PAMvMCP-RESEARCH-LEADERS-MCP-2026-11.md)**: what the PAM leaders released or had that the two notes above missed, and the standards: MCP 2026-07-28, Client ID Metadata Documents, RFC 9207 and the OpenID Shared Signals Framework.
+- **[Gateways and standards, 2026-11](history/PAMvMCP-RESEARCH-GATEWAYS-STANDARDS-2026-11.md)**: the per-call MCP gateways of the Leaders and the identity providers, MCP's 2026 extensions, and the agent standards (WIMSE, AuthZEN 1.0, RFC 10070, OWASP 2026, ATLAS).
 
 ### Deploy directories
 
@@ -128,6 +151,7 @@ Each carries its own README:
 | [`deploy/k8s/eso/`](../deploy/k8s/eso/README.md) | The other direction: PAMv2 as the source of a workload's secret, through External Secrets Operator |
 | [`deploy/helm/pamv2/`](../deploy/helm/pamv2/README.md) | The Helm chart: install, the values most installs touch, and a checklist |
 | [`deploy/terraform/`](../deploy/terraform/README.md) | The two Terraform modules: the server's Kubernetes objects, and an example managed database |
+| [`deploy/agent-broker/`](../deploy/agent-broker/README.md) | The agent broker's examples: its policy and issuers, and the Sigma rules for its audit stream ([`detections/`](../deploy/agent-broker/detections/README.md)) |
 | [`extension/`](../extension/README.md) | The browser extension that fills a login form from the vault |
 
 ## Keeping these documents current
@@ -152,7 +176,7 @@ they were written, for reference, and are not part of the living set.
 
 Keep the set reading as one product:
 
-1. **H1** is `# PAMv2 — <Title>`, or `# PAMv2 server — <Title>` / `# PAMv2 agent broker — <Title>` for one program's documents (em-dash separator, one per file).
+1. **H1** is `# PAMv2 — <Title>`, or `# PAMv2 server — <Title>` / `# PAMv2 agent broker — <Title>` for one half's documents (em-dash separator, one per file).
 2. **Status header**, a blockquote right under the H1: `> Last updated: YYYY-MM-DD · Reflects: PAMv2 vX.Y.Z.`, the newest release in [CHANGELOG.md](../CHANGELOG.md) (ISO dates; `go test ./internal/releasedocs` holds it).
 3. **Living-document note** (a blockquote) for any doc that tracks code — either `> **Living document.** Update when <trigger> changes.` or the newer `> 🟢 **Living document** — updated in the same change as the code`. Generated docs say `> **Do not edit by hand.**` instead.
 4. **Maturity banner** (`> ⚠️ **Alpha · for learning purposes.** …`; PAMv2 is alpha until its roadmap has merged the two programs) on any doc a newcomer might land on first — the guides, the compliance and deployment docs, this hub. Reference docs read in context (the architecture pair, CODE-GUIDE, SECURITY-GAPS) do not repeat it. Keep the wording in step with the [README](SERVER.md); the two disagreeing is worse than neither carrying it.
@@ -167,5 +191,6 @@ Keep the set reading as one product:
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 5: one hub. The agent broker's documents are in this directory (`AGENT-BROKER-*`, its page `AGENT-BROKER.md`, the agent threat model, `MAC-MINI.md`), and its own hub is merged here. |
 | 2026-12-07 | House style §8 names the predecessors PAMv1 and PAMvMCP, and lists the identifiers as they are since v0.1.0. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

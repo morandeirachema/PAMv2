@@ -5,7 +5,7 @@
 > **Purpose.** A self-audit of the agent broker: what is open, the residual risks kept on
 > purpose, and an index of every finding already closed. The [threat model](AGENT-THREAT-MODEL.md)
 > lists the known boundaries, which are not repeated here. The server keeps
-> [its own](../../docs/SECURITY-GAPS.md).
+> [its own](SECURITY-GAPS.md).
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
@@ -19,7 +19,7 @@ Kept on purpose, each with the reason and the operator's way around it:
 
 - **`PAM_DB_SSLMODE=require` does not verify a target database's certificate.** It is the
   default because verification needs a CA only the operator can provide; startup warns, and the
-  [manual](MANUAL.md) recommends `verify-full`.
+  [manual](AGENT-BROKER-MANUAL.md) recommends `verify-full`.
 - **Without `PAM_SSH_KNOWN_HOSTS`, an `ssh_exec` target's host key is not checked**, so a
   machine in the middle could receive a password credential. Startup logs it; pin the keys, or
   use `ssh_ca` credentials, which carry no password.
@@ -34,7 +34,7 @@ Kept on purpose, each with the reason and the operator's way around it:
 
 80 findings, one line each, grouped by the review that found them. The full account of each
 (what it was, why it mattered, how it was closed and proven) is in this file's git history, and
-the predecessor's record is [PAMvMCP's roadmap](../../docs/history/PAMvMCP-ROADMAP.md).
+the predecessor's record is [PAMvMCP's roadmap](history/PAMvMCP-ROADMAP.md).
 
 <a id="high"></a>
 **First audit (2026-10-19), high severity**

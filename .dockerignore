@@ -28,11 +28,5 @@ deploy/
 !deploy/docker/Dockerfile
 !deploy/docker/Dockerfile.pkcs11
 README*.md
-# The agent broker's tree (PAMv2: one module; its program runs in pam-server
-# since Phase 7, from the one image). Same rule one level down: no docs and no
-# deployment examples.
-agentbroker/docs/
-agentbroker/deploy/
-agentbroker/*.md
 # The wiki's sources are documentation too.
 wiki/

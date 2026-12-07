@@ -86,8 +86,8 @@ cannot edit.
 | **How the requester connects** | `ssh`, a browser, `psql`, `kubectl`-shaped operations, RDP and VNC in the console | Any MCP client, over HTTP |
 | **Who decides** | Roles, custom profiles, safes, approvals, time windows, MFA | Policy over caller, tool and arguments; a rule can require a human |
 | **What is recorded** | The session itself (a terminal recording, a database's statements), hashed into the audit trail | Every call, written to a hash chain before it runs |
-| **Where it lives** | The repository root: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`internal/agents/`](internal/agents), and its documents in [`agentbroker/`](agentbroker) |
-| **Its own page** | [The server](docs/SERVER.md) | [The agent broker](agentbroker/README.md) |
+| **Where it lives** | The repository root: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`internal/agents/`](internal/agents), and its documents in [`docs/`](docs/AGENT-BROKER.md) |
+| **Its own page** | [The server](docs/SERVER.md) | [The agent broker](docs/AGENT-BROKER.md) |
 
 ```mermaid
 flowchart LR
@@ -115,8 +115,8 @@ One binary runs both. The agent broker starts in `pam-server`'s process when its
 set, on one vault, one database, one sign-in, one inventory and one audit trail; its console is
 under `/agents/` on the server's listener, and its MCP front door has a listener of its own.
 The [roadmap](ROADMAP.md) took the duplication out one phase at a time, and every phase left
-both halves working. What is left of two is [`agentbroker/`](agentbroker): the agent broker's
-documents and deployment examples, which Phase 7's last step folds into the root.
+both halves working. The agent broker's documents are in [`docs/`](docs/AGENT-BROKER.md), beside
+the server's, and its examples in [`deploy/agent-broker/`](deploy/agent-broker/README.md).
 
 ## Capabilities
 
@@ -144,14 +144,12 @@ Details: **[the server](docs/SERVER.md)**.
 | **Humans in the loop** | A rule can park a call until an approver decides, from the console, an API or a signed link; four-eyes excludes everyone behind the call. |
 | **Evidence** | A hash-chained audit trail written *before* execution, signed evidence packs verifiable offline, OCSF streaming to a SIEM. |
 
-Details: **[the agent broker](agentbroker/README.md)**.
+Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 ### What is not true yet
 
 So nobody assumes it:
 
-- The agent broker's documents, its deployment examples and its `CLAUDE.md` are still under
-  `agentbroker/`, apart from the server's, until Phase 7's last step.
 - v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. It is also the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
@@ -191,7 +189,7 @@ Everything is infrastructure as code: nothing is hand-applied.
 Compose, the manifests, the chart and the Terraform module each turn the agent broker on with
 its policy file. How to choose between them, and what every deployment needs:
 [`deploy/`](deploy/README.md); the agent broker's policy, issuers and detection examples are in
-[`agentbroker/deploy/`](agentbroker/deploy/README.md).
+[`deploy/agent-broker/`](deploy/agent-broker/README.md).
 Step by step: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** in the
 wiki. Upgrading a deployment that predates PostgreSQL 19:
 [`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
@@ -234,12 +232,12 @@ ssh -p 2222 root@web-01@localhost
 **The agent broker**, for AI agents, is the same program, started with its policy file:
 
 ```bash
-PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml ./pam-server
+PAM_POLICY_FILE=deploy/agent-broker/policy.example.yaml ./pam-server
 # the server as above, and the agent broker: its console at http://localhost:8080/agents/
 # (main menu 43), and the MCP front door on :8081
 ```
 
-Mint an agent and grant it a target (the [manual](agentbroker/docs/MANUAL.md) walks through
+Mint an agent and grant it a target (the [manual](docs/AGENT-BROKER-MANUAL.md) walks through
 it), then point any MCP client at `http://localhost:8081/mcp` with
 `Authorization: Bearer <agent key>`.
 
@@ -253,9 +251,9 @@ in the wiki.
 | Get a guided tour | The **[wiki](https://github.com/morandeirachema/PAMv2/wiki)**: [Getting Started](https://github.com/morandeirachema/PAMv2/wiki/Getting-Started), [Concepts](https://github.com/morandeirachema/PAMv2/wiki/Concepts), [Architecture](https://github.com/morandeirachema/PAMv2/wiki/Architecture), [Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment), [Security Model](https://github.com/morandeirachema/PAMv2/wiki/Security-Model), [FAQ](https://github.com/morandeirachema/PAMv2/wiki/FAQ) |
 | Find a reference document | The **[documentation hub](docs/README.md)** |
 | Operate the server | [Administrator guide](docs/ADMIN-GUIDE.md) · [System administrator guide](docs/SYSADMIN-GUIDE.md) · [User guide](docs/USER-GUIDE.md) |
-| Operate the agent broker | [Manual](agentbroker/docs/MANUAL.md) · [How it works](agentbroker/docs/HOW-IT-WORKS.md) |
-| Understand the design | Server: [high level](docs/ARCHITECTURE-HIGH-LEVEL.md), [low level](docs/ARCHITECTURE-LOW-LEVEL.md) · Agent broker: [high level](agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md), [low level](agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) |
-| Judge the security | [Security policy](SECURITY.md) · self-audits: [server](docs/SECURITY-GAPS.md), [agent broker](agentbroker/docs/SECURITY-GAPS.md) · [agent threat model](agentbroker/docs/AGENT-THREAT-MODEL.md) |
+| Operate the agent broker | [Manual](docs/AGENT-BROKER-MANUAL.md) · [How it works](docs/AGENT-BROKER-HOW-IT-WORKS.md) |
+| Understand the design | Server: [high level](docs/ARCHITECTURE-HIGH-LEVEL.md), [low level](docs/ARCHITECTURE-LOW-LEVEL.md) · Agent broker: [high level](docs/AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md), [low level](docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) |
+| Judge the security | [Security policy](SECURITY.md) · self-audits: [server](docs/SECURITY-GAPS.md), [agent broker](docs/AGENT-BROKER-SECURITY-GAPS.md) · [agent threat model](docs/AGENT-THREAT-MODEL.md) |
 | Compare with the market | [Coverage vs. commercial PAM](docs/SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) |
 | See what is planned | [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) |
 | Contribute | [Contributing](CONTRIBUTING.md) |

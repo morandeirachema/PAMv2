@@ -301,7 +301,7 @@ jobs:
           CID=$(docker run -d -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 \
             -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory \
             -e PAM_POLICY_FILE=/etc/pamv2/agent-policy.yaml \
-            -v "$PWD/agentbroker/deploy/policy.example.yaml:/etc/pamv2/agent-policy.yaml:ro" pamv2:ci)
+            -v "$PWD/deploy/agent-broker/policy.example.yaml:/etc/pamv2/agent-policy.yaml:ro" pamv2:ci)
           trap 'docker logs "$CID" 2>&1 | tail -30; docker rm -f "$CID" >/dev/null' EXIT
           for i in $(seq 1 30); do docker exec "$CID" /pam-server -healthcheck && break || sleep 1; done
           docker exec "$CID" /pam-server -healthcheck
@@ -337,7 +337,7 @@ jobs:
             --set networkPolicy.enabled=true --set persistence.enabled=true \
             --set metrics.serviceMonitor.enabled=true \
             --set agentBroker.enabled=true \
-            --set-file agentBroker.policy=agentbroker/deploy/policy.example.yaml > /tmp/rendered-all.yaml
+            --set-file agentBroker.policy=deploy/agent-broker/policy.example.yaml > /tmp/rendered-all.yaml
           # Pinned by digest (Phase 262): the image reference must be
           # repository@digest, and anything but a bare sha256: digest is refused.
           d=sha256:0000000000000000000000000000000000000000000000000000000000000000

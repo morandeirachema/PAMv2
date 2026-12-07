@@ -1,7 +1,5 @@
 # PAMv2 agent broker — Manual
 
-> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
-
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
@@ -10,8 +8,8 @@ This is the administrator's and operator's manual: how to install the agent brok
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
 decides what the agent may do, point an MCP client at it, approve what needs a human, and read
 the audit trail. For *why* it is built this way read the
-[High-Level Architecture](ARCHITECTURE-HIGH-LEVEL.md); for the engineer's map read the
-[Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md).
+[High-Level Architecture](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md); for the engineer's map read the
+[Low-Level Architecture](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md).
 
 ## The whole manual on one screen
 
@@ -67,22 +65,22 @@ flowchart LR
 
 **The agent broker runs in `pam-server`**, which starts it when its policy file is set
 (`PAM_POLICY_FILE`). It deploys with the server, from the repository's
-[`deploy/`](../../deploy/README.md): Docker Compose, the Kubernetes manifests, the Helm chart or
+[`deploy/`](../deploy/README.md): Docker Compose, the Kubernetes manifests, the Helm chart or
 the Terraform module, each with the agent broker on. Until PAMv2's Phase 7 it was a program of
 its own, `pam-broker`, with its own image and manifests; a deployment of it moves as
-[the upgrade note](../../deploy/UPGRADING.md#phase-7-step-4-one-binary) says.
+[the upgrade note](../deploy/UPGRADING.md#phase-7-step-4-one-binary) says.
 
 **Docker Compose** (`pam-server` and a hardened PostgreSQL), from the repository root:
 
 ```bash
 cd deploy/docker
 cp .env.example .env            # set the keys; PAM_MASTER_KEY from `pam-server -genkey`
-cp ../../agentbroker/deploy/policy.example.yaml agent-policy.yaml && $EDITOR agent-policy.yaml
+cp ../agent-broker/policy.example.yaml agent-policy.yaml && $EDITOR agent-policy.yaml
 $EDITOR docker-compose.yml      # uncomment the agent broker's port and policy mount, set PAM_POLICY_FILE
 docker compose up --build       # the server on :8080, this console at /agents/, the MCP front door on :8081
 ```
 
-**Kubernetes**: the server's manifests ([`deploy/k8s/`](../../deploy/k8s/README.md)), with the
+**Kubernetes**: the server's manifests ([`deploy/k8s/`](../deploy/k8s/README.md)), with the
 agent broker's policy mounted and port `8081` exposed (the commented lines there say where); or
 the Helm chart with `agentBroker.enabled` and `agentBroker.policy`; or the Terraform module with
 `agent_broker_policy`.
@@ -97,7 +95,7 @@ go build ./cmd/pam-server
 export PAM_MASTER_KEY=$(./pam-server -genkey)   # keep this: it is the vault's root key
 export PAM_API_KEY=change-me-to-16-plus-chars # the bootstrap administrator key
 export PAM_DATABASE_URL=memory               # demo store; nothing survives a restart
-export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+export PAM_POLICY_FILE=deploy/agent-broker/policy.example.yaml
 ./pam-server
 ```
 
@@ -307,7 +305,7 @@ and deletes only people whose capabilities they hold, and gives only groups they
 expires after `PAM_USER_TOKEN_TTL_HOURS` when that is set, as in the server, and rotating it or
 deleting the person ends their sign-in sessions. A database from before keeps its own people
 until an operator merges them with `pam-server -merge-people`, which first prints who gains what
-([upgrade note](../../deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)); until then the agent broker does not start on it.
+([upgrade note](../deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)); until then the agent broker does not start on it.
 
 List, rotate and delete: `GET /api/users`, `POST /api/users/{id}/rotate` (new token, shown once;
 the old one stops at once), `DELETE /api/users/{id}`. Deleting a user **suspends every agent they own** (the accountable human is gone, so the
@@ -783,7 +781,7 @@ spec:
 ```
 
 Then switch discovery on. In the cluster, apply the server's
-[`deploy/k8s/agent-broker-discovery-rbac.example.yaml`](../../deploy/k8s/agent-broker-discovery-rbac.example.yaml)
+[`deploy/k8s/agent-broker-discovery-rbac.example.yaml`](../deploy/k8s/agent-broker-discovery-rbac.example.yaml)
 (a `pam-server` service account allowed to `get`/`list` pods; replace its ClusterRoleBinding with
 RoleBindings when you scan only some namespaces), set `serviceAccountName: pam-server` and
 `automountServiceAccountToken: true` on the Deployment, allow egress to the API server in the
@@ -1734,7 +1732,7 @@ What the agent broker does, in order:
 
 **The token's RBAC is the outer boundary; the tools' table is the inner one.** Give the service
 account exactly what the tools can use, per namespace you grant:
-[`deploy/k8s/agent-broker-target-rbac.example.yaml`](../../deploy/k8s/agent-broker-target-rbac.example.yaml) (get/list on the
+[`deploy/k8s/agent-broker-target-rbac.example.yaml`](../deploy/k8s/agent-broker-target-rbac.example.yaml) (get/list on the
 table's kinds, `get` on `pods/log`, `patch` on the three workloads; nothing on secrets, exec,
 attach, port-forward or proxy). Split reader and restarter into two service accounts, two
 credentials, if only some agents may restart, and let policy match `args.username`. Mint the token
@@ -1763,7 +1761,7 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/7/credentials" -d '{"kind
 
 The minter's token never reaches a call, and the cluster refuses it for anything but minting. The
 RBAC for both halves is at the end of the
-[example](../../deploy/k8s/agent-broker-target-rbac.example.yaml): a Role allowing `create` on
+[example](../deploy/k8s/agent-broker-target-rbac.example.yaml): a Role allowing `create` on
 `serviceaccounts/token` for `pamv2-agent-tools` alone.
 
 ```yaml
@@ -2022,7 +2020,7 @@ disabled again until it has been used and gone idle anew. The sweep runs hourly.
 **Upstream calls** name the credentials that served them: each `upstream.call` row ends in
 `credentials:<id>[,<id>…]`, the vaulted credential ids injected into it.
 
-**Detection rules.** [`deploy/detections/`](../deploy/detections/README.md) holds Sigma rules
+**Detection rules.** [`deploy/agent-broker/detections/`](../deploy/agent-broker/detections/README.md) holds Sigma rules
 for the OCSF stream (§8.2). They key on `api.operation`, the agent broker's action name, and cover:
 - the chain failing verification;
 - upstream tool drift;
@@ -2039,7 +2037,7 @@ for the OCSF stream (§8.2). They key on `api.operation`, the agent broker's act
 ## 7. Policy
 
 `PAM_POLICY_FILE` is YAML. Rules are evaluated top to bottom; the first match wins; **no match
-is a deny**. The shipped [`deploy/policy.example.yaml`](../deploy/policy.example.yaml) is a
+is a deny**. The shipped [`deploy/agent-broker/policy.example.yaml`](../deploy/agent-broker/policy.example.yaml) is a
 complete, commented example.
 
 How one call is decided. Everything in the picture is explained below it: `after` and
@@ -2361,7 +2359,7 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/audit?limit=50"
 
 `limit` defaults to 100 and is capped at 5000; newest first. Auditors and approvers can read
 it; nobody can write or delete through the API. The vocabulary of `action` names is in the
-[Low-Level Architecture §5](ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary).
+[Low-Level Architecture §5](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary).
 The broker's events are additionally **hash-chained** and the head is **signed**. Prove the
 record was not edited or shortened:
 
@@ -2460,7 +2458,7 @@ silent.
 primary trail (the brokered calls' rows, every human action, every refusal) leaves as one OCSF
 object, mapped exactly as that route maps it: API Activity (class 6003) for routine rows, a
 Detection Finding (class 2004) for refusal-shaped ones. `metadata.uid` is the trail row id. Sigma rules for this stream are in
-[`deploy/detections/`](../deploy/detections/README.md) (§6.18).
+[`deploy/agent-broker/detections/`](../deploy/agent-broker/detections/README.md) (§6.18).
 
 ```bash
 # an HTTPS collector (Cortex XSIAM HTTP collector, Splunk HEC raw endpoint, Elastic, Vector, Fluent Bit…)
@@ -3810,4 +3808,4 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | 2026-12-07 | Phase 3, step 1: `PAM_DATABASE_SCHEMA`, and sharing the server's database (§12). |
 | 2026-12-07 | Phase 2: the vault is the server's. The `PAM_KEK_*` settings, `-rewrap` converting `v1:` tokens and rotating from `PAM_NEW_KEK_*`, and the start-up error's new words. |
 | 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. §7: replace a watched file whole, or a re-read can catch it half-written. |
-| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

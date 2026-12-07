@@ -9,7 +9,7 @@
 //
 // and one for AI agents, agent, which only an agent-identity path assigns.
 // Since PAMv2's Phase 4 these roles and capabilities are the one vocabulary
-// of both programs: the agent broker (agentbroker/internal/auth) names its
+// of both programs: the agent broker (internal/agents/auth) names its
 // roles and checks its capabilities with these, and an admin also manages
 // the agent broker's agents (CapManageAgents).
 //

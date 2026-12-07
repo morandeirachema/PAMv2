@@ -1,6 +1,6 @@
 # Detection rules for the agent broker's SIEM stream
 
-> 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository: paths and commands here are relative to `agentbroker/`.
+> 🧭 Until PAMv2's Phase 7 this directory was `agentbroker/deploy/detections/`. Paths and commands here are the repository root's.
 
 Eleven [Sigma](https://sigmahq.io/) rules for the things about AI agents a
 security team wants to be told: a broken audit chain, an upstream that changed a
@@ -11,7 +11,7 @@ tool, a burst of denials, a human approving their own agent's call.
 | | |
 |---|---|
 | **Format** | Sigma, one rule per file; `pamvmcp_burst_of_denials` is a correlation over a base rule |
-| **Reads** | The OCSF records the agent broker streams when `PAM_SIEM_URL` or `PAM_SIEM_SYSLOG` is set ([manual, §8](../../docs/MANUAL.md#8-audit)) |
+| **Reads** | The OCSF records the agent broker streams when `PAM_SIEM_URL` or `PAM_SIEM_SYSLOG` is set ([manual, §8](../../../docs/AGENT-BROKER-MANUAL.md#8-audit)) |
 | **Log source** | `product: pamvmcp`, `service: ocsf`: map it to the index or table the stream lands in |
 | **Status** | Every rule is `experimental`. Tune thresholds to your own traffic |
 | **Kept honest by** | `go test ./internal/agents/repodocs`: every action a rule names is one the agent broker writes |
@@ -27,7 +27,7 @@ flowchart LR
 
 | Rule | Level | What it catches | What to do |
 |---|---|---|---|
-| `pamvmcp_audit_chain_broken` | critical | The hash-chained trail failed verification | Treat the record as tampered with until shown otherwise; verify the chain and its signed head ([manual, §8](../../docs/MANUAL.md#8-audit)) |
+| `pamvmcp_audit_chain_broken` | critical | The hash-chained trail failed verification | Treat the record as tampered with until shown otherwise; verify the chain and its signed head ([manual, §8](../../../docs/AGENT-BROKER-MANUAL.md#8-audit)) |
 | `pamvmcp_upstream_tool_drift` | high | An upstream MCP server changed a pinned tool: its name, description or schema | Read what changed before re-pinning. A changed description is how a tool is poisoned |
 | `pamvmcp_kill_switch_engaged` | high | Somebody stopped every agent call | Find out who and why; nothing runs until it is released |
 | `pamvmcp_agent_suspended_for_risk` | high | An agent's risk score suspended it | Review the agent's recent calls before enabling it again |
@@ -42,7 +42,7 @@ flowchart LR
 ## How a rule reads a record
 
 Each rule keys on `api.operation`, which is the agent broker's action name exactly as the
-[audit vocabulary](../../docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary)
+[audit vocabulary](../../../docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary)
 spells it, and where it needs more on `unmapped.detail`, the row's `key:value`
 detail. The actor is `actor.user.name`. Actions shaped like a refusal arrive as
 OCSF Detection Findings (class 2004), everything else as API Activity
