@@ -471,10 +471,40 @@ name nothing of the server's.
    rows; Phase 6 brings the agent broker's into the one trail.
    `TestTheServersAgentKeysJoinTheAgentBroker` and `TestRetiredBrokerSettingsRefuseTheStart`
    hold it.
-5. **One inventory.** The agent broker's own targets, credentials and grants move into the
-   server's tables, which carry its columns since Phase 3, as Phase 3's step 4 decided (one
-   vocabulary of protocols and of credential types; ids kept, or re-sealed where they collide;
-   a name both hold stops the move), each under the server's controls from then on.
+5. **One inventory** (re-planned from the code, 2026-12-07). What the code says:
+   the agent broker's inventory is 20 store methods (targets 7, credentials 7, grants 6) behind
+   about 100 call sites, in its own `pgstore` and `memstore`; the server's three tables carry its
+   columns since migration `0078`, but the server's store neither reads nor writes them; its
+   kinds are the server's protocols but `k8s` (the server's `kubernetes`), `mcp` and `http`;
+   three of its credential types are the server's (`password`, `ssh_key`, `ssh_ca`). After step
+   4 the server's door decides, for an agent, every gate the server puts on a target or a
+   credential (grants and safes, protocol policy, an access request or a reason that a person's
+   approval of the call stands in for, credential-scoped grants, vendor contracts), but only
+   `ssh_exec` and `winrm_exec` ask it, only in `pam-server`, and `pam-broker` alone has no
+   door. One table read by a program that does not ask the server's gates would be the hole
+   Phase 3's decision describes, so the gates come first and go everywhere the table goes:
+
+   a. **The server's store learns the agent broker's inventory**: its `Target`, `Credential`
+      and `TargetGrant` read and write the columns of `0078`, grants gain a subject type
+      `agent` (with namespaces, an expiry and a reason), and it gains the methods only the
+      agent broker has (stop and start a target, reserve a credential id, rotate a secret by
+      compare-and-swap, touch, sweep and delete an agent's grant), both stores and `storetest`.
+      Nothing reads them yet.
+   b. **The door admits every tool, in both programs.** `AgentDoor.Admit(agent, target,
+      approvedBy)` answers the target and the credentials the agent may use there by the
+      server's gates; `ssh_exec` and `winrm_exec` keep the door's own tools (supervision,
+      recordings). A door is built without the server's whole handler (`api.NewAgentDoor`), so
+      `pam-broker` alone builds one too, over the server's store on the same database and the
+      server's settings (read from the same environment and settings table); in memory it keeps
+      an inventory of its own, as it keeps its own people.
+   c. **One table.** The agent broker's targets, credentials and grants move into the server's
+      at its first start: in Go, under the migration lock, in one transaction, with the vault
+      (an id kept where the server's table has none by that number, else a new one and its
+      credentials re-sealed, as their AAD binds the ids; a name both hold stops the move, naming
+      it); its other tables' references follow, and its three tables go (`broker/0056`, with a
+      test that moves a database of the old format). Its inventory is the server's store from
+      then on, through one adapter in both stores' vocabularies, and every tool asks `Admit`
+      before it opens a credential; its own inventory code is deleted.
 
 ## Phase 6 — One audit trail ⬜
 
@@ -566,6 +596,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 5's last step re-planned from the code:** one table read by a program that does not ask the server's gates would be Phase 3's hole, so the server's store learns the agent broker's inventory, the server's door admits every tool in both programs (`pam-broker` alone builds one), and then the table becomes one. |
 | 2026-12-07 | Phase 5, step 4: the server's broker gives way; what it alone did is carried across (`list_targets`, its agent keys, its chain read-only) or dropped, with the reason. |
 | 2026-12-07 | Phase 5, step 3: the agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through the server's own agent door. |
 | 2026-12-07 | **Phase 5 re-planned from the code:** before the server's broker gives way, the agent broker reaches the server's targets through the server's own agent door, whose gates already decide every control the server puts on a target or a credential; one inventory comes last. |
