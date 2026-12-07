@@ -122,7 +122,7 @@ flowchart TB
         s_sess["Sessions<br/>SSH · telnet · PostgreSQL · SQL Server<br/>WinRM · RDP and VNC through guacd<br/>Kubernetes operations"]
         s_rec["Recording · live monitoring<br/>command control"]
         s_vault["Vault<br/>v2: a data key per secret, wrapped by a pluggable key"]
-        s_audit["Audit trail<br/>optional HMAC chain · OCSF export"]
+        s_audit["Audit trail<br/>HMAC chain, always · OCSF export"]
         s_in --> s_gate --> s_sess
         s_sess --> s_rec
         s_sess --> s_vault
@@ -159,7 +159,7 @@ flowchart TB
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
 | **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
-| **Audit** | an append-only trail with an actor on every row; an optional HMAC chain and signed checkpoints | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head |
+| **Audit** | an append-only trail with an actor on every row, chained always since Phase 6, with a signed head | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head |
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
 | **Deploys as** | Docker, Kubernetes (manifests, Helm, Terraform, Flux), a virtual appliance | Docker, Kubernetes (manifests) |
 

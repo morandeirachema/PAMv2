@@ -105,8 +105,8 @@ use a ReadWriteMany volume if you need one view across replicas. Full HA notes:
 - [ ] Narrow `networkpolicy.yaml`'s egress CIDRs to your real target networks.
 - [ ] Prefer an external KEK (`PAM_KEK_PROVIDER=vault-transit|aws-kms|pkcs11`) so the
   wrapping key never enters the cluster.
-- [ ] Enable the audit chain (`PAM_AUDIT_HMAC_KEY` + `PAM_AUDIT_SIGN_SEED`) and back
-  those keys up as carefully as the KEK.
+- [ ] Archive the audit trail's signed head (`GET /api/audit/head`; the chain is on always), and
+  back up the database and the KEK, which hold its keys.
 
 ## Status and limits
 
