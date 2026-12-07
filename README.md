@@ -43,12 +43,13 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 6 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
-  one CI, one name, one vault, one database, one identity, one agent broker, one audit trail. The
+- **Status.** Phase 7 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+  one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
+  program. The
   latest release is v0.1.0, both programs from one tag, signed and attested
-  ([changelog](CHANGELOG.md)); Phases 2 to 6 reach a release with the next tag. Phase 7 makes
-  them one program: since its fourth step `pam-server` is the one binary, and it runs the agent
-  broker in its process when the agent broker's policy file is set.
+  ([changelog](CHANGELOG.md)); Phases 2 to 7 reach a release with the next tag. `pam-server` is
+  the one binary, and it runs the agent broker in its process when the agent broker's policy
+  file is set.
 - **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
   the [documentation hub](docs/README.md) for the reference documents.
@@ -150,7 +151,8 @@ Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 So nobody assumes it:
 
-- v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. It is also the last release with
+- v0.1.0 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
+  maintainer's decision. v0.1.0 is also the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
 - The server's own, smaller agent broker, from before the merge, is gone: `pam-server` runs the
@@ -271,7 +273,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | ✅ |
 | 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | ✅ |
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | ✅ |
-| 7 | **One program.** One console, one configuration, one binary; `agentbroker/` is gone | Planned |
+| 7 | **One program.** One console, one configuration, one binary; `agentbroker/` is gone | ✅ |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

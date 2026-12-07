@@ -5,9 +5,8 @@
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
-> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha: its
-> [roadmap](../ROADMAP.md) is still merging the server and the agent broker, nobody outside the
-> project has audited either, and it is not production-ready.
+> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
+> nobody outside the project has audited it, and it is not production-ready.
 
 > **Who this is for.** A system administrator who lives in the shell and writes
 > scripts, not Go. This guide explains **what PAMv2 does, why, and how the pieces

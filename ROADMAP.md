@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–6 are shipped. Phase 7 is planned.**
+**Phases 0–7 are shipped.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -13,20 +13,21 @@ were written: [PAMv1, Phases 0–316](docs/history/PAMv1-ROADMAP.md) and
 
 ## Where it starts
 
-Phase 0 put both codebases in one repository and one Go module. They still run as two
-programs. Measured on 2026-12-04:
+Phase 0 put two codebases in one repository and one Go module, and the phases below made them
+one program. What it is at the end of Phase 7, measured on 2026-12-07 (the two columns measured
+on 2026-12-04, before the merge, are in the change log):
 
-| | The server (`pam-server`) | The agent broker (`pamvmcp`) |
-|---|---|---|
-| Came from | PAMv1, v0.0.82 | PAMvMCP, v0.1.70 |
-| Lives in | the repository root | `agentbroker/` |
-| Go, without tests | about 86,000 lines | about 52,000 lines |
-| Vault token format | `v2:` (a data key per secret, wrapped by a pluggable key) | `v1:` (one master key) |
-| Database | 47 tables, 75 migrations | 33 tables, 41 migrations |
-| Console | 5250 green screen | 5250 green screen, a different one |
-| Published image | `ghcr.io/morandeirachema/pamv1:0.0.82`, signed | none |
+| | PAMv2 (`pam-server`) |
+|---|---|
+| Came from | PAMv1 v0.0.82, the server, and PAMvMCP v0.1.70, the agent broker |
+| Lives in | the repository root: `cmd/`, `internal/` (the agent broker's packages in `internal/agents/`), `deploy/`, `docs/` |
+| Go, without tests | about 136,000 lines |
+| Vault token format | `v2:` (a data key per secret, wrapped by a pluggable key); the agent broker's old `v1:` tokens are read, and `-rewrap` converts them |
+| Database | one PostgreSQL database and one migration history: 81 migrations of the server's and 46 of the agent broker's, its tables in a schema of their own |
+| Console | one 5250 green screen; the agent broker's screens under `/agents/`, from main menu 43 |
+| Published image | `ghcr.io/morandeirachema/pamv2`, signed and attested (v0.1.0 also published the agent broker's own, the last to) |
 
-What the two duplicate, and the roadmap removes:
+What the two duplicated on 2026-12-04, and the phases removed:
 
 - **17 packages have the same name in both trees** (`vault`, `store`, `auth`, `policy`,
     `broker`, `mcp`, `auditchain`, `ocsf`, `api`, `web`, and seven more). No file is identical.
@@ -40,7 +41,8 @@ What the two duplicate, and the roadmap removes:
 **PAMv2 is alpha.** PAMv1 called itself beta once its own roadmap was complete and
 self-audited, and PAMvMCP alpha throughout. The merge reopens the server's store, sign-in and
 audit trail and puts a second program beside it, so the product as a whole is alpha, and every
-document says so, until Phase 7 is done.
+document says so. Phase 7 finished the merge; when PAMv2 leaves alpha is the maintainer's
+decision, made on its own and not by a phase.
 
 Each is stronger where the other is weaker. The server has the better vault, sign-in, roles and
 everything about a person's session. The agent broker has the better policy engine, MCP
@@ -693,7 +695,7 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       not resolved there. The one trail also names, once, the head of the chain the server's own
       broker wrote until Phase 5 (`store.JoinFrozenChain`), which stays readable as a record.
 
-## Phase 7 — One program ⬜
+## Phase 7 — One program ✅
 
 - One 5250 console with every screen of both.
 - One configuration: the 14 settings both programs name mean one thing, and the rest keep
@@ -754,10 +756,17 @@ fourth retires `pam-broker`.
    `agentbroker/deploy/` for step 5. Its exporter's tests still drive the one engine through
    `siem.New`, the engine bound to the agent broker's store, which no program runs; moving them
    to `internal/auditfwd` lets it go.
-5. **`agentbroker/` is gone.** Its reference documents join the root's `docs/` as one set, its
+5. **`agentbroker/` is gone** (done, 2026-12-07). Its reference documents join the root's `docs/` as one set, its
    deployment examples (the policy, the issuers, the detections) join `deploy/`, and its
    `CLAUDE.md` joins the root's. This roadmap's "Where it starts" table describes the one program
    it ends as, in one column; its two-column measurements of 2026-12-04 stay in its change log.
+   As built: the documents are `docs/AGENT-BROKER.md` (its README), `AGENT-BROKER-MANUAL.md`,
+   `AGENT-BROKER-HOW-IT-WORKS.md`, `AGENT-BROKER-ARCHITECTURE-*.md`, `AGENT-BROKER-SECURITY-GAPS.md`
+   and `MAC-MINI.md`; the two agent threat models are one, the server's agent door a section of
+   it, and the two hubs are one. The examples are `deploy/agent-broker/` and
+   `deploy/command-deny.example.txt`, one deny list for both halves. Every link to a moved file
+   was rewritten from where it resolved, the records' link targets with them, as 0efd2f0f did;
+   `CLAUDE.md` has the agent broker's map as its last section.
 
 ---
 
@@ -827,6 +836,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 7 shipped.** Step 5: `agentbroker/` is gone; its documents are in `docs/`, its examples in `deploy/`, its map in `CLAUDE.md`. "Where it starts" is one column. On 2026-12-04 it measured two: the server (`pam-server`) came from PAMv1 v0.0.82, lived at the repository root, had about 86,000 lines of Go without tests, `v2:` vault tokens, 47 tables and 75 migrations, a 5250 console and the image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; the agent broker (`pamvmcp`) came from PAMvMCP v0.1.70, lived in `agentbroker/`, had about 52,000 lines, `v1:` tokens (one master key), 33 tables and 41 migrations, a different 5250 console and no published image. |
 | 2026-12-07 | Phase 7, step 4: one binary (`pam-broker`, its image and its manifests retired; `program.Run` only in `pam-server`; CI's `broker-*` jobs folded into the module's; the server refuses the agent broker's tables in its default schema). |
 | 2026-12-07 | Phase 7, step 3: one console (`/agents/` on `pam-server`'s listener, `program.Options.Mount`, the agent broker's listener the agents' door alone). |
 | 2026-12-07 | Phase 7, step 2: one configuration (`config.SharedSettings`, `takeShared`, the server's bootstrap-key rule). |
