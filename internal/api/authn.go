@@ -365,7 +365,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			scoped = len(targets) > 0
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"name":            p.Name,
 		"role":            string(p.Role),
 		"break_glass":     p.BreakGlass,
@@ -375,7 +375,16 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		// the deployment requires one everywhere (Phase 301); a target's own
 		// flag is on the target row it already holds.
 		"connect_reason_required": s.requireConnectReason,
-	})
+	}
+	// The agent broker's console, for a person signed in in full (PAMv2's
+	// Phase 4): the portal opens it with their key, so one sign-in serves
+	// both. Never for a bootstrap or break-glass key, which are this
+	// program's own and must not travel, nor a key minted for one ceremony,
+	// which the agent broker refuses anyway.
+	if s.agentBrokerURL != "" && !p.Bootstrap && !p.BreakGlass && p.NarrowScope() == auth.ScopeNone {
+		out["agent_broker_url"] = s.agentBrokerURL
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // checkSecondFactor accepts a valid TOTP code or a single-use recovery code.

@@ -897,6 +897,15 @@ document.addEventListener('keydown', e => {
 });
 
 // --- boot: a remembered key signs on silently --------------------------------
+// The server's console hands a person's key over in the address's fragment
+// (its menu 43, PAMv2's Phase 4): it is taken, kept like a typed one, and
+// wiped from the address and the history at once.
+if (location.hash.length > 1) {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const handed = h.get('pam_token');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (handed) { S.key = handed; sessionStorage.setItem('pam.key', handed); }
+}
 if (S.key) {
   api('GET', '/api/me').then(me => { S.me = me; S.screen = 'menu'; load(); }).catch(() => { S.key = ''; sessionStorage.removeItem('pam.key'); load(); });
 } else {

@@ -1137,6 +1137,17 @@
     try { ssoSubjects = await api("GET", "/api/sso-subjects"); } catch (e) { say("CPF9999: " + e.message, true); }
     go("ssosubjects");
   }
+  // The agent broker's console, signed on as you (menu 43, PAMv2's Phase 4):
+  // opened in a tab of its own with your key in the address's fragment, which
+  // no server sees; the agent broker's console takes it from there and wipes
+  // it from the address, as this console does with a single sign-on.
+  function openAgentBroker() {
+    const url = me && me.agent_broker_url;
+    if (!url) { say("CPF9898: NO AGENT BROKER CONSOLE IS CONFIGURED (PAM_AGENT_BROKER_URL).", true); render(); return; }
+    window.open(url.split("#")[0] + "#pam_token=" + encodeURIComponent(apiKey), "_blank", "noopener");
+    say("AGENT BROKER CONSOLE OPENED IN A NEW TAB.");
+    render();
+  }
   // Phase 275: per-subject restriction rules (menu 35).
   async function openRestrictions() {
     restrictions = [];
@@ -2042,6 +2053,7 @@ ${fkeys("")}
           line(40, true, "My recording collections (recordings shared with you)") +
           line(41, can("read_inventory"), "Work with credential groups (one shared secret, rotated together)") +
           line(42, can("manage_users"), "Work with single sign-on names (who holds which)") +
+          line(43, !!(me && me.agent_broker_url), "Agent broker console (signed on as you)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2075,6 +2087,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "40": openMyCollections,
             "41": openCredGroups,
             "42": openSSOSubjects,
+            "43": openAgentBroker,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }

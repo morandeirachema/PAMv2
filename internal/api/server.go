@@ -477,6 +477,10 @@ type Options struct {
 	// door. The way to stop accepting bearer agent keys is to stop configuring
 	// them.
 	BrokerRequirePoP bool
+	// AgentBrokerURL is the agent broker's console (PAM_AGENT_BROKER_URL,
+	// PAMv2's Phase 4): /api/me names it to a person, whose console opens it
+	// with their key. Empty offers nothing.
+	AgentBrokerURL string
 	// BrokerPublicURL is the base URL agents address this broker at, e.g.
 	// "https://pam.example.com". It is what an RFC 9449 proof's `htu` claim is
 	// compared against; unset derives it from each request, which is wrong behind
@@ -600,6 +604,7 @@ type Server struct {
 	passwordHistoryCount                       int
 	rotatePrevalidate                          bool
 	requireConnectReason                       bool
+	agentBrokerURL                             string
 	secretVersions                             int
 	credentialFileMaxKB                        int
 	extensionTokenTTL                          time.Duration
@@ -941,6 +946,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		passwordHistoryCount: opts.PasswordHistoryCount,
 		rotatePrevalidate:    opts.RotatePrevalidate,
 		requireConnectReason: opts.RequireConnectReason,
+		agentBrokerURL:       opts.AgentBrokerURL,
 		secretVersions:       opts.SecretVersions,
 		credentialFileMaxKB:  opts.CredentialFileMaxKB,
 		extensionTokenTTL:    opts.ExtensionTokenTTL,
