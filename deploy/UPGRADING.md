@@ -498,3 +498,17 @@ An operator sees the refusal, and the audit store's health is what to check:
   refuses the start or misses a match.
 - **The bootstrap key's rule is the server's** for both programs: at least 16 characters, unless
   the store is in memory or `PAM_ALLOW_WEAK_API_KEY=true`.
+
+## Phase 7, step 3: one console
+
+This concerns `pam-server` running the agent broker (`PAM_POLICY_FILE` set).
+
+- **The agent broker's console and API are at `<pam-server>/agents/`.** Point people, scripts and
+  bookmarks there: `GET /agents/api/targets` where it was `GET <agent broker>/api/targets`. Main
+  menu 43 opens `/agents/` signed on as you; `PAM_AGENT_BROKER_URL` is needed only for a console
+  that runs somewhere else.
+- **`PAM_AGENT_BROKER_LISTEN_ADDR` is the agents' door alone**: `/mcp` answers there, and
+  nothing else does. Keep agents pointed at it.
+- **Set the agent broker's `PAM_PUBLIC_URL` to `<pam-server>/agents`**: the addresses it gives
+  out are built on it. That covers decision links, the OAuth and sign-in callbacks, and its
+  client metadata document.

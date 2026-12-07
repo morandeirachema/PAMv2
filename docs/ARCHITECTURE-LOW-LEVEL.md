@@ -1489,6 +1489,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 3: `api.Options.AgentBroker` mounts the agent broker's console and API under `/agents/` (`agentsMount` in `pam-server`, 503 until it is built); archgen lists a pattern without a method as `ANY`. |
 | 2026-12-07 | Phase 7, step 2: `config.SharedSettings` (16), `sharedSetting` (trimmed), `takeShared` in `pam-server`; the agent broker follows `ValidateBootstrapAPIKey`. |
 | 2026-12-07 | Phase 6, step 4c: `internal/evidence` (moved; `Scope`, `CheckFile`), the server's pack export, `-verify-export`, `JoinFrozenChain`. |
 | 2026-12-07 | Phase 6, step 4b: `pam-server`'s `oneStream` (either program's settings, `siem.cursor`, `takeOverCursor`); the agent broker's `Options.SIEM`. |

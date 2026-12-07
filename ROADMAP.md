@@ -725,10 +725,15 @@ fourth retires `pam-broker`.
    one difference in meaning was the bootstrap key's length, and the agent broker now follows
    the server's rule (`config.ValidateBootstrapAPIKey`: a short key on the in-memory store or
    with `PAM_ALLOW_WEAK_API_KEY`). `TestTheSharedSettingsMeanOneThing`.
-3. **One console.** `pam-server` serves the agent broker's console and API on its own listener,
+3. **One console** (done, 2026-12-07). `pam-server` serves the agent broker's console and API on its own listener,
    under one path. The person is signed in once, as since Phase 4, and the 5250 main menu offers
    every screen of both programs. The agent broker's own listener serves only `/mcp`, the
-   agents' door, when it is set.
+   agents' door, when it is set. As built: `program.Options.Mount` hands its administration
+   handler to `pam-server`, which serves it under `/agents/` behind its own access log and
+   source allowlist (`api.Options.AgentBroker`). Until then `/agents/` answers 503. `/api/me`
+   names `/agents/` as the console, so menu 43 opens it on the same origin, signed on as you.
+   The agent broker's own listener serves `MCPHandler` alone, and archgen lists the mount as
+   `ANY /agents/`.
 4. **One binary.** `pam-broker` is retired, and with it:
    - its command and image (`ghcr.io/morandeirachema/pamv2-broker`) and its manifests;
    - the paths only it took: its own inventory, its own trail, its own stream.
@@ -807,6 +812,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 3: one console (`/agents/` on `pam-server`'s listener, `program.Options.Mount`, the agent broker's listener the agents' door alone). |
 | 2026-12-07 | Phase 7, step 2: one configuration (`config.SharedSettings`, `takeShared`, the server's bootstrap-key rule). |
 | 2026-12-07 | Phase 7, step 1: `pam-server -checkpolicy`, `-merge-people` and `-rewrap`, from the agent broker's `program` package. |
 | 2026-12-07 | Phase 7 planned from the code: five steps (the flags, one configuration, one console, one binary, `agentbroker/` gone). |
