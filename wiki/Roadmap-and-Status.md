@@ -12,8 +12,9 @@ reaches a release with the next tag.
 | What you can rely on | What is not there yet |
 |---|---|
 | Both programs build from one repository and one Go module | One program: they are still two |
-| One CI runs both test suites, both images and both sets of manifests | A shared database, sign-in or audit trail |
+| One CI runs both test suites, both images and both sets of manifests | Shared tables, sign-in or audit trail |
 | Both programs seal their secrets with one vault and the same key providers | |
+| Both programs can run against one PostgreSQL database, each in its own schema | |
 | One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha until Phase 7 |
 | Each program does everything it did before the merge | |
 | Both git histories and all 159 predecessor release tags are preserved | |

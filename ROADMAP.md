@@ -190,11 +190,12 @@ AAD the same way; their advisory locks do not collide (`0x70616d5f…` against `
 only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history in a table named
 `schema_migrations`, with version names that overlap (`0001_init` in both).
 
-1. **One database, two schemas.** The agent broker can live in its own PostgreSQL schema of the
-   server's database (a setting names it; the broker creates it and migrates inside it), so both
-   programs run against one database, one backup and one connection string before any table is
-   merged. An agent broker database moves in with `pg_dump`/`pg_restore`, as the upgrade note will
-   say. CI runs both programs against one database.
+1. **One database, two schemas** (done, 2026-12-07). `PAM_DATABASE_SCHEMA` puts the agent
+   broker in its own PostgreSQL schema of the server's database, created if it is missing and
+   migrated inside, so both programs run against one database, one backup and one connection
+   string before any table is merged. An agent broker database moves in with `pg_dump` and
+   `pg_restore` ([upgrade note](deploy/UPGRADING.md#phase-3-step-1-one-database)); CI's `broker-pgstore` job runs both programs
+   against one database (`TestBothProgramsInOneDatabase`).
 2. **One KEK.** From the first shared table on, a table holds rows sealed by both programs, and
    each refuses to start on a token it cannot open, so both use the same KEK.
    `pam-broker -rewrap` with `PAM_NEW_*` set to the server's KEK gets there (Phase 2); the
@@ -324,6 +325,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3, step 1: one database, two schemas.** `PAM_DATABASE_SCHEMA` puts the agent broker in a schema of the server's database; CI runs both programs against one. |
 | 2026-12-07 | **Phase 3, planned in steps.** One database with two schemas first, then one KEK, then the eight shared tables one at a time, the rest of the agent broker's tables, and the two old databases' migrations; measured from both schemas as they are. |
 | 2026-12-07 | **Phase 2 shipped.** The agent broker seals with the server's vault and its KEK providers; its `v1:` tokens still open and `-rewrap` converts them; KEK rotation reads the same variables in both programs. |
 | 2026-12-07 | **Both open items from the documentation audit done.** Both programs say PAMv2 in what a person reads, and what other systems match on keeps the old name; the two watch tests write each version whole. |

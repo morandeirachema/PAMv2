@@ -55,7 +55,7 @@ ever holds the credential, so a stolen laptop or a hijacked agent has nothing to
 
 PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 2 of 7 has shipped**: both live in one repository, one Go module and one CI, under one
 name; one tag releases both, and both seal their secrets with one vault. They still run as **two
-programs**, each with its own database and console. The [roadmap](Roadmap-and-Status) merges them one
+programs**, each with its own tables and console, though one PostgreSQL database can hold both. The [roadmap](Roadmap-and-Status) merges them one
 phase at a time.
 
 | | Version | Published image |
