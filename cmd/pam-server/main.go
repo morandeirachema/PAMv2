@@ -1819,7 +1819,20 @@ func agentBrokerConfig(cfg *config.Config) (*agentconfig.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the agent broker's configuration: %w", err)
 	}
+	takeShared(agentCfg, cfg)
 	return agentCfg, nil
+}
+
+// takeShared gives the agent broker the server's values of the settings both
+// programs read (config.SharedSettings, PAMv2's Phase 7): read once, by the
+// server, each meaning one thing. PAM_LISTEN_ADDR is the server's listener;
+// the agent broker listens on PAM_AGENT_BROKER_LISTEN_ADDR (Options.ListenAddr).
+func takeShared(a *agentconfig.Config, s *config.Config) {
+	a.APIKey, a.AuditHMACKey, a.CommandDenyFile, a.DatabaseURL = s.APIKey, s.AuditHMACKey, s.CommandDenyFile, s.DatabaseURL
+	a.DeviceHeader, a.K8sCAFile, a.ListenAddr = s.DeviceHeader, s.K8sCAFile, s.ListenAddr
+	a.LogFormat, a.LogLevel, a.MasterKey, a.RequireHTTPS = s.LogFormat, s.LogLevel, s.MasterKey, s.RequireHTTPS
+	a.SSHKnownHosts, a.TLSCert, a.TLSKey = s.SSHKnownHosts, s.TLSCert, s.TLSKey
+	a.TrustedProxyHops, a.UserTokenTTL = s.TrustedProxyHops, s.UserTokenTTL
 }
 
 // serveProxy runs one session listener until ctx ends, closing done when it

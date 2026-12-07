@@ -21,6 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/authzen"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/netguard"
+	serverconfig "github.com/morandeirachema/pamv2/internal/config"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -450,10 +451,10 @@ func validate(cfg *Config) []error {
 	default:
 		errs = append(errs, fmt.Errorf("PAM_KEK_PROVIDER %q is not one of local, vault-transit, aws-kms, pkcs11", cfg.KEK.Provider))
 	}
-	if cfg.APIKey == "" {
-		errs = append(errs, errors.New("PAM_API_KEY is required"))
-	} else if len(cfg.APIKey) < 16 {
-		errs = append(errs, errors.New("PAM_API_KEY must be at least 16 characters"))
+	// One rule for the bootstrap key, the server's (PAMv2's Phase 7): at least
+	// 16 characters, unless the store is in memory or PAM_ALLOW_WEAK_API_KEY says so.
+	if err := serverconfig.ValidateBootstrapAPIKey(cfg.APIKey, cfg.DatabaseURL); err != nil {
+		errs = append(errs, err)
 	}
 	if cfg.APIKeyMode != "bootstrap" && cfg.APIKeyMode != "always" {
 		errs = append(errs, fmt.Errorf("PAM_API_KEY_MODE must be bootstrap or always, got %q", cfg.APIKeyMode))
