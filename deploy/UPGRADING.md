@@ -446,3 +446,18 @@ An operator sees the refusal, and the audit store's health is what to check:
   minute, `siem.export_recovered` after) and alerted through `PAM_ALERT_*`, with a backoff of up
   to five minutes between attempts.
 
+## Phase 6, step 4b: one SIEM stream in `pam-server`
+
+- **Set one of the two settings families.** In `pam-server` the stream is one: set either the
+  server's `PAM_AUDIT_FORWARD_*` or, when the agent broker runs there, its `PAM_SIEM_URL` or
+  `PAM_SIEM_SYSLOG`. Both at once refuse the start, naming both.
+- **The cursor and the lease are `siem.cursor` and `siem.lease`.** At the first start the server
+  forwarder's cursor (`_audit_forward_cursor`) becomes `siem.cursor`, unless that is already set,
+  and the forwarder's two settings are dropped. A stream enabled for the first time starts at the
+  trail's head.
+- **The agent broker in `pam-server` runs no exporter of its own.** `GET /api/siem/status` on its
+  listener answers for the one stream.
+- **A cursor from before the join stays where it was.** If the agent broker's stream had not yet
+  reached the join (step 3b), the one stream reads the server's trail from that cursor. The agent
+  broker's own rows after it stay in its own table, where an evidence export still finds them.
+

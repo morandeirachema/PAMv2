@@ -4208,7 +4208,10 @@ take over when it lapses (the agent broker's engine since PAMv2's Phase 6), so y
 stream, not one per pod. Enabling it starts from the current head (it does not flood the
 SIEM with all prior history). A collector that keeps failing is recorded in the trail
 (`siem.export_failed`, `siem.export_recovered`) and alerted, with a backoff of up to five
-minutes between attempts.
+minutes between attempts. When `pam-server` runs the agent broker, the stream is one for both
+programs: set these settings or the agent broker's `PAM_SIEM_URL` / `PAM_SIEM_SYSLOG` (OCSF to an
+HTTPS collector or over syslog on TLS), not both; `GET /api/siem/status` on the agent broker's
+listener reports it.
 
 **What a SIEM rule matches on.** Every record names its source as `PAMv1`, the
 predecessor's name, which the event formats kept: the CEF header is
@@ -6092,6 +6095,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server`, from either program's settings. |
 | 2026-12-07 | Phase 6, step 4a: the SIEM stream runs on the one engine (a lease, a kept connection, failure rows and alerts). |
 | 2026-12-07 | Phase 6, step 3c: `-rotate-kek` records its intent first. |
 | 2026-12-07 | Phase 6, step 3b: the trail's head follows the agent broker's signer lineage and answers it. |

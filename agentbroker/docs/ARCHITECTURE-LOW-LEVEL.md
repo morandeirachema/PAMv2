@@ -901,7 +901,11 @@ Since PAMv2's Phase 6 the engine and the sinks below are `internal/auditfwd`, th
 package of the same purpose (`Exporter`, `NewHTTP`, `NewSyslog`, its tests), which the server's
 stream uses too; `internal/agents/siem` binds them to this store (`source`, mapping its rows and
 errors), keeps this program's `Config` (`Product`, `Alerts`) and defaults its syslog sink to OCSF
-over TLS from `pamvmcp`. Its tests run over the root engine through that binding.
+over TLS from `pamvmcp`. Its tests run over the root engine through that binding. In
+`pam-server` (step 4b) the stream is the server's one stream over the one trail
+(`program.Options.SIEM`, built by `pam-server` from either program's settings, `SIEMSink` for
+this program's): this program then runs no exporter of its own, and `GET /api/siem/status`
+answers for that one.
 
 What leaves is the primary trail, through `ocsf.Map` (the mapping `GET
 /api/audit/ocsf` serves; `metadata.uid` = the row id); the chain stays in the store.
@@ -3126,6 +3130,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 6, step 4b: in `pam-server` the SIEM stream is the server's one (`Options.SIEM`, `SIEMSink`). |
 | 2026-12-07 | PAMv2's Phase 6, step 4a: the SIEM engine and sinks move to `internal/auditfwd`; `siem` binds them to this store. |
 | 2026-12-07 | PAMv2's Phase 6, step 3b: `store/trail` (`Open`, `Over`), `program.oneTrail`, `Options.Trail`; `api.Options.Signers` and `ChainBefore` (`before` in verify); the pack verifier reads the join (`auditchain.Joins`); a denial settles a parked call in memory too. |
 | 2026-12-07 | PAMv2's Phase 6, step 3b: the signer lineage's sync is `auditchain.Signers` (`Server.signers`), in place of `syncSigner` and its cache; the server's trail follows the same lineage. |

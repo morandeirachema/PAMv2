@@ -669,11 +669,16 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       (`_audit_forward_lease`, in place of the advisory lock) and starts at the head, as it did;
       it now also backs off, records `siem.export_failed` and `siem.export_recovered`, and alerts
       on them. The agent broker's tests run over the root engine through its binding.
-   b. **One stream.** In `pam-server` one exporter streams the one trail, set by either
+   b. **One stream** (done, 2026-12-07). In `pam-server` one exporter streams the one trail, set by either
       program's settings (both at once refuse the start). Its one cursor is the agent broker's
       key, taken over from the server forwarder's when it had one. `GET /api/siem/status`
       answers from it, and the agent broker there runs no exporter of its own. `pam-broker`
-      alone keeps its own until Phase 7.
+      alone keeps its own until Phase 7. As built: `pam-server`'s `oneStream` builds it, after the
+      agent broker's settings are read, from `PAM_AUDIT_FORWARD_*` (the server's syslog sink and
+      product) or from `PAM_SIEM_*` (`program.SIEMSink`, the agent broker's product and bounds),
+      starting at the trail's head when no cursor exists. `takeOverCursor` moves the forwarder's
+      cursor to `siem.cursor` when that is unset and drops the forwarder's two settings. The agent
+      broker takes it as `program.Options.SIEM`.
    c. **One export.** The evidence pack wins. It becomes the export of the one trail, scoped as
       the server's export is (period, actor, action), signed by the trail's signer. JSON and CSV
       are renderings of the same rows. The offline verifier moves to the root
@@ -758,6 +763,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server` (`oneStream`, `takeOverCursor`, `program.Options.SIEM`). |
 | 2026-12-07 | Phase 6, step 4a: one engine for both SIEM streams (`internal/auditfwd`), each program's stream as before. |
 | 2026-12-07 | Phase 6's fourth step re-planned from the code: one engine, one stream, one export (a, b, c). |
 | 2026-12-07 | Phase 6, step 3c: the intent before the action on the server's paths; step 3, one trail, done. |
