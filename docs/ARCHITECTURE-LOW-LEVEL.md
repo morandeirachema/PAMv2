@@ -201,7 +201,11 @@ of `Capability` values by the authoritative `roleCaps` matrix (`Role.Can(cap)`).
 Since PAMv2's Phase 4 this is the agent broker's vocabulary too (its `auth` names
 these types): `CapManageAgents` (`manage_agents`, held by `admin`) is the agent
 broker's and nothing in the server checks it; the server's own broker keeps its
-agent keys under `CapManageUsers` until Phase 5 replaces it.
+agent keys under `CapManageUsers` until Phase 5 replaces it. The agent broker also
+resolves people with this `Resolver` since Phase 4's second step; for it a
+`Principal` carries the person's `Groups` (from `store.User.Groups`) and a
+`Bootstrap` mark (the bootstrap key's principal, which has no row), and `Can` and
+`IsAdmin` answer false for a nil principal.
 `Principal{Name, Role, BreakGlass}` is the authenticated identity.
 
 `Resolver.Resolve(ctx, key)` maps a presented key to a Principal, trying in
@@ -1445,6 +1449,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 2: `Principal` gains `Groups` and `Bootstrap`; the agent broker resolves people with this resolver. |
 | 2026-12-07 | Phase 4, step 1: `internal/auth` is both programs' vocabulary; `CapManageAgents` is the agent broker's. |
 | 2026-12-07 | Phase 3: the migration runner takes tracks; one history for both programs (`MigrateTracks`, `adoptHistory`). |
 | 2026-12-07 | Phase 3, step 4: migration `0078`, the agent broker's columns on `targets`, `credentials` and `target_grants`. |
