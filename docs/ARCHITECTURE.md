@@ -267,10 +267,10 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 48 tables, 78 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 31 tables and 43 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its keys and settings in the server's tables |
+| **Database** | PostgreSQL, 48 tables, 79 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 44 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
-| **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events` | |
-| **Tables both use, the server's** | `key_material` and `settings`, since Phase 3; the agent broker reads and writes them in the default schema | |
+| **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
+| **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
 | **Migration history** | one `schema_migrations` for both programs since Phase 3: the server's versions by number, the agent broker's under `broker/` | |
 | **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | the same choice, from the same settings, since Phase 2 |
 | **Keys kept in the database** | sealed by the vault: the SSH host key, the certificate authority, live-session keys | sealed by the vault: the chain's HMAC key and the head signer's seed, in the server's `key_material` table since Phase 3, under one KEK |
@@ -334,6 +334,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 3: one table of people (the server's `users`); 79 and 44 migrations, 30 tables of the agent broker. |
 | 2026-12-07 | Phase 4, step 2: the agent broker resolves people with the server's resolver. |
 | 2026-12-07 | Phase 4, step 1: both programs name rights from one vocabulary. |
 | 2026-12-07 | Phase 3 shipped: one migration history; the inventory moves with Phase 5. |

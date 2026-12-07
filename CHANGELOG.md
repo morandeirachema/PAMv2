@@ -12,6 +12,41 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 4, step 3: one table of people (2026-12-07)
+
+An existing deployment of the agent broker must merge its people before it starts again:
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-4-step-3-one-table-of-people).
+
+**Changed**
+
+- **One table of people.** On PostgreSQL the agent broker's people live in the server's `users`
+  table, which gains `groups`, the approver groups; the agent broker's own table is gone
+  (its migration `0054`, the server's `0079`). Both programs resolve a key from it with the
+  server's resolver: a person's token or a sign-in session the server issued, so a lock, a
+  deactivation, a token's expiry or an IP allowlist placed on a person holds in both.
+- **A rule's `approvers:` admits roles and groups, not a person's name**, in both programs:
+  a name lives where whoever manages people can create it. A policy that names a person in
+  `approvers:` should name a group they are in.
+- In the agent broker, someone who manages people through a custom profile creates, rotates and
+  deletes only people whose capabilities they hold, and gives only groups they are in; binding
+  a person to a provider subject is an administrator's act.
+- An agent acts only while the people it acts for can: an owner the server deletes, deactivates
+  or locks takes the agent with them at its next call (its key is suspended, on record as
+  `agent.disable reason:owner-not-accountable`).
+- The agent broker's tokens for people expire after `PAM_USER_TOKEN_TTL_HOURS` when it is set,
+  as the server's do; rotating a token or deleting a person ends their sign-in sessions.
+
+**Added**
+
+- `pam-broker -merge-people`: prints who gains what when the agent broker's people join the
+  server's (each takes their role into the other program), and what stops the merge (a name
+  both hold, unless `-same` says it is one person; a person of the server under a name the agent
+  broker keeps for itself or under an agent's name); `-confirm <digest>` applies exactly that
+  plan in one transaction, on record as `people.merged`. Until it has run, the agent broker
+  refuses to start on a database whose own people have not moved.
+
+
+
 ### Phase 4, step 2: people resolved one way (2026-12-07)
 
 **Changed**

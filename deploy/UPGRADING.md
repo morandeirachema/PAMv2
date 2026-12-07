@@ -235,3 +235,44 @@ version and when it was applied, and drops that table, in one transaction. Nothi
 change; a script that read `broker.schema_migrations` reads
 `public.schema_migrations WHERE version LIKE 'broker/%'` instead.
 
+## Phase 4, step 3: one table of people
+
+On PostgreSQL the agent broker's people now live in the server's table of people. They do
+not move by themselves: merging them widens what people may do, since each of the agent
+broker's people takes their role into the server and each of the server's people takes theirs
+into the agent broker. Until an operator has merged them, an agent broker whose database still
+holds people of its own refuses to start and names the command. A database with none, a new one
+included, needs nothing.
+
+1. Stop every replica of the agent broker.
+2. In its environment (the same `PAM_DATABASE_URL` and settings), run
+   `pam-broker -merge-people`. It changes nothing: it prints, person by person, who moves and
+   what they gain, what stops the merge, and the plan's digest.
+3. Settle what stops it. A name both programs hold is one person only if you say so: add
+   `-same <name>` and they keep the server's row, role and token, and gain the agent broker's
+   groups and proofs (their agent broker token stops working); if they are two people, rename
+   one first. A person of the server under a name the agent broker keeps for itself (`admin`,
+   `approver`, `auditor`, `agent`, `system`, `bootstrap`, `anonymous`) or under an agent's name
+   must be renamed in the server first.
+4. Run it again with `-confirm <digest>`, the same `-same` names included. Exactly the plan you
+   read is applied, in one transaction, and recorded as `people.merged`; if anyone changed in the
+   meantime the digest no longer matches and nothing moves.
+5. Start the agent broker.
+
+With Docker Compose: `docker compose run --rm pam-broker -merge-people` (the service's entry
+point is `pam-broker`). On Kubernetes, scale the agent broker to zero and run the same image once
+with the same environment and the arguments, for example as a Job.
+
+What else changes, for the agent broker's operators:
+
+- A policy rule's `approvers:` admits roles and groups, not a person's name, as in the server:
+  name a group the person is in.
+- A token the agent broker issues or rotates expires after `PAM_USER_TOKEN_TTL_HOURS` when it is
+  set; rotating a token or deleting a person ends their sign-in sessions.
+- An agent whose owner the server deletes, deactivates or locks is suspended at its next call.
+- Someone who manages people through a custom profile creates, rotates and deletes only people
+  whose capabilities they hold, gives only groups they are in, and binds no one to a provider
+  subject; an administrator does.
+- A test database the agent broker's suites ran on before this step holds people of its own:
+  drop it, or merge it as above.
+
