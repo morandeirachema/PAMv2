@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 4a: one engine for the SIEM streams (2026-12-07)
+
+**Changed**
+
+- Both programs stream their trail to a SIEM with one engine: the agent broker's, moved into
+  `internal/auditfwd`. It ships batches at least once, under a lease in the settings, with
+  backoff, a lag alert, a status and its own trail rows.
+- The server's RFC 5424, CEF and LEEF over UDP, TCP or TLS are now a syslog sink of that
+  engine, beside the agent broker's OCSF over TLS and its HTTPS collector.
+- The server's stream (`PAM_AUDIT_FORWARD_*`) keeps its cursor and starts at the head as
+  before. It now keeps one connection open between batches, and records `siem.export_failed`
+  and `siem.export_recovered`, alerting when it fails.
+- The agent broker's stream (`PAM_SIEM_*`) is unchanged.
+- The server's store gains `SwapSetting`, a compare-and-swap on a setting.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-4a-one-engine-for-the-siem-streams).
+
 ### Phase 6, step 3c: the intent before the action (2026-12-07)
 
 **Changed**

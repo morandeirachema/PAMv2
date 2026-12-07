@@ -655,13 +655,20 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
    listener) is an evidence pack: the period's chain rows and trail rows, the arguments behind
    every call, the signed head and the lineage, signed and checked offline
    (`pam-broker -verify-export`). Of each pair the stronger wins, and the other's reach joins it:
-   a. **One engine.** The agent broker's engine wins and moves into `internal/auditfwd`, the
+   a. **One engine** (done, 2026-12-07). The agent broker's engine wins and moves into `internal/auditfwd`, the
       server's package of the same purpose, over a source of its own. The server's store gains
       `SwapSetting`, the compare-and-swap the lease and cursor need. The server's renderings
       (RFC 5424, CEF, LEEF) and transports (UDP, TCP, TLS) become one syslog sink with the
       agent broker's (OCSF over TLS), beside its HTTPS sink. Both programs stream with it, each
       as before: the server from `PAM_AUDIT_FORWARD_*`, the agent broker from `PAM_SIEM_*`, and
-      `internal/agents/siem` keeps only what binds the engine to the agent broker's store.
+      `internal/agents/siem` keeps only what binds the engine to the agent broker's store. As
+      built: `auditfwd.Exporter` (`exporter.go`), `NewSyslog` (network `tls`, `tcp` or `udp`,
+      format `ocsf`, `rfc5424`, `cef` or `leef`; one connection kept between batches) and
+      `NewHTTP`, `ServerSource` over the server's store, and `store.SwapSetting`. The server's
+      stream keeps its own cursor (`_audit_forward_cursor`, the forwarder's) and lease
+      (`_audit_forward_lease`, in place of the advisory lock) and starts at the head, as it did;
+      it now also backs off, records `siem.export_failed` and `siem.export_recovered`, and alerts
+      on them. The agent broker's tests run over the root engine through its binding.
    b. **One stream.** In `pam-server` one exporter streams the one trail, set by either
       program's settings (both at once refuse the start). Its one cursor is the agent broker's
       key, taken over from the server forwarder's when it had one. `GET /api/siem/status`
@@ -751,6 +758,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4a: one engine for both SIEM streams (`internal/auditfwd`), each program's stream as before. |
 | 2026-12-07 | Phase 6's fourth step re-planned from the code: one engine, one stream, one export (a, b, c). |
 | 2026-12-07 | Phase 6, step 3c: the intent before the action on the server's paths; step 3, one trail, done. |
 | 2026-12-07 | Phase 6, step 3b done: the agent broker's rows are the one trail's in `pam-server` (`trail.Open`, `trail.Over`, the joining row); its readers read its own tables, then the trail. |

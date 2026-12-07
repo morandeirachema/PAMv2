@@ -60,7 +60,7 @@ internal/
   shamir/      # Shamir secret sharing (GF(2^8)) for break-glass quorum
   alert/       # real-time alert delivery (webhook, syslog, email), break-glass events
   banner/      # the login banner and the session (recording-consent) notice, per language
-  auditfwd/    # continuous audit→SIEM forwarder (RFC 5424 syslog / CEF, durable cursor)
+  auditfwd/    # the one audit→SIEM engine (PAMv2's Phase 6): lease, at-least-once batches; syslog (OCSF / RFC 5424 / CEF / LEEF over TLS, TCP, UDP) and HTTPS sinks
   auditfmt/    # formats untrusted values for `key:value` audit details (truncate, quote, escape) so input cannot forge fields
     ocsf/        # maps both programs' audit trails to OCSF (PAMv2's Phase 6: one mapping): API Activity 6003, Detection Finding 2004
   ratelimit/   # shared per-key fixed-window limiter (API auth, proxies, broker)
@@ -1484,6 +1484,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4a: `auditfwd` is the one SIEM engine (`Exporter`, `NewSyslog`, `NewHTTP`, `ServerSource`); `SwapSetting`. |
 | 2026-12-07 | Phase 6, step 3c: invariant 4 covers sessions, capabilities and each brokered command (record first, refuse without it); `vault.kek_rotation_started`; `listener.auditErr`. |
 | 2026-12-07 | Phase 6, step 3b: `TrailReadStore` (8), `ReserveAuditIDs`, `TrailJoinedAction`; `api.TrailSigners`, one for both programs in `pam-server`. |
 | 2026-12-07 | Phase 6, step 3b: `trailSigners`, the trail signed under the signer lineage (`auditchain.Signers`); the head answers the lineage. |
