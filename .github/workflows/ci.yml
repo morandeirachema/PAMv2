@@ -68,14 +68,15 @@ jobs:
         #
         # Two runs since PAMv2 put the agent broker in this module, so each tree
         # keeps exactly the gate it had: the server's with the latest gosec and
-        # the exclusions above, the agent broker's (agentbroker/) with gosec
+        # the exclusions above, the agent broker's (agentbroker/, and its
+        # packages under internal/agents/ since PAMv2's Phase 5) with gosec
         # pinned, because a new release adds rules, and without the G306
         # exclusion it never needed.
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@latest
-          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115,G306 -exclude-dir=agentbroker ./...
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115,G306 -exclude-dir=agentbroker -exclude-dir=agents ./...
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
-          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./agentbroker/...
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./agentbroker/... ./internal/agents/...
       - name: build
         run: go build ./...
       - name: build pam-agent for windows
@@ -132,12 +133,13 @@ jobs:
         # really 85% — a number low enough to send a reviewer chasing the wrong
         # problem, which is exactly what happened once.
         #
-        # The agent broker's packages (agentbroker/) are tested by the
+        # The agent broker's (agentbroker/, and internal/agents/ since PAMv2's
+        # Phase 5) are tested by the
         # broker-test job, in parallel: one job for both would instrument every
         # test binary for both trees and report one blended coverage figure that
         # describes neither.
         run: |
-          pkgs=$(go list ./... | grep -v '/pamv2/agentbroker')
+          pkgs=$(go list ./... | grep -v -e '/pamv2/agentbroker' -e '/pamv2/internal/agents')
           go test -race -coverpkg="$(echo "$pkgs" | paste -sd, -)" -coverprofile=coverage.out $pkgs
       - name: coverage summary
         # Printed, not gated. A threshold picked today would be arbitrary; the
@@ -398,7 +400,7 @@ jobs:
         # integration level: its api tests drive most of its other packages.
         run: |
           node --version
-          go test -race -coverpkg=./agentbroker/... -coverprofile=coverage.out ./agentbroker/...
+          go test -race -coverpkg=./agentbroker/...,./internal/agents/... -coverprofile=coverage.out ./agentbroker/... ./internal/agents/...
       - name: coverage summary
         run: go tool cover -func=coverage.out | tail -1
 
@@ -428,7 +430,7 @@ jobs:
           PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
         # -p 1: these packages share one database and each Reset()s it, so they
         # must not run in parallel processes.
-        run: go test -race -count=1 -p 1 -v ./agentbroker/internal/store/pgstore ./agentbroker/internal/dbexec ./agentbroker/internal/api ./agentbroker/internal/broker ./agentbroker/cmd/pam-broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+        run: go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker ./agentbroker/cmd/pam-broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
   broker-mssql:
     # db_query's SQL Server leg against a real server: the server's own parse,
@@ -456,7 +458,7 @@ jobs:
           PAM_TEST_MSSQL_URL: sqlserver://sa:Pam-Test-Pa55-2022@localhost:1433?database=master&encrypt=true&TrustServerCertificate=true
           PAM_TEST_MSSQL_TLS: require
         # -p 1: both packages build the same fixture in the same database.
-        run: go test -race -count=1 -p 1 -v ./agentbroker/internal/mssqlexec ./agentbroker/internal/api -run 'TestMSSQLLive'
+        run: go test -race -count=1 -p 1 -v ./internal/agents/mssqlexec ./internal/agents/api -run 'TestMSSQLLive'
 
   broker-image:
     # The build context is the repository root (one module, one go.mod); the

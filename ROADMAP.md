@@ -51,8 +51,10 @@ copy.
 1. **Both programs work after every phase.** No phase leaves `main` in a state where one of
    them cannot be built, tested and deployed.
 2. **The stronger copy wins and the weaker one is deleted.** It is not kept behind a flag.
-3. **Shared code lives in the root `internal/`.** `agentbroker/internal/` only shrinks; when
-   it is empty, the merge is over.
+3. **Shared code lives in the root `internal/`.** The agent broker's packages only shrink, each
+   merging into the server's of the same purpose; when none is left, the merge is over. Until
+   Phase 5 they were `agentbroker/internal/`, which Go's `internal` rule kept the server from
+   importing; since Phase 5's first step they are `internal/agents/`.
 4. **A change of data format ships with its migration**, and with a test that reads the old
    format.
 5. **What was fixed stays fixed.** The stack is Go and PostgreSQL. The console is an IBM 5250
@@ -407,10 +409,14 @@ settings of the same name, which mean the same thing in one process (the databas
 the bootstrap key, the listener, TLS, the deny list), and the agent broker's other seventy-one
 name nothing of the server's.
 
-1. **The agent broker's code joins the shared core.** Its packages move from
-   `agentbroker/internal/` to `internal/agents/`, unchanged but for their import paths, so that
-   `pam-server` can import them, which Go's `internal` rule forbade. `pam-broker` builds from
-   them as before; CI keeps each tree's gates, now by path.
+1. **The agent broker's code joins the shared core** (done, 2026-12-07). Its 37 packages moved
+   from `agentbroker/internal/` to `internal/agents/`, unchanged but for their import paths and
+   four test paths to `agentbroker/deploy/`, so that `pam-server` can import them, which Go's
+   `internal` rule forbade. `pam-broker` builds from them as before; `agentbroker/` keeps the
+   program, its deployment and its documents. CI keeps each tree's gates, now by path (the
+   server's `test` job and its `gosec` leave `internal/agents/` to the agent broker's jobs), and
+   the server's source scans (`archgen`, the reserved actors, the OCSF refusal classes) leave it
+   to the agent broker's own until Phase 6.
 2. **`pam-server` serves the agent broker.** With the agent broker's settings in its environment
    (`PAM_POLICY_FILE` turns it on, as in `pam-broker`), `pam-server` runs the agent broker's
    server in-process over the same database, vault and people: the MCP front door on `/mcp`,
@@ -516,6 +522,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`. |
 | 2026-12-07 | **Phase 5, planned in steps** from both programs' code: the agent broker's code joins the shared core; `pam-server` serves it; the server's broker gives way; one inventory. |
 | 2026-12-07 | **Phase 4 shipped: one identity.** Step 5: the server's sign-ins through a provider are proofs in the agent broker, and four-eyes knows the calls made for a person of a directory. |
 | 2026-12-07 | Phase 4, step 4: sign in once (`PAM_AGENT_BROKER_URL`, the portal's menu 43). Step 5 re-planned from the code: the server's sign-ins count as proofs in the agent broker, since one table would weaken the server's rule of one subject per name. |

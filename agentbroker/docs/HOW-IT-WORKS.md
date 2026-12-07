@@ -364,7 +364,7 @@ together.
   with 60 seconds of skew.
 - A bound agent has no key at all: its token-hash column holds the sentinel `bound:<id>`, which
   no SHA-256 can equal.
-- A credential may be bound to a key (`internal/dpop`, `api/dpop.go`): an agent
+- A credential may be bound to a key (`internal/agents/dpop`, `api/dpop.go`): an agent
   registered `dpop: required` with a public key, or a token carrying `cnf.jkt`. It then arrives
   as `Authorization: DPoP <credential>` with one `DPoP` header: a JWS typed `dpop+jwt`, signed
   by the key in its own header, naming the method, the URL (`PAM_OAUTH_RESOURCE`, else the
@@ -494,7 +494,7 @@ and answers both with the one refusal.
 
 ## 7. The policy engine
 
-`internal/policy/policy.go`. A YAML file of ordered rules (`deploy/policy.example.yaml`):
+`internal/agents/policy/policy.go`. A YAML file of ordered rules (`deploy/policy.example.yaml`):
 
 ```yaml
 rules:
@@ -570,7 +570,7 @@ about more than one call, each of which can only narrow:
 A what-if and the rehearsal use `Broker.DecideAt`, which judges against the record and the
 taint as they stood at a moment.
 
-**A second opinion, outside** (`broker/external.go` over `internal/authzen`). With
+**A second opinion, outside** (`broker/external.go` over `internal/agents/authzen`). With
 `PAM_AUTHZEN_URL` set, `decide` puts every call the engine did not deny to an AuthZEN policy
 decision point as well: one `POST` of `{subject, action: tools/call, resource: tool, context}`
 with the bearer from its token file and an `X-Request-ID`. A `true` leaves the engine's verdict
@@ -1070,7 +1070,7 @@ or `cancelled`. Nothing is asked through the task: the decision stays with the h
 rule. The same phase answers a call that failed for a missing per-user login, to a client that
 can open a URL, with `input_required` and the console's address (`api/elicit.go`).
 
-**On the approver's phone** (`api/backchannel.go` over `internal/ciba`). When an
+**On the approver's phone** (`api/backchannel.go` over `internal/agents/ciba`). When an
 issuer declares `signin: {backchannel: …}`, parking a call also queues one row per human a
 decision link would go to who has proven a subject at that issuer. A two-second tick claims
 the rows that are due, one replica each: it asks the provider to have that subject authenticate
@@ -1153,7 +1153,7 @@ the chain's `executed` row: `verified: true` means what is served is what the ch
 The read itself is written to the trail first; if that row cannot be written, the result is not
 served.
 
-### 12.4 Evidence packs (`internal/evidence`, `GET /api/audit/export`)
+### 12.4 Evidence packs (`internal/agents/evidence`, `GET /api/audit/export`)
 
 One signed file for a period: the chain rows with their links, the server's own verification of
 the whole chain at export time, the full arguments behind every digest, the primary trail, the
@@ -1168,9 +1168,9 @@ left out); that the head, and any head archived earlier, agree with the rows; th
 arguments hash to the digest the chain carries; and, with `-previous`, that this pack continues
 the one before it with no row between them.
 
-### 12.5 Streaming to a SIEM (`internal/siem`)
+### 12.5 Streaming to a SIEM (`internal/agents/siem`)
 
-The primary trail, mapped to OCSF (`internal/ocsf`: an API Activity, or a Detection Finding for
+The primary trail, mapped to OCSF (`internal/agents/ocsf`: an API Activity, or a Detection Finding for
 refusal-shaped events), shipped in batches to one sink: an HTTPS collector (NDJSON) or syslog
 over TLS. It never sits in a request's path: it runs on its own goroutine, and a SIEM that is
 down stops the cursor, not the broker.
@@ -1185,7 +1185,7 @@ down stops the cursor, not the broker.
 Sigma rules for the stream live in `deploy/detections/`, keyed on `api.operation`,
 the agent broker's action name; a test holds every name they use to the audit vocabulary.
 
-Separately, `internal/alert` posts security events to a webhook (JSON, Slack or Teams), signed
+Separately, `internal/agents/alert` posts security events to a webhook (JSON, Slack or Teams), signed
 with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
 an event that cannot be queued is counted and dropped rather than allowed to block an action.
 
@@ -1231,7 +1231,7 @@ stop is nobody's risk signal; and since the grants are checked first, a call by 
 held none is still `failed`, its own. The human who approves a parked call the stop refuses
 reads the record's reason, not the agent's.
 
-**Risk** (`internal/risk`). Not a model: a weighted count of what the record already attributes
+**Risk** (`internal/agents/risk`). Not a model: a weighted count of what the record already attributes
 to the agent over a rolling window (24 hours), so every point traces to rows.
 
 | Signal | Counted from | Weight |
@@ -1299,7 +1299,7 @@ agent, narrowed to tools it may call itself. The rules:
   (`delegations.for_user`). The child's `caller.user` and the `user:` of its rows come from the
   row, and a link minted under one user does not continue a chain minted under another (§5.4).
 
-### 14.4 Access reviews (`internal/review`)
+### 14.4 Access reviews (`internal/agents/review`)
 
 Ten rules computed on every read, so nothing is scheduled and nothing goes stale. Eight read the
 inventory: an idle agent, an orphaned agent (its owner is gone), a key with no expiry, an unused
@@ -1310,7 +1310,7 @@ A reviewer **certifies** a finding (it is hidden for one period, then returns) o
 which applies the suggestion through the same code path the inventory uses, so the trail reads
 the same either way.
 
-### 14.4.1 What each agent uses (`internal/activity`, `api/activity.go`, `api/idle.go`)
+### 14.4.1 What each agent uses (`internal/agents/activity`, `api/activity.go`, `api/idle.go`)
 
 **The activity map** groups the period's chain rows by call, so each call counts once, by the
 last outcome its rows give it, under its person, target, tool and rule. It lists every live
@@ -1365,7 +1365,7 @@ written to a record.
   administration listener only, for a human's own assistant under that human's token. Thirteen
   read-only tools that run what their REST twins run, behind the same capabilities. Nothing
   there approves, creates, changes or stops anything.
-- **The console** (`internal/web`): one embedded page, served with a strict Content-Security-
+- **The console** (`internal/agents/web`): one embedded page, served with a strict Content-Security-
   Policy and a per-request nonce, calling the REST API with the human's key.
 
 ## 15. Several replicas, one system
@@ -1524,18 +1524,18 @@ In this order, about a dozen files carry the whole mechanism:
 | To understand | Read |
 |---|---|
 | How it is wired | `cmd/pam-broker/main.go` (`run`), `cmd/pam-broker/custody.go` |
-| The front door | `internal/api/mcp_handlers.go`, `internal/mcp/session.go` |
-| The decision loop | `internal/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
-| Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`), `internal/api/tool_parked.go` |
-| The stops | `internal/api/killswitch.go`, `internal/api/target_stop.go` |
-| Policy | `internal/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
-| Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go`; a proof by sign-in: `internal/api/signin.go`, `internal/signin/signin.go` |
-| The vault | `../internal/vault/vault.go` (the server's), `internal/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
-| The record | `internal/auditchain/auditchain.go`, `internal/store/actions.go` |
-| One tool, start to finish | `internal/api/tool_ssh.go`, then `internal/sshexec/sshexec.go` |
-| The gateway | `internal/api/upstream.go`, `internal/api/oauth_login.go` |
-| Every route and its capability | `internal/api/server.go` (`routes`) |
-| The persistence contract | `internal/store/store.go`, `internal/store/pgstore/migrations/` |
+| The front door | `internal/agents/api/mcp_handlers.go`, `internal/agents/mcp/session.go` |
+| The decision loop | `internal/agents/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
+| Approval | `internal/agents/broker/park.go` (`park`, `Decide`, `Resume`), `internal/agents/api/tool_parked.go` |
+| The stops | `internal/agents/api/killswitch.go`, `internal/agents/api/target_stop.go` |
+| Policy | `internal/agents/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
+| Identity | `internal/agents/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/agents/auth/auth.go`; a proof by sign-in: `internal/agents/api/signin.go`, `internal/agents/signin/signin.go` |
+| The vault | `../internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
+| The record | `internal/agents/auditchain/auditchain.go`, `internal/agents/store/actions.go` |
+| One tool, start to finish | `internal/agents/api/tool_ssh.go`, then `internal/agents/sshexec/sshexec.go` |
+| The gateway | `internal/agents/api/upstream.go`, `internal/agents/api/oauth_login.go` |
+| Every route and its capability | `internal/agents/api/server.go` (`routes`) |
+| The persistence contract | `internal/agents/store/store.go`, `internal/agents/store/pgstore/migrations/` |
 
 Then the references: [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) §4 for every
 `PAM_*` variable, §5 for the full audit vocabulary, §6 for the invariants;
@@ -1546,6 +1546,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: four-eyes reads the server's sign-ins. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: `approvers:` admits roles and groups. |
 | 2026-12-07 | Phase 3: the migrations are one history, applied by the server's runner. |

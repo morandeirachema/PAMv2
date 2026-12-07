@@ -54,6 +54,11 @@ func TestEveryBuiltInActorIsReserved(t *testing.T) {
 				if strings.HasSuffix(d.Name(), "test") || d.Name() == "testdata" {
 					return filepath.SkipDir
 				}
+				// The agent broker's code (internal/agents since PAMv2's
+				// Phase 5) reserves its own actors' names (agents/auth.Reserved).
+				if filepath.Clean(path) == filepath.Join("..", "..", "internal", "agents") {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

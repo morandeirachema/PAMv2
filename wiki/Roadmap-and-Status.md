@@ -63,7 +63,8 @@ and the binary are last because they are the surface over all of it.
 
 1. Both programs work after every phase.
 2. Of two copies of the same thing, the stronger one wins and the weaker one is deleted.
-3. Shared code lives in the root `internal/`; `agentbroker/internal/` only shrinks.
+3. Shared code lives in the root `internal/`; the agent broker's packages (`internal/agents/`
+   since Phase 5) only shrink.
 4. A change of data format ships with its migration and a test that reads the old format.
 5. Go and PostgreSQL; a 5250 green-screen console; infrastructure as code.
 

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/evidence"
+	"github.com/morandeirachema/pamv2/internal/agents/auditchain"
+	"github.com/morandeirachema/pamv2/internal/agents/evidence"
 )
 
 // listFlag is a flag that may be given several times, each value possibly a

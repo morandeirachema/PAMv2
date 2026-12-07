@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/agents/auditchain"
+	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"github.com/morandeirachema/pamv2/internal/vault/vaulttest"
 )

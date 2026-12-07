@@ -30,7 +30,7 @@ flowchart LR
 | If you are changing… | Look in | Its docs |
 |---|---|---|
 | How people reach machines (SSH, databases, RDP, Kubernetes) | [`internal/`](internal) at the root | [`docs/`](docs) |
-| How AI agents call tools | [`agentbroker/internal/`](agentbroker/internal) | [`agentbroker/docs/`](agentbroker/docs) |
+| How AI agents call tools | [`internal/agents/`](internal/agents) | [`agentbroker/docs/`](agentbroker/docs) |
 | A deployment | `deploy/` or `agentbroker/deploy/` | The directory's README and the wiki's *Deployment* |
 | What a newcomer reads first | [`wiki/`](wiki), the root README | Held by `internal/releasedocs` |
 
