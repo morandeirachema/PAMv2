@@ -12,6 +12,20 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 7, step 2: one configuration (2026-12-07)
+
+**Changed**
+
+- Both programs read 16 settings (`config.SharedSettings`), and each now means one thing. In
+  `pam-server` the server's configuration reads them once and the agent broker takes their
+  values from it.
+- The server reads them trimmed of surrounding whitespace, as the agent broker did; its
+  booleans and integers are trimmed too.
+- The agent broker accepts the bootstrap keys the server accepts: a key under 16 characters on
+  the in-memory store, or with `PAM_ALLOW_WEAK_API_KEY=true`.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-7-step-2-one-configuration).
+
 ### Phase 7, step 1: `pam-server` takes the agent broker's flags (2026-12-07)
 
 **Added**

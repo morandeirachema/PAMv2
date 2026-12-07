@@ -713,14 +713,18 @@ fourth retires `pam-broker`.
    commands' code moves into the agent broker's `program` package (`CheckPolicy`,
    `RunMergePeople`, which names the binary to run next), beside `RunRewrap`, and both binaries
    call it until `pam-broker` retires.
-2. **One configuration.** Both programs read 16 settings: `PAM_API_KEY`, `PAM_AUDIT_HMAC_KEY`,
+2. **One configuration** (done, 2026-12-07). Both programs read 16 settings: `PAM_API_KEY`, `PAM_AUDIT_HMAC_KEY`,
    `PAM_COMMAND_DENY_FILE`, `PAM_DATABASE_URL`, `PAM_DEVICE_HEADER`, `PAM_K8S_CA_FILE`,
    `PAM_LISTEN_ADDR`, `PAM_LOG_FORMAT`, `PAM_LOG_LEVEL`, `PAM_MASTER_KEY`, `PAM_REQUIRE_HTTPS`,
    `PAM_SSH_KNOWN_HOSTS`, `PAM_TLS_CERT`, `PAM_TLS_KEY`, `PAM_TRUSTED_PROXY_HOPS` and
    `PAM_USER_TOKEN_TTL_HOURS`. In `pam-server` the server's configuration reads them once, and
    the agent broker takes their values from it. Where the two meant different things, the
-   server's meaning wins, and the upgrade note names each such setting. A test holds the list
-   to the code; the agent broker's other settings keep their meaning.
+   server's meaning wins, and the upgrade note names each such setting. A test holds the list to the code; the agent broker's other settings keep their meaning. As
+   built: `config.SharedSettings`; `pam-server`'s `takeShared`; the server reads the 16 trimmed
+   of surrounding whitespace (and its booleans and integers), as the agent broker always did; the
+   one difference in meaning was the bootstrap key's length, and the agent broker now follows
+   the server's rule (`config.ValidateBootstrapAPIKey`: a short key on the in-memory store or
+   with `PAM_ALLOW_WEAK_API_KEY`). `TestTheSharedSettingsMeanOneThing`.
 3. **One console.** `pam-server` serves the agent broker's console and API on its own listener,
    under one path. The person is signed in once, as since Phase 4, and the 5250 main menu offers
    every screen of both programs. The agent broker's own listener serves only `/mcp`, the
@@ -803,6 +807,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 2: one configuration (`config.SharedSettings`, `takeShared`, the server's bootstrap-key rule). |
 | 2026-12-07 | Phase 7, step 1: `pam-server -checkpolicy`, `-merge-people` and `-rewrap`, from the agent broker's `program` package. |
 | 2026-12-07 | Phase 7 planned from the code: five steps (the flags, one configuration, one console, one binary, `agentbroker/` gone). |
 | 2026-12-07 | **Phase 6 shipped.** Step 4c: one export, the evidence pack (`internal/evidence`) over the one trail, scoped; `pam-server -verify-export`; the old broker chain's head in the trail. |

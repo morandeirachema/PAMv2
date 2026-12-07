@@ -1489,6 +1489,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 2: `config.SharedSettings` (16), `sharedSetting` (trimmed), `takeShared` in `pam-server`; the agent broker follows `ValidateBootstrapAPIKey`. |
 | 2026-12-07 | Phase 6, step 4c: `internal/evidence` (moved; `Scope`, `CheckFile`), the server's pack export, `-verify-export`, `JoinFrozenChain`. |
 | 2026-12-07 | Phase 6, step 4b: `pam-server`'s `oneStream` (either program's settings, `siem.cursor`, `takeOverCursor`); the agent broker's `Options.SIEM`. |
 | 2026-12-07 | Phase 6, step 4a: `auditfwd` is the one SIEM engine (`Exporter`, `NewSyslog`, `NewHTTP`, `ServerSource`); `SwapSetting`. |

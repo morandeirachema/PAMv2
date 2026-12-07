@@ -484,3 +484,17 @@ An operator sees the refusal, and the audit store's health is what to check:
   `pam-broker`, in the same environment. `pam-broker`'s own flags keep working until it retires
   (step 4); scripts can move now.
 
+## Phase 7, step 2: one configuration
+
+- **Sixteen settings are read once.** `PAM_API_KEY`, `PAM_AUDIT_HMAC_KEY`,
+  `PAM_COMMAND_DENY_FILE`, `PAM_DATABASE_URL`, `PAM_DEVICE_HEADER`, `PAM_K8S_CA_FILE`,
+  `PAM_LISTEN_ADDR`, `PAM_LOG_FORMAT`, `PAM_LOG_LEVEL`, `PAM_MASTER_KEY`, `PAM_REQUIRE_HTTPS`,
+  `PAM_SSH_KNOWN_HOSTS`, `PAM_TLS_CERT`, `PAM_TLS_KEY`, `PAM_TRUSTED_PROXY_HOPS` and
+  `PAM_USER_TOKEN_TTL_HOURS` mean one thing in `pam-server`: the server reads them, and the agent
+  broker takes its values. `PAM_LISTEN_ADDR` is the server's listener; the agent broker's stays
+  `PAM_AGENT_BROKER_LISTEN_ADDR`.
+- **Surrounding whitespace is ignored** in those 16, and in every boolean and integer setting
+  of the server's. A value that ends in a newline, as a mounted secret often does, no longer
+  refuses the start or misses a match.
+- **The bootstrap key's rule is the server's** for both programs: at least 16 characters, unless
+  the store is in memory or `PAM_ALLOW_WEAK_API_KEY=true`.
