@@ -307,13 +307,19 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    `TestOneVocabularyChangesNoRight` holds every role the agent broker uses to the capabilities
    its matrix gave, and an admin's `/api/me` in either program now lists the same nine. The
    server's own broker keeps its agent keys under `manage_users` until Phase 5 replaces it.
-2. **Resolved one way.** The agent broker resolves a human key with the server's resolver
-   (`auth.Resolver`), whose `Principal` it takes (that gains the agent broker's approver
-   `groups`), over a directory that is still its own people in this step. So custom profiles,
-   a directory user's union of roles and the refusal of a token scoped to one ceremony (MFA
-   pending or enrolment, a tunnel, a terminal, a watch, a ticket, the extension) are the
-   server's code in both programs, and the agent broker's API checks a person's IP allowlist
-   as the server's does. Its bootstrap key and bootstrap-only mode stay its own deployment's.
+2. **Resolved one way** (done, 2026-12-07). The agent broker resolves a human key with the
+   server's resolver (`auth.Resolver`), whose `Principal` it takes (that gains the agent broker's
+   approver `Groups` and a `Bootstrap` mark), over a directory that is still its own people in
+   this step (`OwnPeople`, in the three roles it provisions, as before). So custom profiles, a
+   directory user's union of roles, a row's lock, deactivation and token expiry, and the refusal
+   of a token minted for one ceremony (MFA pending or enrolment, a tunnel, a terminal, a watch,
+   a ticket, the extension), or of the break-glass key's, are the server's code in both
+   programs. Both of the agent broker's human doors, the REST API and the administrators' MCP,
+   hold a person to their IP allowlist and, with `PAM_DEVICE_HEADER`, their device, as the
+   server's API does. Its bootstrap key and bootstrap-only mode stay its own deployment's. The
+   agent broker keeps matching a rule's `approvers:` against a person's name too
+   (`ApproverNames`); the server's own broker leaves names out, and step 3 decides for both.
+   `TestResolverIsTheServers` and `TestAPersonsNetworkAndDeviceHoldHere` hold it.
 3. **One table of people, merged with the operator's consent.** Reading both programs' code
    showed that merging people silently would widen rights: an administrator of the agent broker
    would become one of the server, able to reveal its secrets, and the server's administrators
@@ -442,6 +448,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 2: the agent broker resolves people with the server's resolver, and holds them to their networks and device. |
 | 2026-12-07 | **Phase 4 re-planned from the code:** people merge only with the operator's consent, because a silent merge would make each program's administrators administrators of the other; the agent broker first resolves people with the server's resolver, then the tables merge, then the consoles share a sign-in. |
 | 2026-12-07 | Phase 4, step 1: one vocabulary. The agent broker's roles and capabilities are the server's, which gains `manage_agents`. |
 | 2026-12-07 | **Phase 4, planned in steps** from both programs' code: one vocabulary, one table of people (a name both hold stops the move), sign in once through the shared tables and the server's session, one record of who proved which subject. |

@@ -293,14 +293,23 @@ The matrix for these roles:
 | auditor | read_inventory, read_audit |
 | agent | read_inventory, call_tool |
 
-`Principal{Name, Role, Groups, Bootstrap}`; `Can(cap)`; `ApproverGroups()` = name + role + groups. `Resolver.Resolve(ctx, key)` accepts the bootstrap
+`Principal` is the server's since PAMv2's Phase 4 (`Name`, `Role`, `Roles`, `Caps`, `Groups`,
+`Bootstrap`, the narrow scopes, `IPAllowlist`, `DeviceFingerprint`); `Can(cap)` and `IsAdmin()`
+are false for nil. `ApproverNames(p)` = name + every role or profile + groups, what a rule's
+`approvers:` is matched against here (the server's `ApproverGroups` leaves the name out).
+`Resolver.Resolve(ctx, key)` takes this program's bootstrap key itself (below) and resolves
+every other key with the server's `auth.Resolver`, over `OwnPeople` (this program's users, in
+the three roles it provisions, active and unrestricted) or, after `Over`, another directory and
+profile source; a principal of a narrow scope or of the break-glass key is refused. It accepts the bootstrap
 `PAM_API_KEY` (constant-time compare → admin) or a per-user token looked up by SHA-256.
 `TokenHash(s)` is the one hashing function for every bearer the agent broker stores.
 
 ### 2.4 `api` ✅ (admin REST; agent surface)
 
 `http.ServeMux` method patterns. `authz(cap, handler)` resolves `X-API-Key` (or
-`Authorization: Bearer` for human tokens), checks `principal.Can(cap)`, and sets the actor for
+`Authorization: Bearer` for human tokens), holds the person to their row's IP allowlist and,
+with `PAM_DEVICE_HEADER`, device (`passesSourceGates`, as the server's API; `humanAuth`, the
+administrators' MCP, does the same), checks `principal.Can(cap)`, and sets the actor for
 audit. Routes (final set grows per phase):
 
 | Route | Capability | Phase |
@@ -2387,6 +2396,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the chain (one limit across replicas; 0 = off) |
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed authentications per client address per minute on both surfaces; the window then refuses everything from that address with 429 (0 = off; per replica) |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Reverse-proxy hops you control; the client address is that entry from the end of `X-Forwarded-For` |
+| `PAM_DEVICE_HEADER` | unset | The header a trusted proxy sets to the client certificate's fingerprint (the server's setting); a person whose row binds a device is refused from any other |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | How long after a decision the agent may still collect its outcome |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | Policy file and deny list re-read interval (`policy.Watch`, `cmdguard.Watch`; 0 = off) |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
@@ -3016,6 +3026,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 2: people resolve through the server's resolver; the principal is the server's; both human doors check the IP allowlist and device; `PAM_DEVICE_HEADER`. |
 | 2026-12-07 | PAMv2 Phase 4, step 1: roles and capabilities are the server's (`internal/auth`); this program's matrix is deleted. |
 | 2026-12-07 | Phase 3: one migration history; this program's runner is the server's, as a second track. |
 | 2026-12-07 | Phase 3, step 4: `public.settings`, `OpenLegacyIn`, and the tests of the move and of a shared name. |
