@@ -1,4 +1,4 @@
-# PAMvMCP + hardened PostgreSQL. Copy .env.example to .env and fill the keys,
+# The agent broker + hardened PostgreSQL. Copy .env.example to .env and fill the keys,
 # then: docker compose up --build
 #
 # Two listeners: :8080 is administration (REST + console), :8443 is the MCP
@@ -52,7 +52,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      # sslmode=disable because the bundled Postgres has no certificate; PAMvMCP
+      # sslmode=disable because the bundled Postgres has no certificate; the agent broker
       # warns about it at start. Use verify-full against a real database.
       PAM_DATABASE_URL: postgres://pamvmcp:${PAM_DB_PASSWORD}@db:5432/pamvmcp?sslmode=disable
       PAM_MASTER_KEY: ${PAM_MASTER_KEY:?run `pam-broker -genkey` and set PAM_MASTER_KEY in .env}

@@ -1,5 +1,5 @@
 # EXAMPLE — apply this to a CLUSTER YOU REGISTER AS A k8s TARGET (Phase 40), not
-# to the one PAMvMCP runs in (unless it is the same cluster). It creates the
+# to the one the agent broker runs in (unless it is the same cluster). It creates the
 # service account whose token you vault as the target's bearer credential, with
 # exactly what the k8s_* tools can use: get/list on the kinds k8s_get reads,
 # get on pods/log, and patch on the workloads k8s_rollout_restart restarts.
@@ -7,7 +7,7 @@
 # have no path to them, and the token should hold no right to them either.
 #
 # One Role + RoleBinding per namespace you will grant (here: payments); the
-# grant's namespaces in PAMvMCP should match the RoleBindings. Split reader and
+# grant's namespaces in the agent broker should match the RoleBindings. Split reader and
 # restarter into two service accounts (two credentials, picked with the tools'
 # username argument) if only some agents may restart.
 #
@@ -26,7 +26,7 @@ kind: ServiceAccount
 metadata:
   name: pam-broker-tools
   namespace: pam-broker-tools
-automountServiceAccountToken: false # its token is vaulted in PAMvMCP, never mounted
+automountServiceAccountToken: false # its token is vaulted in the agent broker, never mounted
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -75,7 +75,7 @@ subjects:
 ---
 # Phase 60 — no standing token. Instead of vaulting pam-broker-tools' token, vault
 # the token of a minting service account whose only right is to create tokens
-# for pam-broker-tools; PAMvMCP then mints pam-broker-tools' token per call, for ten
+# for pam-broker-tools; the agent broker then mints pam-broker-tools' token per call, for ten
 # minutes, and never stores it:
 #   kubectl -n pam-broker-tools create token pam-broker-minter --duration=720h
 #   POST /api/targets/<id>/credentials {"kind":"k8s_token_request","username":"pam-broker-minter",

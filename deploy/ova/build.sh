@@ -2,7 +2,7 @@
 # Build the PAMv2 appliance OVA.
 #
 # Produces a VirtualBox/VMware-importable .ova containing Debian 13 (trixie),
-# PostgreSQL, the pam-server binary and the full PAMv1 source tree.
+# PostgreSQL, the pam-server binary and the full PAMv2 source tree.
 #
 # It needs NO root, NO VirtualBox and NO Packer — just QEMU, xorriso and the Go
 # toolchain. The install is unattended (debian-installer preseed); provisioning
@@ -194,7 +194,7 @@ kill "$http_pid" 2>/dev/null || true; unset http_pid
 # --- 6b. Boot the appliance and prove it works -------------------------------
 # The installer's late_command writes its own log inside the guest, so grepping
 # the install console for a success marker proves nothing. This does: boot the
-# built image and ask the running PAMv1 for its health.
+# built image and ask the running PAMv2 for its health.
 #
 # It runs against a THROWAWAY COPY-ON-WRITE OVERLAY, never the image we ship —
 # booting consumes first boot (keys get generated), and the OVA must leave that
@@ -228,7 +228,7 @@ kill "$vm_pid" 2>/dev/null || true
 wait "$vm_pid" 2>/dev/null || true
 if [[ $healthy -ne 1 ]]; then
 	tail -60 "${work}/firstboot-serial.log" 2>/dev/null | tr -d '\r' || true
-	die "the appliance booted but PAMv1 never answered /healthz — see ${work}/firstboot-serial.log"
+	die "the appliance booted but PAMv2 never answered /healthz — see ${work}/firstboot-serial.log"
 fi
 
 # --- 7. Convert to a stream-optimized VMDK ----------------------------------

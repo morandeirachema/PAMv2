@@ -1,4 +1,4 @@
-# PAMvMCP command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
+# The agent broker's command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
 # per line, matched against every ssh_exec, db_query and winrm_exec command
 # BEFORE any credential is opened (winrm_exec also against it lower-cased). A match is refused and audited as command.blocked. This is a tripwire
 # for the obviously destructive shape, not a containment boundary: policy
@@ -13,7 +13,7 @@
 \bwget\b.*\|\s*(ba)?sh\b
 \buserdel\b|\bpasswd\b
 # --- Windows (winrm_exec runs the same list, matched case-insensitively, after
-# PAMvMCP itself refuses cmd's ^ escape outside quotes, %VAR:...% editing,
+# The agent broker itself refuses cmd's ^ escape outside quotes, %VAR:...% editing,
 # cmd /v, PowerShell -EncodedCommand and backtick escapes, and control
 # characters: the constructs that make what runs differ from what is written) ---
 \bformat(\.com)?\s+[a-z]:
@@ -24,7 +24,7 @@
 \b(iex|invoke-expression)\b|frombase64string
 \breg(\.exe)?\s+(add|delete)\s+hklm\\
 # --- SQL (db_query runs the same list, on postgres and SQL Server alike;
-# PAMvMCP also refuses the server-side escape hatches itself — file/program
+# The agent broker also refuses the server-side escape hatches itself — file/program
 # access, dblink and OPENROWSET, backend signals, role changes — but the real
 # control is a least-privilege role) ---
 (?i)\bDROP\s+(DATABASE|SCHEMA|TABLE|ROLE|USER)\b
