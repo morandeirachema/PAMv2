@@ -393,3 +393,25 @@ fields may need a look:
   rotated key too, read from the same `signer_lineage` setting and key custody within a second.
   A lineage that cannot be read refuses the head (503) instead of signing with a stale key.
 
+## Phase 6, step 3b: the agent broker's rows in the one trail
+
+This concerns `pam-server` running the agent broker (`PAM_POLICY_FILE` set); `pam-broker` alone
+keeps its own trail until Phase 7.
+
+- **At the first start** the agent broker's trail joins the server's: the server's audit ids jump
+  above the agent broker's own (a gap in `audit_events.id` is expected), and one row,
+  `audit.trail_joined`, records where the agent broker's own `audit_events` and `chain_events`
+  end. Those two tables in its schema get no more rows and stay as they are: back them up with
+  the database, as before.
+- **Stop every replica of the earlier release before starting this one.** A replica still
+  running the earlier release would keep writing to the agent broker's own tables after the
+  join, where no reader looks.
+- **Its readers read across the join**: the console's audit and chain views, runs, the evidence
+  export, rates, budgets and risk windows read its own rows up to the join, then the one trail.
+  From the join on that includes the server's rows: the trail is one.
+- **Its SIEM stream** (`siem.cursor`) carries the one trail from the join on, the server's rows
+  and the tool calls included, as the server's forwarder does. If both are configured, keep one;
+  step 4 makes them one stream.
+- **`GET /api/audit/verify`** on the agent broker's listener answers `before` beside the
+  trail's verification: the chain it kept until the join (409 if either breaks).
+

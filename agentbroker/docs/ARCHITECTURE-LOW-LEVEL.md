@@ -2906,6 +2906,36 @@ both tables, credentials sealed again where their ids changed or their token is 
 tables' references remapped and their foreign keys pointed at `public`), then drops this schema's
 three tables; `InventoryMoved` is then true, and a store opened there knows it.
 
+### One trail in `pam-server` (PAMv2's Phase 6, step 3b)
+
+`internal/agents/store/trail` makes this program's audit trail the server's one trail when
+`Options.Trail` (the trail's `auditchain.Signers`) is given with `Options.Inventory`.
+`program.oneTrail` calls `trail.Open` after `oneInventory`. Once, under a leader lock
+(`pam_tjn`), it:
+
+1. lifts the server's audit ids above both of this program's tables (`ReserveAuditIDs`);
+2. appends the joining row, `audit.trail_joined`, with `broker_audit_before:<id>`,
+   `auditchain.JoinField` of the chain's head, and that head's `kid:`/`sig:` signed by the
+   trail's signer (`Chain.HeadOf`);
+3. on every later start, reads that row back.
+
+`trail.Over(own, srv, join)` then sends every audit and chain write to the server's store, and
+every reader reads `own` up to the join, then the trail from the joining row on (`fromJoin`):
+
+- `ListAuditAfter` (the SIEM stream) leaves `own` only when nothing is left after the cursor.
+- The windowed reads, `ListChainAfter` and `ListChainBetween`, page across the join.
+- The counts (`CountChainActions`, `CountAuditActions`) add both.
+- `FindChain` reads the trail, then `own`.
+- `ListRuns` counts a run that spans the join from both stores' rows. `own`'s runs are read once,
+  since nothing is added to them.
+
+The broker chains with `Options.Trail.Chain()` and the API signs under `Options.Trail`
+(`api.Options.Signers`). `api.Options.ChainBefore` is the chain kept until the join, under the
+same key. `GET /api/audit/verify` answers it as `before` (409 if either breaks), and the evidence
+export counts it in `verified`. The offline verifier (`evidence.verifyChain`, the `previous`
+check) takes a joining row as the link from the row it names (`auditchain.Joins`).
+`pgstore.TestTheTrailJoinsOnPostgres` holds the join in one database.
+
 ## 7. Testing
 
 - `vault`: round trip, AAD binding, tamper and version rejection, distinct tokens, bad master keys. ✅
@@ -3090,6 +3120,7 @@ three tables; `InventoryMoved` is then true, and a store opened there knows it.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 6, step 3b: `store/trail` (`Open`, `Over`), `program.oneTrail`, `Options.Trail`; `api.Options.Signers` and `ChainBefore` (`before` in verify); the pack verifier reads the join (`auditchain.Joins`); a denial settles a parked call in memory too. |
 | 2026-12-07 | PAMv2's Phase 6, step 3b: the signer lineage's sync is `auditchain.Signers` (`Server.signers`), in place of `syncSigner` and its cache; the server's trail follows the same lineage. |
 | 2026-12-07 | PAMv2 Phase 6, step 2: `ocsf` is the root's one mapping (`siem.OCSF`); a parked call is routine activity. |
 | 2026-12-07 | PAMv2 Phase 6, step 1: `auditchain` is the root's library; `store.ChainEvent` aliases its `Event`. |

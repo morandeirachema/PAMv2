@@ -12,6 +12,31 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 3b: the agent broker's rows in the one trail (2026-12-07)
+
+**Changed**
+
+- In `pam-server`, the agent broker's audit rows (the primary rows and the chain's) are rows of
+  the server's one trail. They are chained by its chain under one key and one signer.
+- The agent broker's own two tables stay as they were at the join, verifiable. One joining row
+  (`audit.trail_joined`), written at its first start, names where they end, with its chain's
+  head signed by the trail's signer.
+- The server's audit ids are lifted above the agent broker's own first, so every reader walks
+  one rising sequence: the SIEM stream, the evidence export, runs, rates, budgets and risk
+  windows. A run that spans the join is counted whole.
+- The agent broker's `GET /api/audit/verify` also answers `before`, the verification of the
+  chain it kept until the join.
+- An evidence pack across the join verifies offline: the joining row is the link from the last
+  row before it.
+- `pam-broker` alone keeps its own trail until Phase 7.
+
+**Fixed**
+
+- In memory, an approver's denial of a parked call counted as a denial but left the run with
+  one call pending; it now settles the call, as on PostgreSQL.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-3b-the-agent-brokers-rows-in-the-one-trail).
+
 ### Phase 6, step 3b, first part: one signer for the trail (2026-12-07)
 
 **Changed**
