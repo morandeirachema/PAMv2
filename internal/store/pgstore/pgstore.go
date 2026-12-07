@@ -1393,9 +1393,9 @@ func (s *PGStore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
 func (s *PGStore) GetAuditHead(ctx context.Context) (*store.AuditEvent, error) {
 	var e store.AuditEvent
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, ts, actor, action, detail, prev_hash, hmac
+		`SELECT `+auditReadCols+`, prev_hash, hmac
 		 FROM audit_events WHERE chain = 1 ORDER BY id DESC LIMIT 1`).
-		Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail, &e.PrevHash, &e.HMAC)
+		Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail, &e.OnBehalfOf, &e.Scope, &e.SessionID, &e.Client, &e.Chain, &e.PrevHash, &e.HMAC)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -1442,7 +1442,7 @@ func (s *PGStore) VerifyAuditChain(ctx context.Context) (bool, int64, error) {
 func (s *PGStore) ListAudit(ctx context.Context, limit int) ([]store.AuditEvent, error) {
 	limit = store.ClampAuditLimit(limit)
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, ts, actor, action, detail
+		`SELECT `+auditReadCols+`
 		 FROM audit_events ORDER BY id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -1668,7 +1668,7 @@ func (s *PGStore) ExportAudit(ctx context.Context, since, until time.Time) ([]st
 		until = time.Now()
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, ts, actor, action, detail
+		`SELECT `+auditReadCols+`
 		 FROM audit_events
 		 WHERE ($1::timestamptz IS NULL OR ts >= $1) AND ts < $2
 		 ORDER BY id ASC`, nullableTime(since), until.UTC())
@@ -1688,7 +1688,7 @@ func (s *PGStore) ExportAuditActions(ctx context.Context, since, until time.Time
 		until = time.Now()
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, ts, actor, action, detail
+		`SELECT `+auditReadCols+`
 		 FROM audit_events
 		 WHERE ($1::timestamptz IS NULL OR ts >= $1) AND ts < $2 AND action = ANY($3)
 		 ORDER BY id ASC`, nullableTime(since), until.UTC(), actions)
@@ -1739,9 +1739,9 @@ func (s *PGStore) AuditActivityByActor(ctx context.Context, since, until time.Ti
 func (s *PGStore) LatestAuditByAction(ctx context.Context, action string) (*store.AuditEvent, error) {
 	var e store.AuditEvent
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, ts, actor, action, detail FROM audit_events
+		`SELECT `+auditReadCols+` FROM audit_events
 		 WHERE action = $1 ORDER BY id DESC LIMIT 1`, action).
-		Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail)
+		Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail, &e.OnBehalfOf, &e.Scope, &e.SessionID, &e.Client, &e.Chain)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -1758,7 +1758,7 @@ func (s *PGStore) AuditSince(ctx context.Context, afterID int64, limit int) ([]s
 		limit = 500
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, ts, actor, action, detail
+		`SELECT `+auditReadCols+`
 		 FROM audit_events
 		 WHERE id > $1
 		 ORDER BY id ASC
@@ -1805,7 +1805,7 @@ func (s *PGStore) FindAuditEvents(ctx context.Context, action, substr string, li
 	}
 	quoted := likeLiteral(substr)
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, ts, actor, action, detail
+		`SELECT `+auditReadCols+`
 		 FROM audit_events
 		 WHERE action = $1 AND detail LIKE '%' || $2 || '%'
 		 ORDER BY id ASC
@@ -3457,9 +3457,14 @@ func scanSetting(row pgx.CollectableRow) (store.Setting, error) {
 // when a column is added — the exact shape the review flagged as most at risk.
 func scanAuditEvent(row pgx.CollectableRow) (store.AuditEvent, error) {
 	var e store.AuditEvent
-	err := row.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail)
+	err := row.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail, &e.OnBehalfOf, &e.Scope, &e.SessionID, &e.Client, &e.Chain)
 	return e, err
 }
+
+// auditReadCols are the columns scanAuditEvent reads: the row, the chain
+// library's columns and the chain it is in (PAMv2's Phase 6), as memstore
+// returns them.
+const auditReadCols = `id, ts, actor, action, detail, on_behalf_of, scope, session_id, client, chain`
 
 // scanBrokerAudit maps one result row into a store.BrokerAuditEvent.
 func scanBrokerAudit(row pgx.CollectableRow) (store.BrokerAuditEvent, error) {
