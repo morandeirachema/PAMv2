@@ -12,6 +12,21 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5, step 3: the agent broker reaches the server's targets through its door (2026-12-07)
+
+**Added**
+
+- In `pam-server`, the agent broker's `ssh_exec` and `winrm_exec` reach the server's targets:
+  a target the agent broker does not hold, and the server does for that agent, is handed to the
+  server's own agent tool (`AgentDoor`), with every gate the server applies to an agent (grants
+  and safes, protocol policy, access requests, required reasons, credential-scoped grants,
+  vendor contracts, the command guard, live supervision, recordings), inside the agent broker's
+  policy, approvals and chain. A person's approval of the call stands in for an access request.
+  Only a grant that names the agent or the agent role reaches a server target; a name both
+  inventories hold is refused.
+
+
+
 ### Phase 5, step 2: `pam-server` serves the agent broker (2026-12-07)
 
 **Added**
