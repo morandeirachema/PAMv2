@@ -641,11 +641,37 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       (`credential.use`, `op:winrm`, as the REST endpoint writes it; before, the command ran and
       only its output was withheld), and `-rotate-kek` (`vault.kek_rotation_started` before any
       secret is opened; its rows are the one trail's, where until now they were unchained).
-4. **One stream and one export.** One stream to a SIEM over the one trail, with both programs'
-   formats (OCSF, JSON, CEF, LEEF) and transports, from one replica after one cursor; and one
-   export, a scoped slice that is also a signed pack, verified offline. Of each two copies of a
-   feature the stronger wins. `pam-broker` alone keeps its own trail until Phase 7, as it keeps
-   its inventory.
+4. **One stream and one export** (re-planned from the code, 2026-12-07). The server streams its
+   trail with `internal/auditfwd`. It renders each row as RFC 5424, CEF or LEEF and sends it over
+   UDP, TCP or TLS. Its cursor is a setting, advanced after each write under a leader lock.
+
+   The agent broker streams with `internal/agents/siem`. It sends OCSF batches to an HTTPS
+   collector or over syslog on TLS, at least once with the row id to de-duplicate on. A lease and
+   a compare-and-swap cursor in the settings make one replica the exporter. It backs off on
+   failures, alerts on lag, answers `GET /api/siem/status` and records its own rows.
+
+   The server's export (`GET /api/audit/export`) is a scoped slice (period, actor, action), as
+   JSON or CSV with its digest. The agent broker's (`GET /api/audit/export?from=&to=` on its
+   listener) is an evidence pack: the period's chain rows and trail rows, the arguments behind
+   every call, the signed head and the lineage, signed and checked offline
+   (`pam-broker -verify-export`). Of each pair the stronger wins, and the other's reach joins it:
+   a. **One engine.** The agent broker's engine wins and moves into `internal/auditfwd`, the
+      server's package of the same purpose, over a source of its own. The server's store gains
+      `SwapSetting`, the compare-and-swap the lease and cursor need. The server's renderings
+      (RFC 5424, CEF, LEEF) and transports (UDP, TCP, TLS) become one syslog sink with the
+      agent broker's (OCSF over TLS), beside its HTTPS sink. Both programs stream with it, each
+      as before: the server from `PAM_AUDIT_FORWARD_*`, the agent broker from `PAM_SIEM_*`, and
+      `internal/agents/siem` keeps only what binds the engine to the agent broker's store.
+   b. **One stream.** In `pam-server` one exporter streams the one trail, set by either
+      program's settings (both at once refuse the start). Its one cursor is the agent broker's
+      key, taken over from the server forwarder's when it had one. `GET /api/siem/status`
+      answers from it, and the agent broker there runs no exporter of its own. `pam-broker`
+      alone keeps its own until Phase 7.
+   c. **One export.** The evidence pack wins. It becomes the export of the one trail, scoped as
+      the server's export is (period, actor, action), signed by the trail's signer. JSON and CSV
+      are renderings of the same rows. The offline verifier moves to the root
+      (`internal/evidence`), and `pam-server -verify-export` checks a pack as
+      `pam-broker -verify-export` does.
 
 ## Phase 7 — One program ⬜
 
@@ -725,6 +751,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6's fourth step re-planned from the code: one engine, one stream, one export (a, b, c). |
 | 2026-12-07 | Phase 6, step 3c: the intent before the action on the server's paths; step 3, one trail, done. |
 | 2026-12-07 | Phase 6, step 3b done: the agent broker's rows are the one trail's in `pam-server` (`trail.Open`, `trail.Over`, the joining row); its readers read its own tables, then the trail. |
 | 2026-12-07 | Phase 6, step 3b, first part: one signer. `auditchain.Signers` keeps both programs' chains signing under the agent broker's lineage; the server's head answers it. |
