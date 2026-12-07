@@ -63,6 +63,11 @@ const (
 
 	NameBrokerAuditKey      = "broker_audit_key"
 	NameBrokerAuditSignSeed = "broker_audit_sign_seed"
+	// NameTrailKey and NameTrailSignSeed are the one audit trail's HMAC key
+	// and head signer (PAMv2's Phase 6), under the names the agent broker's
+	// chain has always kept them, so that both programs chain with one.
+	NameTrailKey      = "audit_hmac_key"
+	NameTrailSignSeed = "audit_sign_seed"
 )
 
 // Store is the slice of the store this package needs.

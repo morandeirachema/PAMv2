@@ -500,28 +500,82 @@ func buildVault(cfg *config.Config, log *slog.Logger) (*vault.Vault, error) {
 // fail loud rather than silently run unchained — and the sign seed requires the
 // HMAC key (a checkpoint needs a chain). It returns the parsed signing key (nil
 // when unconfigured).
-func enableAuditChain(cfg *config.Config, st store.Store, log *slog.Logger) (ed25519.PrivateKey, error) {
+
+// enableKeyedChain keeps the server's keyed chain from before PAMv2's Phase 6
+// verifiable: PAM_AUDIT_HMAC_KEY, when set, is the key its rows were written
+// under (GET /api/audit/verify, "before"). Nothing is written into it any more.
+func enableKeyedChain(cfg *config.Config, st store.Store, log *slog.Logger) error {
 	if cfg.AuditHMACKey == "" {
-		if cfg.AuditSignSeed != "" {
-			return nil, fmt.Errorf("PAM_AUDIT_SIGN_SEED requires PAM_AUDIT_HMAC_KEY (checkpoints need the chain)")
-		}
-		return nil, nil
+		return nil
 	}
-	ak, derr := base64.StdEncoding.DecodeString(cfg.AuditHMACKey)
-	if derr != nil || len(ak) != auditchain.KeySize {
-		return nil, fmt.Errorf("PAM_AUDIT_HMAC_KEY must be base64 of %d bytes", auditchain.KeySize)
+	ak, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.AuditHMACKey))
+	if err != nil || len(ak) != auditchain.KeySize {
+		return fmt.Errorf("PAM_AUDIT_HMAC_KEY must be base64 of %d bytes", auditchain.KeySize)
 	}
 	st.EnableAuditChain(ak)
-	log.Info("primary audit trail is tamper-evident (HMAC-chained)")
-	if cfg.AuditSignSeed == "" {
-		return nil, nil
+	log.Info("the keyed audit chain written before the one trail is verifiable")
+	return nil
+}
+
+// openTrail chains the audit trail always, with the chain library (PAMv2's
+// Phase 6). Its keys are the ones in shared custody under the names the agent
+// broker's chain keeps them (audit_hmac_key, audit_sign_seed), so that both
+// programs chain with one key; when custody has none yet, PAM_AUDIT_HMAC_KEY
+// and PAM_AUDIT_SIGN_SEED seed it if set, and are generated once if not. The
+// trail opens with a row naming the head of the keyed chain before it.
+func openTrail(ctx context.Context, cfg *config.Config, st store.Store, v *vault.Vault, log *slog.Logger) (*auditchain.Chain, error) {
+	// An explicit value is checked before it can seed custody, where a
+	// malformed one would stay.
+	if s := strings.TrimSpace(cfg.AuditSignSeed); s != "" {
+		if _, err := auditchain.ParseSignSeedText(s); err != nil {
+			return nil, fmt.Errorf("PAM_AUDIT_SIGN_SEED must be base64 of %d bytes", ed25519.SeedSize)
+		}
 	}
-	seed, serr := base64.StdEncoding.DecodeString(cfg.AuditSignSeed)
-	if serr != nil || len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("PAM_AUDIT_SIGN_SEED must be base64 of %d bytes", ed25519.SeedSize)
+	keyText, err := trailKey(ctx, st, v, keycustody.NameTrailKey, cfg.AuditHMACKey, auditchain.GenerateKeyText, log)
+	if err != nil {
+		return nil, err
 	}
-	log.Info("audit-chain checkpoints are signed (GET /api/audit/head)")
-	return ed25519.NewKeyFromSeed(seed), nil
+	key, err := auditchain.ParseKeyText(keyText)
+	if err != nil {
+		return nil, fmt.Errorf("the audit trail's key in custody: %w", err)
+	}
+	seedText, err := trailKey(ctx, st, v, keycustody.NameTrailSignSeed, cfg.AuditSignSeed, auditchain.GenerateSignSeedText, log)
+	if err != nil {
+		return nil, err
+	}
+	signKey, err := auditchain.ParseSignSeedText(seedText)
+	if err != nil {
+		return nil, fmt.Errorf("the audit trail's signer in custody: %w", err)
+	}
+	c, err := auditchain.New(key, signKey, st)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.OpenTrail(ctx, st, c); err != nil {
+		return nil, err
+	}
+	log.Info("the audit trail is chained (GET /api/audit/verify, /api/audit/head)", "signer", auditchain.KeyID(c.PublicKey()))
+	return c, nil
+}
+
+// trailKey is the value in shared custody under name: the one there, or,
+// when there is none, seed (an explicit setting) or a generated one, put there.
+func trailKey(ctx context.Context, st store.Store, v *vault.Vault, name, seed string, gen func() (string, error), log *slog.Logger) (string, error) {
+	seed = strings.TrimSpace(seed)
+	stored, adopted, err := keycustody.Ensure(ctx, st, v, name, "", func() ([]byte, error) {
+		if seed != "" {
+			return []byte(seed), nil
+		}
+		s, err := gen()
+		return []byte(s), err
+	})
+	if stored == nil {
+		return "", fmt.Errorf("the audit trail's key custody (%s): %w", name, err)
+	}
+	if !adopted {
+		log.Info("the audit trail's key is in shared custody", "name", name)
+	}
+	return strings.TrimSpace(string(stored)), nil
 }
 
 // startSessionBuses wires the three cross-replica buses that share one custody
@@ -871,9 +925,13 @@ func run() error {
 	}
 	defer st.Close()
 
-	// Optional tamper-evidence on the primary audit trail (HMAC chain + signed
-	// checkpoints); nil signing key when unconfigured.
-	auditSignKey, err := enableAuditChain(cfg, st, log)
+	// The audit trail is chained always (PAMv2's Phase 6): the one trail, with
+	// the chain library, under keys both programs share; and
+	// PAM_AUDIT_HMAC_KEY, when set, still verifies the keyed chain before it.
+	if err := enableKeyedChain(cfg, st, log); err != nil {
+		return err
+	}
+	trail, err := openTrail(ctx, cfg, st, v, log)
 	if err != nil {
 		return err
 	}
@@ -1330,7 +1388,7 @@ func run() error {
 		RADIUS:                  radiusAuth,
 		RADIUSSecondFactor:      cfg.RADIUSMode == "second_factor",
 		Reconfigure:             reconfigure,
-		AuditSignKey:            auditSignKey,
+		AuditTrail:              trail,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
 		AgentBrokerURL:          cfg.AgentBrokerURL,
@@ -1416,7 +1474,7 @@ func run() error {
 	go handler.RunRetentionWorker(ctx, time.Duration(cfg.RetentionIntervalHours)*time.Hour, api.RetentionPolicy{
 		RecordingDays: cfg.RecordingRetentionDays,
 		AuditDays:     cfg.AuditRetentionDays,
-		AuditChained:  cfg.AuditHMACKey != "",
+		AuditChained:  true, // the one trail is chained always (PAMv2's Phase 6): archived, never pruned by itself
 		ArchiveDir:    cfg.RetentionArchiveDir,
 	})
 	// SIEM audit forwarding (Phase 35): stream every audit event to a collector.
