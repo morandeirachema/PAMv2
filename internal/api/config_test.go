@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestConfigOverrides covers the /api/config admin surface: set/list/delete
@@ -54,7 +55,13 @@ func TestConfigOverrides(t *testing.T) {
 // the IaC export: overrides render as env/Helm/Terraform, and secret values are
 // never emitted in plaintext.
 func TestConfigEffectiveAndIaC(t *testing.T) {
-	srv, _ := newTestServerOpts(t, nil, api.Options{})
+	srv, st := newTestServerOpts(t, nil, api.Options{})
+
+	// A row the agent broker keeps in the shared table (PAMv2's Phase 3) is
+	// runtime state, not configuration, and no export carries it.
+	if err := st.PutSetting(t.Context(), &store.Setting{Key: "killswitch", Value: `{"engaged":false}`}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Seed a plain and a secret override.
 	for k, v := range map[string]string{"PAM_LDAP_URL": "ldaps://dc.example.com", "PAM_LDAP_BIND_PASSWORD": "sup3r-secret"} {
@@ -77,6 +84,11 @@ func TestConfigEffectiveAndIaC(t *testing.T) {
 	}
 	if strings.Contains(envStr, "sup3r-secret") {
 		t.Fatal("secret plaintext leaked in env export")
+	}
+	for _, format := range []string{"env", "helm", "terraform"} {
+		if _, out := do(t, srv, http.MethodGet, "/api/config/iac?format="+format, testAPIKey, nil); strings.Contains(string(out), "killswitch") {
+			t.Fatalf("the %s export carries the agent broker's runtime state: %s", format, out)
+		}
 	}
 
 	// helm export references a secretKeyRef for the secret; terraform emits locals.
