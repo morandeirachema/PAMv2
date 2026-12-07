@@ -401,7 +401,7 @@ func validate(is Issuer) error {
 		return fmt.Errorf("jwtid: issuer %q needs exactly one of jwks_url or jwks_file", is.Issuer)
 	}
 	if strings.TrimSpace(is.Audience) == "" {
-		return fmt.Errorf("jwtid: issuer %q needs `audience`: a token must be minted for PAMvMCP, not for anything that issuer signs", is.Issuer)
+		return fmt.Errorf("jwtid: issuer %q needs `audience`: a token must be minted for the agent broker, not for anything that issuer signs", is.Issuer)
 	}
 	switch is.Scopes {
 	case "", ScopesEnforce, ScopesIgnore:
@@ -1056,7 +1056,7 @@ func (st *issuerState) keyAge() time.Duration {
 // longer) publish; called with the keys as they stand.
 func unknownKey(st *issuerState, kid string) error {
 	if st.keys != nil && len(st.keys) == 0 {
-		return fmt.Errorf("%w: the issuer publishes no key PAMvMCP can use", ErrInvalid)
+		return fmt.Errorf("%w: the issuer publishes no key the agent broker can use", ErrInvalid)
 	}
 	return fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
 }

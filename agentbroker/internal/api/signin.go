@@ -190,7 +190,7 @@ func (s *Server) startProof(w http.ResponseWriter, r *http.Request) {
 	}
 	c, ok := v.SignIn(in.Issuer)
 	if !ok {
-		writeError(w, http.StatusConflict, "issuer declares no signin: PAMvMCP is not a client there")
+		writeError(w, http.StatusConflict, "issuer declares no signin: the agent broker is not a client there")
 		return
 	}
 	prov, err := signin.Discover(ctx, c)
@@ -318,7 +318,7 @@ func (s *Server) signinCallback(w http.ResponseWriter, r *http.Request) {
 		if h, herr := s.store.UserBySubject(ctx, st.Issuer, sub); herr == nil {
 			holder = "user " + h.Username
 		}
-		fail(http.StatusConflict, "proven-by-another: "+holder, "That account at the identity provider is already proven by "+holder+" of PAMvMCP. Nothing was bound. An administrator can remove that binding if it is wrong.")
+		fail(http.StatusConflict, "proven-by-another: "+holder, "That account at the identity provider is already proven by "+holder+" of PAMv2. Nothing was bound. An administrator can remove that binding if it is wrong.")
 		return
 	case err != nil:
 		fail(http.StatusServiceUnavailable, "store: "+err.Error(), "The proof could not be stored. Nothing was bound.")
@@ -381,16 +381,16 @@ func (s *Server) signinPage(w http.ResponseWriter, status int, d signinPageData)
 
 var signinPageTmpl = template.Must(template.New("signin").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>PAMvMCP - Prove sign-in</title>
+<meta name="referrer" content="no-referrer"><title>PAMv2 agent broker - Prove sign-in</title>
 <style nonce="{{.Nonce}}">
 body{background:#000;color:#3f3;font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px}
 main{max-width:780px}h1{font-size:15px;color:#fff;margin:0 0 4px}.sub{color:#7fdbff;margin:0 0 14px}
 .err{color:#f55}.done{color:#fff}a{color:#7fdbff}
 </style></head><body><main>
-<h1>PAMVMCP  PROVE SIGN-IN</h1>
+<h1>PAMV2 BROKER  PROVE SIGN-IN</h1>
 {{if .Error}}<p class="err">{{.Error}}</p>
 {{else if .Done}}<p class="done">Proven: {{.User}} is {{.Subject}} at {{.Issuer}}.</p>
-<p class="sub">{{if eq .Outcome "upgraded"}}An administrator had stated this binding; it is now proven.{{else if eq .Outcome "again"}}You had proven it before; the proof is renewed.{{else if eq .Outcome "replaced"}}Another PAMvMCP user had been stated as this account; the binding is now yours, and that is on record.{{else}}The binding is new.{{end}} You may not approve the calls made for this account.</p>{{end}}
+<p class="sub">{{if eq .Outcome "upgraded"}}An administrator had stated this binding; it is now proven.{{else if eq .Outcome "again"}}You had proven it before; the proof is renewed.{{else if eq .Outcome "replaced"}}Another PAMv2 user had been stated as this account; the binding is now yours, and that is on record.{{else}}The binding is new.{{end}} You may not approve the calls made for this account.</p>{{end}}
 <p><a href="../../">Return to the console</a></p>
 </main></body></html>
 `))

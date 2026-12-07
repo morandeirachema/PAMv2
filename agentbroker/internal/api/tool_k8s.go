@@ -171,7 +171,7 @@ func (t *k8sGetTool) Name() string { return "k8s_get" }
 func (t *k8sGetTool) Description() string {
 	return "Read from a granted k8s target, in a namespace its grant names: one object by name, or one page of a kind " +
 		"(optional label_selector of key, !key, key=value or key!=value terms; limit 1-500, default 100). kind is one of " +
-		strings.Join(k8s.ReadableKinds(), ", ") + "; secrets are never readable. PAMvMCP authenticates with the vaulted " +
+		strings.Join(k8s.ReadableKinds(), ", ") + "; secrets are never readable. PAMv2 authenticates with the vaulted " +
 		"service-account token; the agent receives the objects without managedFields, never the token."
 }
 func (t *k8sGetTool) InputSchema() map[string]string {
@@ -319,7 +319,7 @@ func (t *k8sRolloutRestartTool) Name() string { return "k8s_rollout_restart" }
 func (t *k8sRolloutRestartTool) Description() string {
 	return "Restart a workload on a granted k8s target, in a namespace its grant names, the way kubectl rollout restart does: " +
 		"kind is " + strings.Join(k8s.RestartableKinds(), ", ") + ". The pod template is annotated with the time and the " +
-		"PAMvMCP call id, so the cluster names the call that rolled it; the agent never receives the token."
+		"PAMv2 call id, so the cluster names the call that rolled it; the agent never receives the token."
 }
 func (t *k8sRolloutRestartTool) InputSchema() map[string]string {
 	return map[string]string{"target": "string", "namespace": "string", "kind": "string", "name": "string", "username": "string?"}

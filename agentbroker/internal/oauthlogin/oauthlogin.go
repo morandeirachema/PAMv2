@@ -343,7 +343,7 @@ func consentURL(raw string) error {
 // fallback that revision keeps for servers without metadata documents.
 func (f *Finder) Register(ctx context.Context, srv *Server, redirectURI, name string) (oauthcc.Client, error) {
 	if srv.RegisterURL == "" {
-		return oauthcc.Client{}, errors.New("oauthlogin: the authorization server has no registration endpoint; register PAMvMCP there and supply the client id")
+		return oauthcc.Client{}, errors.New("oauthlogin: the authorization server has no registration endpoint; register the agent broker there and supply the client id")
 	}
 	ask := map[string]any{
 		"client_name": name, "redirect_uris": []string{redirectURI},

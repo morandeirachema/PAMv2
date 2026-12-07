@@ -47,7 +47,7 @@ func (s *Server) scopeChallenged(ctx context.Context, actor string, target *stor
 	s.alert(ctx, store.ActionOAuthScopeChallenged, actor, fmt.Sprintf("upstream %s needs scope %q its login lacks", target.Name, scope))
 	who := "an administrator must start the login on " + target.Name + " again"
 	if c.ForUser != "" {
-		who = fmt.Sprintf("the user connects it again from the PAMvMCP console (POST /api/me/logins {\"target\": %q})", target.Name)
+		who = fmt.Sprintf("the user connects it again from the agent broker's console (POST /api/me/logins {\"target\": %q})", target.Name)
 	}
 	if scope == "" {
 		return fmt.Errorf("the upstream %s says the login lacks a scope and names none: %s, asking for the scope it needs", target.Name, who)

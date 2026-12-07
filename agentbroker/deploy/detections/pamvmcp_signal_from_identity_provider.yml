@@ -1,10 +1,10 @@
-title: "PAMvMCP acted on a Shared Signals event from the identity provider"
+title: "PAMv2 acted on a Shared Signals event from the identity provider"
 id: f424b656-0851-41cd-9f74-b7fb4d910d9c
 status: experimental
-description: "An identity provider revoked a session, changed a credential, or disabled or purged an account, and PAMvMCP refused the tokens it concerns, withdrew their parked calls and revoked their delegations."
+description: "An identity provider revoked a session, changed a credential, or disabled or purged an account, and the agent broker refused the tokens it concerns, withdrew their parked calls and revoked their delegations."
 references:
   - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
-author: PAMvMCP
+author: PAMv2
 date: 2026-12-01
 tags:
   - attack.persistence

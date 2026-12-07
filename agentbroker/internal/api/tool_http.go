@@ -26,7 +26,7 @@ func (t *httpCallTool) Name() string { return "http_call" }
 func (t *httpCallTool) Description() string {
 	return "Make one HTTP request to a granted http target: method (GET, HEAD, POST, PUT, PATCH, DELETE), an absolute path " +
 		"the target's allow list names, optional query (a=1&b=2), body and content_type. Path and query are taken only in " +
-		"canonical form (percent-escapes upper-case and only where needed, query keys sorted); a refusal names it. PAMvMCP injects the vaulted " +
+		"canonical form (percent-escapes upper-case and only where needed, query keys sorted); a refusal names it. PAMv2 injects the vaulted " +
 		"credential; the agent receives status, a few headers, body (JSON decoded) and truncated, never the credential. " +
 		"Redirects are returned, not followed."
 }

@@ -607,7 +607,7 @@ func (s *Server) renderLinkPage(w http.ResponseWriter, status int, d linkPageDat
 
 var linkPageTmpl = template.Must(template.New("link").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>PAMvMCP - Decide a parked call</title>
+<meta name="referrer" content="no-referrer"><title>PAMv2 agent broker - Decide a parked call</title>
 <style nonce="{{.Nonce}}">
 body{background:#000;color:#3f3;font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px}
 main{max-width:780px}h1{font-size:15px;color:#fff;margin:0 0 4px}.sub{color:#7fdbff;margin:0 0 14px}
@@ -618,11 +618,11 @@ label{display:block;color:#7fdbff}textarea{width:100%;box-sizing:border-box;back
 button{background:#000;color:#fff;border:1px solid #3f3;font:inherit;padding:4px 14px;margin:10px 10px 0 0;cursor:pointer}
 .warn{color:#fd0}.err{color:#f55}.done{color:#fff}
 </style></head><body><main>
-<h1>PAMVMCP  DECIDE PARKED CALL</h1>
+<h1>PAMV2 BROKER  DECIDE PARKED CALL</h1>
 {{if .Error}}<p class="err">{{.Error}}</p>
 {{else if .Done}}<p class="done">{{.Done}}</p><p class="sub">This link is spent. The agent collects the outcome with its resume token.</p>
 {{else}}{{with .View}}<p class="sub">You are deciding as <b>{{.Approver}}</b>. This link works once.</p>
-<dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .User}}<dt>For user</dt><dd>{{.User}}{{if .UserAccount}} (PAMvMCP user {{.UserAccount}}){{end}}</dd>{{end}}{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
+<dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .User}}<dt>For user</dt><dd>{{.User}}{{if .UserAccount}} (PAMv2 user {{.UserAccount}}){{end}}</dd>{{end}}{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
 <dt>Tool</dt><dd>{{.Tool}}</dd>{{if .AgentPurpose}}<dt>Registered purpose</dt><dd>"{{.AgentPurpose}}"</dd>{{end}}{{if .Rule}}<dt>Rule</dt><dd>{{.Rule}}</dd>{{end}}{{if .Reason}}<dt>Rule reason</dt><dd>{{.Reason}}</dd>{{end}}
 <dt>Call</dt><dd>{{.CallID}}</dd><dt>Expires</dt><dd>{{.ExpiresAt.UTC.Format "2006-01-02 15:04:05 MST"}}</dd></dl>
 {{with .Plan}}<p>Plan, in the agent's own words: "{{.Purpose}}"</p><p class="sub">For {{.Minutes}} minute(s) once approved. Each step this approval covers runs once, when the agent calls it exactly as written here, under your name.</p>

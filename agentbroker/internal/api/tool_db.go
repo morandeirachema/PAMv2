@@ -28,7 +28,7 @@ type dbQueryTool struct{ s *Server }
 func (t *dbQueryTool) Name() string { return "db_query" }
 func (t *dbQueryTool) Description() string {
 	return "Run one SQL statement on a granted postgres or mssql target. mode is read_only (default; the server refuses writes) " +
-		"or read_write. PAMvMCP authenticates with the vaulted role or login, or runs it as a role created for this call and dropped after; " +
+		"or read_write. PAMv2 authenticates with the vaulted role or login, or runs it as a role created for this call and dropped after; " +
 		"on SQL Server a read_only statement runs as the credential's read-only user and must be one SELECT, a read_write one a single " +
 		"SELECT, SELECT INTO, INSERT, UPDATE, DELETE or MERGE, as the server's own parse counts them; " +
 		"the agent receives columns, rows, row_count, truncated or command."

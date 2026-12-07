@@ -41,7 +41,7 @@ func (a *Approval) forWhom() string {
 	if a.ForUserAccount == "" {
 		return a.ForUser
 	}
-	return a.ForUser + " (PAMvMCP user " + a.ForUserAccount + ")"
+	return a.ForUser + " (PAMv2 user " + a.ForUserAccount + ")"
 }
 
 // Approval is a parked call as a card shows it: what a human needs to decide,
@@ -200,7 +200,7 @@ func slackMessage(ev Event) map[string]any {
 	}
 	note := "Call " + a.CallID + ". Each button decides as the human it names, once."
 	if len(a.Approvers) == 0 {
-		note = "Call " + a.CallID + ". Decide in the PAMvMCP console."
+		note = "Call " + a.CallID + ". Decide in the agent broker's console."
 	} else if a.More > 0 {
 		note += fmt.Sprintf(" %d more approver(s) decide in the console.", a.More)
 	}
@@ -219,7 +219,7 @@ func slackMessage(ev Event) map[string]any {
 		blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
 	}
 	return map[string]any{
-		"text":   slackEscape(clip(fmt.Sprintf("PAMvMCP: approval needed: %s requests %s (call %s)", who, a.Tool, a.CallID), 2900)),
+		"text":   slackEscape(clip(fmt.Sprintf("PAMv2: approval needed: %s requests %s (call %s)", who, a.Tool, a.CallID), 2900)),
 		"blocks": blocks,
 	}
 }
@@ -282,7 +282,7 @@ func teamsMessage(ev Event) map[string]any {
 		}
 		note := "Each button decides as the human it names, once."
 		if len(a.Approvers) == 0 {
-			note = "Decide in the PAMvMCP console."
+			note = "Decide in the agent broker's console."
 		} else if a.More > 0 {
 			note += fmt.Sprintf(" %d more approver(s) decide in the console.", a.More)
 		}
