@@ -1291,7 +1291,7 @@ tools, Kubernetes) are stamped too, by `api.auditAs` from the context
 `access.request` · `access.approve` · `access.deny` · `access.denied` · `access.decision_denied` (also `reason:not-an-approver` — a scoped approver deciding a request outside their safes; detail `request:` `target:`) · `audit.export` · `identity.reconcile` · `user.revoked` · `access.request_recurred` · `access.recurrence_stopped` · `access.invite_created` · `access.invite_revoked` · `access.slack_notified` (an interactive Approve/Deny message was posted to Slack for a pending access request) · `access.slack_decision` (a Slack button click was resolved to a linked PAMv2 user and decided as that identity; detail carries `request`, `decision`, `user`, `slack_user` and `ok`; an unlinked member or a role without `CapApprove` audits `access.decision_denied` with `slack-unlinked`/`slack-not-approver` instead) · `scim.key_create` · `scim.key_revoke` · `scim.user_create` · `scim.user_deactivate` · `scim.user_reactivate` ·
 `mfa.enroll` · `mfa.confirm` · `mfa.disable` · `mfa.recovery_generated` · `mfa.webauthn_registered` · `mfa.webauthn_register_failed` · `mfa.webauthn_deleted` ·
 `mfa.recovery_used` · `session.kill_failed` · `winrm.run` · `winrm.error` · `winrm.refused` · `ssh.exec` · `rdp.token` · `rdp.connect` · `rdp.end` · `rdp.refused` · `vnc.token` · `vnc.connect` · `vnc.end` · `vnc.refused` · `vnc.error` · `vnc.clipboard` · `extension.token_issued` · `session.self_stepup_denied` ·
-`grant.expired` · `safe.member.expired` (the expiry sweeper removed a target grant / safe membership past its `expires_at`; detail carries the subject and the expiry) · `session.killed` from actor `system-lifetime` with `reason:max-duration` / `idle-timeout` / `grant-expiry` / `time-frame` (the lifetime monitor ended a session at a deployment bound or at the edge of the grant that admitted it) · `rdp.error` · `rdp.clipboard` · `authz.denied` · `login.failed` · `login.challenge` (the RADIUS server answered Access-Challenge, so a one-time code is required before it decides; not a refusal, nothing minted; detail `source:radius remote:`) · `api.auth_failed` · `proxy.auth_failed` · `session.revoked` (detail carries `reason:` — `user-deleted`, `role-changed`, `deactivated`, or `login-revoked` for the manual route) · `session.revoke_failed` · `session.killed` · `vault.kek_rotated` · `breakglass.access` · `breakglass.unseal_failed` · `session.relay_start` · `session.start` ·
+`vault.kek_rotation_started` (`-rotate-kek`, before the first secret is opened; `vault.kek_rotated` after) · `grant.expired` · `safe.member.expired` (the expiry sweeper removed a target grant / safe membership past its `expires_at`; detail carries the subject and the expiry) · `session.killed` from actor `system-lifetime` with `reason:max-duration` / `idle-timeout` / `grant-expiry` / `time-frame` (the lifetime monitor ended a session at a deployment bound or at the edge of the grant that admitted it) · `rdp.error` · `rdp.clipboard` · `authz.denied` · `login.failed` · `login.challenge` (the RADIUS server answered Access-Challenge, so a one-time code is required before it decides; not a refusal, nothing minted; detail `source:radius remote:`) · `api.auth_failed` · `proxy.auth_failed` · `session.revoked` (detail carries `reason:` — `user-deleted`, `role-changed`, `deactivated`, or `login-revoked` for the manual route) · `session.revoke_failed` · `session.killed` · `vault.kek_rotated` · `breakglass.access` · `breakglass.unseal_failed` · `session.relay_start` · `session.start` ·
 `session.record` · `session.record_failed` · `session.record_limit` · `session.end` · `session.denied` · `session.error` · `session.cert_issued` · `ssh.cert_issued` · `ssh.cert_issue_denied` · `ssh.cert_denied` · `ssh.cert_revoked` ·
 `analytics.risk_flagged` · `analytics.auto_response` · `analytics.review` (a judgment of one actor's risk finding: `actor:` `status:expected|investigating|confirmed|open` `score:` `level:` `until:` `reason:`; the audit actor is the reviewer) · `analytics.review_denied` (`reason:self` — nobody reviews a finding about themselves) ·
 `db.session.start` · `db.session.end` · `db.session.denied` (also a reason: `reason:narrow-scoped-token`, a terminal or watch token at a SQL listener, which had been audited `reason:extension-scoped-token`) · `db.session.error` · `db.query` ·
@@ -1379,8 +1379,18 @@ written to the separate tamper-evident `broker_audit_events` chain.
    pull. The answer is a 503 that says nothing was run (reconcile reports the
    credential `refused`). `TestVaultOpensAreRecordedFirst` lists every function
    in the package that calls `vault.Decrypt` with how its use is accounted for,
-   and fails on a new one until it is classified. Only non-secret events remain
-   best-effort.
+   and fails on a new one until it is classified. Since PAMv2's Phase 6 (step 3c)
+   the same holds for what opens a session or a capability without opening a
+   secret, and for each discrete command in a brokered session, as for an agent's
+   call: an operator certificate (`ssh.cert_issued` before it leaves), a watch of
+   a live session (`session.monitor`), a request under the break-glass key
+   (`breakglass.access`, `noteBreakGlass` refuses with 503), an `ssh.exec` (not
+   forwarded), each SQL statement (`db.query` through `listener.auditErr`; the
+   session ends), each WinRM command through the proxy (`credential.use`,
+   `op:winrm via:proxy`, before `winrm.Run`) and `-rotate-kek`
+   (`vault.kek_rotation_started` before the first secret is opened, in the one
+   trail). `intent_first_test.go` in `api` and in `proxy` holds each by failing
+   exactly its row. Only non-secret events remain best-effort.
 4a. TOTP secrets are stored vault-encrypted (AAD `mfa:<user>`), returned only
    once at enrollment, and compared in constant time (`crypto/subtle`). Recovery
    codes are stored only as SHA-256 hashes, shown once, and single-use.
@@ -1474,6 +1484,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3c: invariant 4 covers sessions, capabilities and each brokered command (record first, refuse without it); `vault.kek_rotation_started`; `listener.auditErr`. |
 | 2026-12-07 | Phase 6, step 3b: `TrailReadStore` (8), `ReserveAuditIDs`, `TrailJoinedAction`; `api.TrailSigners`, one for both programs in `pam-server`. |
 | 2026-12-07 | Phase 6, step 3b: `trailSigners`, the trail signed under the signer lineage (`auditchain.Signers`); the head answers the lineage. |
 | 2026-12-07 | Phase 6, step 3a: the one trail (`TrailStore`, `OpenTrail`, migration `0081`, `chain`); the head and verify handlers over it. |

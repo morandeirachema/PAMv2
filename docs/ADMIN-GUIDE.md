@@ -3918,9 +3918,10 @@ export PAM_DATABASE_URL=postgres://…
 ./pam-server -rotate-kek   # → "rotated N secrets; set PAM_MASTER_KEY to the new key and restart"
 ```
 
-Then set `PAM_MASTER_KEY` to the new key and restart. The completed rotation is
-recorded in the audit trail (`vault.kek_rotated`, with the old/new KEK ids and the
-secret count).
+Then set `PAM_MASTER_KEY` to the new key and restart. The rotation is recorded in the
+audit trail before it opens a secret (`vault.kek_rotation_started`) and again when it is
+done (`vault.kek_rotated`, with the old/new KEK ids and the secret count); it does not start
+if the first cannot be written, and exits non-zero if the second cannot.
 
 `-rotate-kek` also **migrates between KEK providers** — the current KEK is read
 from the usual `PAM_KEK_*` / `PAM_MASTER_KEY`, and the target from the parallel
@@ -6088,6 +6089,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3c: `-rotate-kek` records its intent first. |
 | 2026-12-07 | Phase 6, step 3b: the trail's head follows the agent broker's signer lineage and answers it. |
 | 2026-12-07 | Phase 6, step 3a: the audit trail is chained always; the head and verify answers; retention archives only. |
 | 2026-12-07 | Phase 5, step 5b: agents are granted with subject type `agent`; an agent's grant closes nothing to people. |

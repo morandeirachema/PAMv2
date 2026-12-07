@@ -415,3 +415,21 @@ keeps its own trail until Phase 7.
 - **`GET /api/audit/verify`** on the agent broker's listener answers `before` beside the
   trail's verification: the chain it kept until the join (409 if either breaks).
 
+## Phase 6, step 3c: the intent before the action
+
+When the audit trail cannot be written, these paths now refuse instead of acting unrecorded.
+An operator sees the refusal, and the audit store's health is what to check:
+
+- `POST /api/ca/ssh/sign`, `GET /api/sessions/{id}/stream` and any request under the
+  break-glass key answer 503.
+- Through the SSH proxy, an `exec` is not run and a WinRM command says
+  `audit log unavailable; command not run`.
+- In the database proxies, a statement ends the session with `audit log unavailable`.
+- `-rotate-kek` writes `vault.kek_rotation_started` before it opens a secret, and refuses to
+  start without it. It also opens the one trail with the current KEK (`PAM_AUDIT_HMAC_KEY` and
+  `PAM_AUDIT_SIGN_SEED` only seed custody, as at start). If the completion row cannot be
+  written it exits non-zero, after saying how many secrets it rotated: they are under the new
+  KEK either way.
+- A WinRM command through the SSH proxy writes `credential.use` (`op:winrm`, `via:proxy`)
+  before it runs, as the REST endpoint does, beside the `winrm.run` written after it.
+
