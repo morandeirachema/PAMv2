@@ -206,7 +206,9 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 	// worse here than elsewhere, because this path ends in a live desktop.
 	setActor(r.Context(), principal.Name)
 	r = r.WithContext(withPrincipal(r.Context(), principal))
-	s.noteBreakGlass(r.Context(), principal, r)
+	if !s.noteBreakGlass(w, r.Context(), principal, r) {
+		return
+	}
 	// One shared scope test, not a hand-rolled subset. Until the 2026-08-26
 	// audit this handler checked EnrollOnly and nothing else, so an mfa_pending
 	// token (password verified, WebAuthn NOT yet verified) and a browser-extension

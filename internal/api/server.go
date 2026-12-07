@@ -1134,7 +1134,9 @@ func (s *Server) authzCore(cap auth.Capability, allowExtension bool, next http.H
 		}
 		setActor(r.Context(), p.Name)
 		ctx := withPrincipal(r.Context(), p)
-		s.noteBreakGlass(ctx, p, r)
+		if !s.noteBreakGlass(w, ctx, p, r) {
+			return
+		}
 		if p.EnrollOnly {
 			s.audit(ctx, "authz.denied", r.Method+" "+r.URL.Path+" reason:mfa-enrollment-incomplete")
 			writeError(w, http.StatusForbidden, "complete MFA enrollment to continue")
@@ -1273,20 +1275,28 @@ func (s *Server) NoteBreakGlassSignal(ctx context.Context, actor, detail string)
 }
 
 // noteBreakGlass loudly records a request served under the emergency break-glass
-// key: it bumps the break-glass metric, logs a warning, appends an audit event
-// and fires an alert. It is a no-op for a normally-authenticated principal, so
-// callers can invoke it unconditionally on every request.
-func (s *Server) noteBreakGlass(ctx context.Context, p *auth.Principal, r *http.Request) {
+// key: it bumps the break-glass metric, logs a warning, fires an alert and
+// appends an audit event, and when the event cannot be written it refuses the
+// request (503) and reports false: the caller returns (PAMv2's Phase 6). It is
+// a no-op reporting true for a normally-authenticated principal, so callers can
+// invoke it unconditionally on every request.
+func (s *Server) noteBreakGlass(w http.ResponseWriter, ctx context.Context, p *auth.Principal, r *http.Request) bool {
 	if !p.BreakGlass {
-		return
+		return true
 	}
 	s.metrics.BreakGlass()
 	s.log.Warn("BREAK-GLASS access", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr)
-	s.audit(ctx, "breakglass.access", r.Method+" "+r.URL.Path)
 	s.alerter.Notify(ctx, alert.Event{
 		Type: "breakglass.access", Actor: p.Name,
 		Detail: r.Method + " " + r.URL.Path, Remote: r.RemoteAddr, Time: time.Now(),
 	})
+	// Emergency access is on the record before it does anything, or it does
+	// nothing (PAMv2's Phase 6): the alert above has gone either way.
+	if err := s.auditAs(ctx, actorFrom(ctx), "breakglass.access", r.Method+" "+r.URL.Path); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; break-glass access refused")
+		return false
+	}
+	return true
 }
 
 // authenticated resolves the caller into a Principal without a capability
@@ -1303,7 +1313,9 @@ func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 		// Break-glass use is always loudly audited + alerted — including on the
 		// low-sensitivity endpoints any signed-in identity may call (/me, /logout,
 		// /mfa/*), so an emergency-key holder never acts entirely unrecorded.
-		s.noteBreakGlass(ctx, p, r)
+		if !s.noteBreakGlass(w, ctx, p, r) {
+			return
+		}
 		// A narrow-scope token reaching an authenticated-only route is refused,
 		// AND recorded (2026-08-26 audit, F-8): authzCore audits every equivalent
 		// refusal, and a leaked scoped token probing /me left no trace here. The
