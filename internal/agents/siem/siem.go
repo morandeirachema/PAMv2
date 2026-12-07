@@ -31,8 +31,8 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/logging"
-	"github.com/morandeirachema/pamv2/internal/agents/ocsf"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
 )
 
 // Store is what the exporter reads and writes: the trail forward, the cursor
@@ -212,7 +212,7 @@ func (e *Exporter) step(ctx context.Context) time.Duration {
 		return e.cfg.Interval
 	}
 	recs := make([]Record, len(rows))
-	for i, m := range ocsf.Map(rows, e.cfg.Product) {
+	for i, m := range OCSF(rows, e.cfg.Product) {
 		recs[i] = Record{Event: rows[i], OCSF: m}
 	}
 	sctx, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
@@ -564,4 +564,15 @@ func sanitizeName(s string) string {
 		return "replica"
 	}
 	return string(b)
+}
+
+// OCSF renders this program's audit rows with the one OCSF mapping (PAMv2's
+// Phase 6, internal/ocsf), under product, from the vendor name this program
+// has always sent.
+func OCSF(rows []store.AuditEvent, product string) []map[string]any {
+	recs := make([]ocsf.Record, len(rows))
+	for i, r := range rows {
+		recs[i] = ocsf.Record{ID: r.ID, TS: r.TS, Actor: r.Actor, Action: r.Action, Detail: r.Detail}
+	}
+	return ocsf.MapAll(recs, ocsf.Product{Name: product, Vendor: "PAMvMCP"})
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
-	"github.com/morandeirachema/pamv2/internal/agents/ocsf"
+	"github.com/morandeirachema/pamv2/internal/agents/siem"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 )
 
@@ -234,7 +234,7 @@ func (s *Server) exportOCSF(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	writeJSON(w, http.StatusOK, ocsf.Map(evs, "pamvmcp "+s.opts.Version))
+	writeJSON(w, http.StatusOK, siem.OCSF(evs, "pamvmcp "+s.opts.Version))
 }
 
 // listChain pages the chain: ?after=<id>&limit=<n>, oldest-first, limit clamped
