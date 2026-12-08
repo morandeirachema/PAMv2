@@ -1,6 +1,6 @@
 {
   "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages no research pass has read: either they did not exist when the last pass was recorded (they answered 404, or 200 with only their vendor's coming-soon banner — `placeholder`, a phrase that page carries until the notes are real), or they belong to a product line a pass has not covered yet. The check reports each one that is published. `reminders` fire on or after a date. After a pass: record it in docs/SERVER.md (the next Tier), remove the pages you read, add the next expected ones, and set last_pass. `indexes` (Phase 311) are changelog index pages: every entry slug matching `pattern` that is not in `known` is reported, however the vendor chose to name it. After a pass, add each entry you read to `known`.",
-  "last_pass": "2026-12-03",
+  "last_pass": "2026-12-08",
   "remind_after_days": 90,
   "sources": [
     {
@@ -77,6 +77,7 @@
         "/insights/changelog/identity-security-insights-26-10",
         "/insights/changelog/identity-security-insights-26-10-1",
         "/insights/changelog/identity-security-insights-26-11",
+        "/insights/changelog/identity-security-insights-26-12",
         "/insights/changelog/identity-security-insights-2608",
         "/insights/changelog/identity-security-insights-2609"
       ]
@@ -119,6 +120,7 @@
         "/bt-docs/changelog/pathfinder-26-1",
         "/bt-docs/changelog/pathfinder-26-2",
         "/bt-docs/changelog/pathfinder-2609",
+        "/bt-docs/changelog/pathfinder-mcp-and-pathfinderai-26-12",
         "/bt-docs/changelog/pathfinder-workload-credentials"
       ]
     },

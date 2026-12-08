@@ -554,6 +554,13 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   comparten una contraseña se rotan juntas, todas o ninguna). Intermediar
   el acceso de los agentes a servidores MCP de terceros no es una fila del servidor: en
   PAMv2 es el modo upstream del [bróker de agentes](AGENT-BROKER.md).
+- **[Nivel 15](SERVER.md#tier-15--beyondtrusts-december-changelogs-2026-2026-12-08)** (los registros
+  de cambios de diciembre de BeyondTrust: la API y el MCP de Identity Security Insights 26.12 y
+  el MCP de Pathfinder, ya sin acceso anticipado): cinco filas, ninguna planificada aún. Filtrar los
+  hallazgos de riesgo por lo que son (actor, señal, tema, técnica, control NIST, estado de
+  revisión); ordenar a las personas y agentes del servidor por cuánto alcanzan; tokens que una
+  persona crea, lista y revoca por sí misma; claves de agente con un prefijo reconocible y un
+  tope de vida para todo el despliegue; y los hallazgos del servidor en el MCP de administración.
 
 ### No-objetivo deliberado
 
@@ -566,7 +573,7 @@ por diseño.
 ### Dónde está, y qué viene después
 
 Lo que sigue abierto está en la [hoja de ruta](../ROADMAP.md#open-items-carried-over) de PAMv2:
-las filas sin tachar de los Niveles 8–10, un hallazgo de la autoauditoría
+las filas sin tachar de los Niveles 8–10, las cinco del Nivel 15 (ninguna planificada aún), un hallazgo de la autoauditoría
 ([SECURITY-GAPS.md](SECURITY-GAPS.md)), una prueba intermitente y un inicio de sesión de carga de
 trabajo aún sin ejercitar contra un tenant real de Entra ID. Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)

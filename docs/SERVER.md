@@ -687,7 +687,7 @@ checked against the analytics maps, the report package and the store.
 |---|---|---|
 | ~~**Persistence: minting standing access**~~ **✅ shipped** — *detection after the fact; hand onboarding in bulk trips it* | 26.10.1 alerts when an admin creates an API token, links the org to another, or adds a hook that sends identity data out — the moves that keep access after the first compromise | an `access_minting` risk signal: the **distinct** identities an actor issued a credential to in a window — created users, rotated tokens, agent keys, workload identities, applications, SCIM keys, and endpoint agents and vendor logins — past `PAM_ANALYTICS_MINT_LIMIT` (default 3) score ten points each and may drive the automated response. SCIM provisioning, a caller's own short-lived tokens and grants to existing identities are excluded by design |
 | ~~**A signal says what it is and what to do**~~ **✅ shipped** — *three of the six themes; one technique per signal; guidance, not automation* | 26.10.1 gives every detection one theme (Hygiene, Misconfiguration, Risky Behavior, Excessive Access, IoA, IoC), a MITRE ATT&CK technique, a NIST 800-53 control and numbered remediation steps ending in a verification | a catalog of the ten signals: theme, ATT&CK technique and tactic, NIST SP 800-53 controls, meaning, and numbered steps naming the console menu or setting, the last always a verification. On each finding (`theme`, `attack`), at `GET /api/analytics/signals`, in the console (Risk Analytics → F6) and as OCSF `finding_info.attacks` on exported risk findings. Tests hold it to the engine's own signal list and to menus and settings that exist |
-| ~~**Hygiene of the privileged accounts themselves**~~ **✅ shipped** — *stored accounts only; a report, not an alert* | 26.10.1: Super Admins who are dormant, suspended or too many; an admin console that does not require MFA; 26.04.1's "stale accounts with privileged access" | `GET /api/reports/hygiene` (Reports → F6): eight findings (a ninth, on workload bindings,) about the accounts that can administer PAMv2 — dormant, disabled but still privileged, no second factor, a console that does not require one, too many, non-expiring tokens, the bootstrap key in daily use, idle agent keys — each with its subjects and steps ending in a verification. It names every check it ran and counts what it left out. An administrator is whoever holds `manage_users`, by role or profile |
+| ~~**Hygiene of the privileged accounts themselves**~~ **✅ shipped** — *stored accounts only; a report, not an alert* | 26.10.1: Super Admins who are dormant, suspended or too many; an admin console that does not require MFA; 26.04.1's "stale accounts with privileged access" | `GET /api/reports/hygiene` (Reports → F6): eight findings about the accounts that can administer PAMv2 — dormant, disabled but still privileged, no second factor, a console that does not require one, too many, non-expiring tokens, the bootstrap key in daily use, and applications bound to a pull request's subject (Tier 13). Idle agent keys were a ninth until PAMv2's Phase 5 gave agents to the agent broker, whose access review (`GET /api/reviews`) reports them now. Each finding comes with its subjects and steps ending in a verification. It names every check it ran and counts what it left out. An administrator is whoever holds `manage_users`, by role or profile |
 | ~~**A finding has a status**~~ **✅ shipped** — *a record only: it changes no score and stops no response* | 26.10.1's Status tab records who changed a finding's status, when and why | `POST /api/analytics/reviews` (Risk Analytics, option 7): who reviewed an actor's finding, as `expected`, `investigating` or `confirmed`, why, and until when (a day by default, a week at most). Shown on the finding, marked **stale** when the score has risen since; nobody reviews a finding about themselves. It is an `analytics.review` row in the hash-chained audit trail, not a table |
 
 **Every row of Tier 12 has shipped**, and Tiers 11 and 12 were audited against these rows:
@@ -778,6 +778,45 @@ registered by DCR, every call audited (2 August and 2 September 2026). In PAMv2 
 the agent broker's upstream mode ([AGENT-BROKER.md](AGENT-BROKER.md)), which
 fronts other MCP servers with pinned tools and a credential injected per call.
 
+### Tier 15 — BeyondTrust's December changelogs, 2026 (2026-12-08)
+
+A tenth pass and the first since the merge, opened by the watch (issue #82) for
+two entries the changelog indexes listed and no pass had read:
+[Identity Security Insights 26.12](https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-12)
+and [Pathfinder MCP and PathfinderAI 26.12](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-mcp-and-pathfinderai-26-12),
+both read in full. Neither page carries a date beyond its name, though the
+Pathfinder notes name 3 December 2026 as the day PathfinderAI starts to need
+the MCP gateway. Password Safe 26.4 is still a coming-soon page, and Delinea's
+index and Idira's *Platform Updates* list nothing new since Tier 14.
+
+Insights 26.12 opens its findings to other tools through a REST API and a
+read-only MCP server. Pathfinder 26.12 takes its MCP gateway, the subject of
+Tier 11's remark that BeyondTrust's gateway is read-only, out of early access,
+and lets each person make their own tokens for it. Some of this is already here:
+a finding's status set on up to 100 findings at once with a comment
+(Tier 13), types that carry their ATT&CK technique and NIST controls (Tier 12),
+a token that acts as the person who holds it, and a switch that stops every agent at once
+(the agent broker's kill switch, `POST /api/killswitch`). Pathfinder warns that MCP clients keep
+bearer tokens in plaintext configuration files. For agents, the agent broker's answer is a key bound to a
+proof of possession (`POST /api/agents/{id}/dpop`, RFC 9449). Some is not a row. AI
+explanations are the standing scope decision: PAMv2 ships no language
+model, so a monthly allotment of chat queries has nothing to count.
+ServiceNow privilege scoring, like the rest of Insights' graph coverage, is
+[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) territory. Regional availability is
+infrastructure. Cursor pagination answers a list PAMv2 does not have: the risk
+endpoint returns at most one finding per actor over a window of at most a week.
+Each row below was checked against the code.
+
+| Gap | BeyondTrust | PAMv2 today |
+|---|---|---|
+| **Findings filtered by what they are** | Insights 26.12 API: list findings across the tenant or for one identity, filtered by status, severity, type, theme and category; the type lists filtered by ATT&CK tactic and technique and NIST family and control | `GET /api/analytics/risk` takes only `min_level` and `window_min`: no filter by actor, signal, theme, technique, NIST control or review status (`expected`, `investigating`, `confirmed`, none), so a playbook reads every finding to find its own. `GET /api/analytics/signals` takes no filter at all |
+| **Who holds the most privilege, ranked** | Insights 26.12: rank identities and accounts by privilege, then trace each one's paths to privilege | `GET /api/access/reach` answers for one subject at a time, and the blast-radius engine ranks nothing; it reads an AWS graph somebody supplies. Nothing orders the server's own people and agents by how much they reach and how (targets, critical ones, secrets they may reveal, administrative capabilities), so an investigation cannot start from the top |
+| **Tokens a person makes for themselves** | Pathfinder 26.12: each user creates their own tokens with an expiry (30, 60 or 90 days, or a date up to a year), lists them filtered by status, and revokes one at once; a token has the user's permissions and no more | a local user has one API token, minted and rotated by an administrator (`POST /api/users`, `POST /api/users/{id}/token`), with the deployment's default life (`PAM_USER_TOKEN_TTL_HOURS`, 0 = never). A person can list and end their own portal logins (menu 38) but not make, name, list or revoke a token. The read-only administration MCP ([manual §9.1](AGENT-BROKER-MANUAL.md#91-your-assistant-on-the-agent-broker-the-read-only-administration-mcp)) is signed into with that same token, so connecting an assistant means asking an administrator for it |
+| **An agent key a scanner can recognise, with a ceiling on its life** | Pathfinder 26.12: every token begins `MCP_` and lives a year at most | an agent key is 43 unprefixed base64url characters. User tokens begin `pamt_` and delegations `pamd_`, so a leaked agent key is the one PAMv2 credential a secret scanner cannot tell from noise. `expires_in_days` runs from 0 (never) to 3650, and no deployment setting caps it; the agent broker's access review (`GET /api/reviews`) names the keys without an expiry and its posture counts them, but nothing refuses one |
+| **The server's findings on the administration MCP** | Insights 26.12: an AI assistant looks up detections, recommendations, identities and paths to privilege over MCP, read-only, turned on by an administrator | the administration MCP (`PAM_ADMIN_MCP`) is the agent broker's: agents' risk, posture, runs, the chain. None of its tools reads the server's own findings: people's behavioural risk (`/api/analytics/risk`), the signal catalog, the hygiene report, a subject's reach |
+
+Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
+
 ### Deliberate non-goal
 
 [Endpoint Privilege Management](https://www.beyondtrust.com/privilege-management) —
@@ -788,7 +827,7 @@ vault + proxy chokepoint, and is **out of scope** by design.
 ### Where it stands, and what's next
 
 What is still open is listed in PAMv2's [roadmap](../ROADMAP.md#open-items-carried-over): the
-unstruck rows of Tiers 8–10 above, one finding of the self-audit
+unstruck rows of Tiers 8–10 above, the five rows of Tier 15 (none planned yet), one finding of the self-audit
 ([SECURITY-GAPS.md](SECURITY-GAPS.md)), a flaky test, and a workload sign-in not yet exercised
 against a real Entra ID tenant. Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.
