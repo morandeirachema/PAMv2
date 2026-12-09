@@ -6,8 +6,8 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 7 of 7 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
-release v0.1.1.
+**Phase 7 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1. Phases 8 to 13 are planned.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -38,8 +38,14 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | 3 | **One store.** One PostgreSQL database and one migration history | ✅ Shipped |
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | ✅ Shipped |
 | 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | ✅ Shipped |
-| 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | Planned |
+| 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | ✅ Shipped |
 | 7 | **One program.** One console, one configuration, one binary | ✅ Shipped |
+| 8 | **One of each.** No two packages do one job; the agent broker's `api`, `store`, `config` and `web` stay as its half | Planned |
+| 9 | **One name per person.** Every sign-in source names people one way; grants and second factors follow | Planned |
+| 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | Planned |
+| 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | Planned |
+| 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | Planned |
+| 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | Planned |
 
 ```mermaid
 flowchart LR
@@ -47,9 +53,15 @@ flowchart LR
     p1 --> p2["2 · One vault<br/>✅ shipped"]:::done
     p2 --> p3["3 · One store<br/>✅ shipped"]:::done
     p3 --> p4["4 · One identity<br/>✅ shipped"]:::done
-    p4 --> p5["5 · One agent broker"]
-    p5 --> p6["6 · One audit trail"]
-    p6 --> p7["7 · One program"]
+    p4 --> p5["5 · One agent broker<br/>✅ shipped"]:::done
+    p5 --> p6["6 · One audit trail<br/>✅ shipped"]:::done
+    p6 --> p7["7 · One program<br/>✅ v0.1.1"]:::done
+    p7 --> p8["8 · One of each"]
+    p8 --> p9["9 · One name<br/>per person"]
+    p9 --> p10["10 · The merge<br/>reviewed"]
+    p10 --> p11["11 · Keys that say<br/>what they are"]
+    p11 --> p12["12 · Sign-in depth"]
+    p12 --> p13["13 · One view of risk"]
     classDef done fill:#1f6f43,color:#fff,stroke:#1f6f43
 ```
 
@@ -60,6 +72,12 @@ The store comes before identity because users and roles are rows. Identity comes
 agent broker moves in, so that the humans who own and approve agents are already the same
 people. The audit trail is merged once everything that writes to it is in one place. The console
 and the binary are last because they are the surface over all of it.
+
+After the merge, Phase 8 removes the last packages that do one job twice, which is when the
+rules say the merge is over. Phase 9 closes the one finding the server's self-audit keeps open
+before anything new is built on sign-in. Phase 10 reviews the merged whole once its seams stop
+moving. Phases 11 to 13 then take the rows of the comparison with commercial products that touch
+what the merge made one: the keys people and agents hold, sign-in, and risk.
 
 ## The rules
 
@@ -85,7 +103,7 @@ and the binary are last because they are the surface over all of it.
   a grant, and what is kept per user such as a second factor, is matched by the exact spelling
   of a name, and a directory sign-in is always lower-case. Locks, deactivations, deny rules
   and four-eyes ignore the spelling already. Until every sign-in source names people in one
-  canonical form (a migration), type names in lower case in grants and safe memberships.
+  canonical form (a migration, Phase 9), type names in lower case in grants and safe memberships.
 - The server's own backlog: feature rows not yet built in its comparison with commercial
   products, and one flaky test under investigation.
 - The agent broker's strictest SQL Server TLS modes have not been run against a real server.

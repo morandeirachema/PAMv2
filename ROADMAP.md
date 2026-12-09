@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–7 are shipped.**
+**Phases 0–7 are shipped. Phases 8–13 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -768,6 +768,128 @@ fourth retires `pam-broker`.
    was rewritten from where it resolved, the records' link targets with them, as 0efd2f0f did;
    `CLAUDE.md` has the agent broker's map as its last section.
 
+## After the merge
+
+Phase 7 made one program, and on 2026-12-09 eleven packages still have the same name in
+`internal/` and `internal/agents/`: `alert`, `api`, `auth`, `cmdguard`, `config`, `evidence`,
+`k8s`, `logging`, `ratelimit`, `store` and `web`. Rule 3 says the merge is over when none is
+left, so Phase 8 finishes it. The phases after it take, in order: the one finding the server's
+self-audit keeps open (CX), a review of the merged whole once its seams stop moving, and then
+the rows of the [comparison with commercial PAM](docs/SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-)
+that touch what the merge made one (the keys people and agents hold, sign-in, risk).
+
+Each is planned here by what it delivers and when it is done. As Phases 3 to 7 were, each is
+planned in steps from the code when it begins, and re-planned from the code when the code says
+otherwise. The rules of the merge still hold: a format change ships with its migration and a
+test that reads the old format, and the weaker of two copies is deleted.
+
+## Phase 8 — One of each ⬜
+
+- **No two packages do one job.** Of each pair, the stronger wins and the weaker is deleted:
+  - `cmdguard`: one deny list and one matcher for every door, the agent broker's Windows
+    evasion fold (`WindowsEvasion`, `BlockedFold`) and its whole-file reload kept;
+  - `k8s`: one hand-rolled Kubernetes client, serving the server's discrete operations and the
+    agent broker's tools, discovery and per-call tokens (TokenRequest);
+  - `alert`: one delivery of security events to a webhook, signed, bounded, never in the
+    request path, carrying both halves' events;
+  - `ratelimit`, `logging`: one each;
+  - `auth`: the agent broker's resolver shim gives way to the server's `auth.Resolver`, whose
+    types it already names;
+  - `evidence`: its test helper joins the root's package.
+- **The four that stay are layers, not copies.** `api`, `store`, `config` and `web` under
+  `internal/agents/` are the agent broker's half of one program: its HTTP surface, its schema,
+  its own settings and its console screens. Each is checked for code that duplicates the
+  server's (a helper, a middleware, a parser) and that code goes; what is left does nothing the
+  server's package of the same name does. `docs/ARCHITECTURE.md` says why each stays.
+- **Done when** every package name both trees share is one of those four, a test holds the list
+  to the tree (a fifth shared name fails it), and each merged behaviour is proven by the tests
+  of both halves that proved it before.
+
+## Phase 9 — One name per person ⬜
+
+Closes CX, the server's one open finding ([self-audit](docs/SECURITY-GAPS.md#open-findings)).
+
+- Every sign-in source (local, directory, OIDC, SAML, the proxy) names its principal in one
+  canonical form, and everything kept per person (a grant, a safe membership, a second factor,
+  a session limit, a proven subject in the agent broker) is found by it.
+- A migration renames the people whose stored names are not canonical. Two rows that become one
+  name are not merged silently: the server refuses to start until the operator chooses, as
+  `-merge-people` made them choose in Phase 4, and a test reads a database written before.
+- The match on the allow side and the two store queries behind "what can this subject reach"
+  change together, held in step by the test that holds them now.
+- **Done when** a person who signs in through a directory and through single sign-on is one
+  person with one factor and one set of grants, CX is struck in the self-audit, and the admin
+  guide's advice to type names in lower case is gone.
+
+## Phase 10 — The merge reviewed ⬜
+
+PAMv1 called itself beta only after its roadmap was complete and self-audited. The merge
+reopened the server's store, sign-in and audit trail, and no review has read the seams it made.
+
+- A dated review of what the merge built, in the manner of the server's two: the server's agent
+  door (`internal/api/agent_door.go`) and the gates it puts on every tool; the one inventory
+  (`inventory.Over`, `MoveInventory`) and who can reach what through it; the one trail
+  (`trail.Open`, the joining row, the intent before the action on every path); the one sign-in
+  and the `/agents/` mount behind the server's listener; the shared settings; `-merge-people`
+  and `-rewrap`.
+- Every finding is fixed in this phase or recorded open, with what closing it takes; both
+  self-audits' coverage tables gain the seams, and the agent threat model the paths that
+  changed.
+- **Done when** the review is in `docs/SECURITY-GAPS.md` and `docs/AGENT-BROKER-SECURITY-GAPS.md`,
+  dated, and every finding has a status. Leaving alpha stays the maintainer's decision; this
+  phase gives it something to stand on.
+
+## Phase 11 — Keys that say what they are ⬜
+
+From Tier 15 of the comparison (BeyondTrust's December changelogs, 2026-12-08).
+
+- **An agent key a scanner can recognise.** New agent keys carry a prefix, as people's tokens
+  (`pamt_`) and delegations (`pamd_`) do; the keys issued before still work (a test presents
+  one), and the secret-scanning patterns PAMv2 documents cover all three.
+- **A ceiling on a key's life.** A deployment sets the longest life an agent key may have; a
+  key asked for beyond it is refused, and keys issued before keep theirs until rotated.
+- **Tokens a person makes for themselves.** A person creates, lists and revokes their own API
+  tokens, each with an expiry and never more rights than their own; an administrator sees and
+  revokes them, and every step is in the trail.
+- **Done when** the three rows are struck in Tier 15, on both consoles' screens and in the API.
+
+## Phase 12 — Sign-in depth ⬜
+
+From Tier 9 of the comparison (WALLIX, 2026-09-15). Since Phase 4 one sign-in serves both
+halves, so each is done once.
+
+- **Portal login lifetime and idle timeout**, set by the deployment, in place of a fixed 12 h.
+- **A window in which a second factor is not asked again**, off by default, never for
+  break-glass or an approval.
+- **Admin-assisted second-factor recovery**: a single-use rescue code an administrator issues,
+  audited loudly, with four-eyes where the deployment asks for it.
+- **SSH public-key and FIDO2 (`sk-`) login to the proxy**, keys registered per person and
+  matched before the same post-handshake gates the token passes.
+- **Done when** the four rows are struck in Tier 9, each with a test that proves the old way
+  still works where the deployment does not opt in.
+
+## Phase 13 — One view of risk ⬜
+
+The server scores people's behaviour (`internal/analytics`) and the agent broker scores agents'
+(`internal/agents/risk`): two engines, and nobody can see both. From Tier 15 of the comparison.
+
+- One ranking of who holds the most privilege, people and agents together, from the one
+  inventory and its grants: targets, critical ones, secrets they can open, standing or just in
+  time; each entry traced to the grants and memberships that give it.
+- Findings filtered by what they are: actor, signal, severity, review status, and the ATT&CK
+  technique and NIST control each signal maps to.
+- The administration MCP reads them, read-only, turned on by an administrator.
+- Of the two scoring engines the stronger wins, and the weaker is deleted.
+- **Done when** the three rows are struck in Tier 15, one console screen shows people and agents
+  in one list, and one engine scores both.
+
+**Not yet a phase.** The comparison's other open rows wait for a phase of their own: directory
+groups as grant subjects, search of past sessions by metadata, one credential shared by many
+targets, X.509 client certificates, credential escrow export, raw TCP tunnel targets, a FIPS
+build. What needs infrastructure this repository cannot exercise honestly (connector breadth,
+web and SaaS session proxying, live cloud CIEM) stays in
+[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md).
+
 ---
 
 ## Open items carried over
@@ -794,7 +916,7 @@ its part of the code is next touched, or as a phase of its own.
   is kept per user (a second factor, a session limit) is looked up exactly, so a person who
   signs in through two sources that spell them differently has two of each. Closing it means
   every sign-in source names its principal in canonical form, which renames single-sign-on
-  users with capitals: a migration, so a phase. The allow side cannot be loosened by itself
+  users with capitals: a migration, so a phase: Phase 9. The allow side cannot be loosened by itself
   either: the match is mirrored by the two store queries behind "what can this subject reach",
   which a test holds in step with it, so all three change together.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
@@ -836,6 +958,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-09 | **Phases 8–13 planned**: one of each package (the end of rule 3), one name per person (CX), the merge reviewed, keys that say what they are, sign-in depth, one view of risk. |
 | 2026-12-07 | **Release v0.1.1**: Phases 2 to 7, the one program. |
 | 2026-12-07 | **Phase 7 shipped.** Step 5: `agentbroker/` is gone; its documents are in `docs/`, its examples in `deploy/`, its map in `CLAUDE.md`. "Where it starts" is one column. On 2026-12-04 it measured two: the server (`pam-server`) came from PAMv1 v0.0.82, lived at the repository root, had about 86,000 lines of Go without tests, `v2:` vault tokens, 47 tables and 75 migrations, a 5250 console and the image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; the agent broker (`pamvmcp`) came from PAMvMCP v0.1.70, lived in `agentbroker/`, had about 52,000 lines, `v1:` tokens (one master key), 33 tables and 41 migrations, a different 5250 console and no published image. |
 | 2026-12-07 | Phase 7, step 4: one binary (`pam-broker`, its image and its manifests retired; `program.Run` only in `pam-server`; CI's `broker-*` jobs folded into the module's; the server refuses the agent broker's tables in its default schema). |
