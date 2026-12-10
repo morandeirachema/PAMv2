@@ -26,7 +26,10 @@ func TestClientIPTrustedProxy(t *testing.T) {
 		{"no-proxy-ignores-spoofed-xff", 0, mk("10.0.0.1:40000", "9.9.9.9, 8.8.8.8"), "10.0.0.1"},
 		{"one-hop-takes-rightmost", 1, mk("10.0.0.1:40000", "203.0.113.7, 10.0.0.9"), "10.0.0.9"},
 		{"two-hops-walks-left", 2, mk("10.0.0.1:40000", "203.0.113.7, 172.16.0.1, 10.0.0.9"), "172.16.0.1"},
-		{"short-chain-clamps", 3, mk("10.0.0.1:40000", "203.0.113.7"), "203.0.113.7"},
+		// Shorter than the trusted depth: the peer, which no header can forge
+		// (PAMv2's Phase 8; it clamped to the leftmost entry before).
+		{"short-chain-uses-the-peer", 3, mk("10.0.0.1:40000", "203.0.113.7"), "10.0.0.1"},
+		{"empty-entries-skipped", 1, mk("10.0.0.1:40000", "203.0.113.7, "), "203.0.113.7"},
 		{"trusted-but-no-xff-falls-back", 1, mk("10.0.0.1:40000", ""), "10.0.0.1"},
 	}
 	for _, tc := range cases {

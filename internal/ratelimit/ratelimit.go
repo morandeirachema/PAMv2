@@ -8,6 +8,8 @@ package ratelimit
 
 import (
 	"net"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -109,4 +111,36 @@ func (l *Limiter) SetClock(f func() time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.clock = f
+}
+
+// ClientIP is the address a request comes from, as both halves' limiters
+// and IP allowlists key on it (PAMv2's Phase 8: the server's and the agent
+// broker's own copies gave way to this one): the TCP peer, or — behind hops
+// reverse proxies the deployment controls — the entry that many hops from
+// the end of X-Forwarded-For, so a client cannot choose its own key by
+// adding entries on the left.
+//
+// Every X-Forwarded-For line counts, joined in order (PAMv1 Phase 290): a
+// proxy that adds its own line rather than appending to the client's puts
+// the address it saw on the last one, and RFC 9110 §5.3 makes the lines one
+// comma-joined value. A chain shorter than hops is not trusted at all: it is
+// what a request that reached the listener without passing every proxy
+// carries, so the peer's address is used, which no header can forge.
+func ClientIP(r *http.Request, hops int) string {
+	direct := Host(r.RemoteAddr)
+	if hops <= 0 {
+		return direct
+	}
+	var entries []string
+	for _, line := range r.Header.Values("X-Forwarded-For") {
+		for _, e := range strings.Split(line, ",") {
+			if e = strings.TrimSpace(e); e != "" {
+				entries = append(entries, e)
+			}
+		}
+	}
+	if len(entries) < hops {
+		return direct
+	}
+	return entries[len(entries)-hops]
 }

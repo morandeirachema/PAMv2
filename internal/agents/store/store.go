@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"slices"
 	"time"
+
+	"github.com/morandeirachema/pamv2/internal/auditchain"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )
 
 var (
@@ -26,13 +28,16 @@ var (
 // decrypt. The API encrypts with it and every tool decrypts with it; both sides
 // must call this function. Because it needs the credential's ID, a credential is
 // inserted first (to assign the ID) and its secret sealed and stored second.
+// Since PAMv2's Phase 8 the format is the server's (internal/store), defined
+// once: both halves seal and open the one inventory's secrets, so the two
+// spellings must never be able to drift.
 func CredentialAAD(targetID, credentialID int64) string {
-	return fmt.Sprintf("target:%d/cred:%d", targetID, credentialID)
+	return serverstore.CredentialAAD(targetID, credentialID)
 }
 
 // KeyMaterialAAD binds a vault-sealed long-lived key to its name, so one key's
-// envelope cannot be swapped in for another's.
-func KeyMaterialAAD(name string) string { return "keymaterial:" + name }
+// envelope cannot be swapped in for another's; the server's format (Phase 8).
+func KeyMaterialAAD(name string) string { return serverstore.KeyMaterialAAD(name) }
 
 // Target kinds.
 const (
@@ -504,22 +509,15 @@ type AuditStore interface {
 	ListAudit(ctx context.Context, limit int) ([]AuditEvent, error)
 }
 
-// Audit paging bounds; part of the contract so every implementation agrees.
+// Audit paging bounds; part of the contract so every implementation agrees,
+// and the server's since PAMv2's Phase 8: one trail, one page.
 const (
-	DefaultAuditPage = 100
-	MaxAuditPage     = 5000
+	DefaultAuditPage = serverstore.DefaultAuditPage
+	MaxAuditPage     = serverstore.MaxAuditPage
 )
 
-// ClampAuditLimit applies the ListAudit limit contract.
-func ClampAuditLimit(limit int) int {
-	switch {
-	case limit <= 0:
-		return DefaultAuditPage
-	case limit > MaxAuditPage:
-		return MaxAuditPage
-	}
-	return limit
-}
+// ClampAuditLimit applies the ListAudit limit contract (the server's).
+func ClampAuditLimit(limit int) int { return serverstore.ClampAuditLimit(limit) }
 
 // KeyMaterialStore holds vault-sealed long-lived keys under shared custody so
 // every replica converges on the same key (the audit chain HMAC key, the
