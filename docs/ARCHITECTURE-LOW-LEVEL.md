@@ -174,7 +174,9 @@ broker's trail joins, before the joining row (`TrailJoinedAction`, `audit.trail_
 (`server_broker_chain_before:`). `GET /api/audit/export?format=pack` (`export_pack.go`) seals the
 trail's period, scoped by `actor` and `action`, as an evidence pack (`internal/evidence`, moved
 from the agent broker; a scoped pack is a selection, `Body.Scope`), and `pam-server
--verify-export` checks one offline (`evidence.CheckFile`).
+-verify-export` checks one offline (`evidence.CheckFile`). Its tests, and the builder they cut
+packs with (`internal/evidence/evidencetest`, over a record in memory of its own), joined it in
+Phase 8.
 
 Since step 5b, `auth.SubjectMatches` reads `agent` as an agent of that name (`Principal.IsAgent`:
 the role `agent`) and `user` as a person only, so neither names the other; `canAccess` and

@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/evidence/evidencetest"
-	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/evidence"
+	"github.com/morandeirachema/pamv2/internal/evidence/evidencetest"
 )
 
 // record builds a period with calls, trail rows and a signer rotation in the
@@ -24,10 +23,10 @@ func record(t *testing.T) (*evidencetest.Builder, time.Time, time.Time) {
 	from := b.Mark()
 	b.Call("bot", "db_query", map[string]any{"target": "billing", "sql": "SELECT 1"})
 	b.Audit("admin", "grant.create", "target:web-01 agent:bot")
-	b.Row("bot", store.ActionToolCallExecuted, "call:x tool:db_query")
+	b.Row("bot", evidencetest.ActionCallExecuted, "call:x tool:db_query")
 	b.Rotate()
 	b.Call("bot", "http_call", map[string]any{"target": "crm", "method": "GET", "path": "/v1/items"})
-	b.Audit("admin", store.ActionReviewCertified, "kind:grant_standing id:3")
+	b.Audit("admin", "test.review.certified", "kind:grant_standing id:3")
 	to := b.Mark()
 	b.Call("bot", "ssh_exec", map[string]any{"target": "web-01", "command": "df -h"})
 	return b, from, to
@@ -173,7 +172,7 @@ func TestVerifyPackTampered(t *testing.T) {
 	wantFail(t, verify(t, b.Seal(from, to, func(x *evidence.Body) { x.Lineage = x.Lineage[:1] }), trust), "signature")
 	wantFail(t, verify(t, b.Seal(from, to, func(x *evidence.Body) {
 		for i := range x.Chain.Rows {
-			if x.Chain.Rows[i].Action == store.ActionSignerRotated {
+			if x.Chain.Rows[i].Action == auditchain.ActionSignerRotated {
 				x.Chain.Rows[i].Detail = "kid:0000000000000000 renamed"
 			}
 		}
@@ -286,7 +285,7 @@ func TestVerifyPackAcrossTheJoin(t *testing.T) {
 			j := evidence.ChainRow{ID: last.ID + 100, TS: last.TS, Actor: "system", Action: auditchain.JoinedAction,
 				Detail:   "broker_audit_before:1 " + auditchain.JoinField(last.ID, named(last)) + " kid:k sig:s",
 				PrevHash: bytes.Repeat([]byte{7}, 32), HMAC: bytes.Repeat([]byte{8}, 32)}
-			k := evidence.ChainRow{ID: j.ID + 1, TS: last.TS, Actor: "bot", Action: store.ActionToolCallExecuted, Detail: "tool:ssh_exec",
+			k := evidence.ChainRow{ID: j.ID + 1, TS: last.TS, Actor: "bot", Action: evidencetest.ActionCallExecuted, Detail: "tool:ssh_exec",
 				PrevHash: j.HMAC, HMAC: bytes.Repeat([]byte{9}, 32)}
 			x.Chain.Rows = append(x.Chain.Rows, j, k)
 			x.Chain.Verified.Count += 2
@@ -331,7 +330,7 @@ func TestVerifyPackAcrossTheJoin(t *testing.T) {
 // across the join the head is the one trail's, at or after its last row.
 func headAt(t *testing.T, b *evidencetest.Builder, row evidence.ChainRow) auditchain.SignedHead {
 	t.Helper()
-	h, err := b.Chain.HeadOf(context.Background(), oneRow{store.ChainEvent{ID: row.ID, HMAC: row.HMAC}})
+	h, err := b.Chain.HeadOf(context.Background(), oneRow{auditchain.Event{ID: row.ID, HMAC: row.HMAC}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,15 +338,15 @@ func headAt(t *testing.T, b *evidencetest.Builder, row evidence.ChainRow) auditc
 }
 
 // oneRow is a chain store holding one row, its head.
-type oneRow struct{ ev store.ChainEvent }
+type oneRow struct{ ev auditchain.Event }
 
-func (o oneRow) AppendChainLinked(context.Context, func(*store.ChainEvent) store.ChainEvent) (store.ChainEvent, error) {
-	return store.ChainEvent{}, errors.New("read only")
+func (o oneRow) AppendChainLinked(context.Context, func(*auditchain.Event) auditchain.Event) (auditchain.Event, error) {
+	return auditchain.Event{}, errors.New("read only")
 }
-func (o oneRow) ListChainAfter(context.Context, int64, int) ([]store.ChainEvent, error) {
-	return []store.ChainEvent{o.ev}, nil
+func (o oneRow) ListChainAfter(context.Context, int64, int) ([]auditchain.Event, error) {
+	return []auditchain.Event{o.ev}, nil
 }
-func (o oneRow) GetChainHead(context.Context) (*store.ChainEvent, error) { return &o.ev, nil }
+func (o oneRow) GetChainHead(context.Context) (*auditchain.Event, error) { return &o.ev, nil }
 
 // TestVerifyScopedPack: a scoped pack (PAMv2's Phase 6) is a selection of
 // the period's rows: it verifies without links between them, and fails when
@@ -356,13 +355,13 @@ func TestVerifyScopedPack(t *testing.T) {
 	b := evidencetest.New(t)
 	from := b.Mark()
 	b.Call("bot", "ssh_exec", map[string]any{"target": "web-01", "command": "uptime"})
-	b.Row("bot", store.ActionToolCallExecuted, "call:x tool:ssh_exec")
+	b.Row("bot", evidencetest.ActionCallExecuted, "call:x tool:ssh_exec")
 	b.Call("bot", "db_query", map[string]any{"target": "billing", "sql": "SELECT 1"})
 	to := b.Mark()
 	trust := evidence.Options{Trust: []string{b.Root()}}
 	scoped := func(keep func(evidence.ChainRow) bool) func(*evidence.Body) {
 		return func(x *evidence.Body) {
-			x.Scope = &evidence.Scope{Action: store.ActionToolCallRequested}
+			x.Scope = &evidence.Scope{Action: evidencetest.ActionCallRequested}
 			var sel []evidence.ChainRow
 			for _, row := range x.Chain.Rows {
 				if keep(row) {
@@ -372,7 +371,7 @@ func TestVerifyScopedPack(t *testing.T) {
 			x.Chain.Rows = sel
 		}
 	}
-	executed := func(row evidence.ChainRow) bool { return row.Action == store.ActionToolCallRequested }
+	executed := func(row evidence.ChainRow) bool { return row.Action == evidencetest.ActionCallRequested }
 	r := verify(t, b.Seal(from, to, scoped(executed)), trust)
 	if !r.OK || r.ChainRows != 2 {
 		t.Fatalf("a scoped pack: %v (%d rows)", failed(r), r.ChainRows)

@@ -106,6 +106,12 @@ func (c *Chain) SetSignKey(k ed25519.PrivateKey) error {
 	return nil
 }
 
+// ActionSignerRotated is the chain row that hands the head signer over to a
+// new key (PAMvMCP Phase 29): its detail names the new public key and the
+// previous signer's endorsement (SignHandover), and its id is where the new
+// signer starts. An evidence pack's verifier finds each lineage entry by it.
+const ActionSignerRotated = "audit.signer_rotated"
+
 // SignHandover endorses a successor's public key with the current signer: the
 // signature the rotation row carries, so a verifier walking the lineage can
 // check that each key was introduced by the one before it.

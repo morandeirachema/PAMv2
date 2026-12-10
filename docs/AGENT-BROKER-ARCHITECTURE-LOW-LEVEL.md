@@ -57,8 +57,6 @@ internal/agents/
   winrmexec/   # one command on a Windows host over WinRM/HTTPS, one shell per call  ✅
   mssqlexec/   # one statement on SQL Server: TLS, the server's plan counts it, read_only as a reader ✅
     mssqltest/ # in-process TDS server: one login, scripted batches and plans; the live fixture (tests) ✅
-  evidence/    # evidence packs: the signed bundle of a period and its offline verification ✅
-    evidencetest/ # packs over memstore and a real chain, with signer rotations (tests) ✅
     winrmtest/ # in-process WS-Man server: one user/password, scripted commands, misbehaviour (tests) ✅
     sshtest/   # in-process sshd: one user/password, or certificates of one CA (tests) ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
@@ -1170,7 +1168,8 @@ startup. No migration (`0026` stays unused), no new action, no route change.
 Since PAMv2's Phase 6 the package is the root's, `internal/evidence` (the server exports its one
 trail as a pack too, `GET /api/audit/export?format=pack`, and `pam-server -verify-export` checks
 one); a pack may carry a `Scope`, a selection the verifier checks without links. Its tests run
-over this program's builder, `internal/agents/evidence/evidencetest`.
+over its builder, `internal/evidence/evidencetest` (this program's until PAMv2's Phase 8, now the
+root's, over a record of its own instead of this program's memstore).
 
 **`auditchain`** gains `LineageEntry` (the signer lineage link, moved here from the api so packs can carry it; `api.signerEntry` is an alias), `VerifyLineage(entries)
 (map[kid]PublicKey, error)` (a root without `handover_sig`; each later key's `VerifyHandover`
@@ -1199,7 +1198,7 @@ in `arguments_missing`, a warning); `trail` (rows increasing, the first and the 
 period); `archived-head` (per `Heads` entry: valid, and inside the rows the row's HMAC equals
 it); `previous` (the previous pack's signature and lineage, its lineage a prefix of this one, its
 `to` not after this `from`; adjacent periods must link, the first row's `prev_hash` = its last
-row's HMAC, or overlap on identical rows). `evidencetest` builds packs over memstore and a real
+row's HMAC, or overlap on identical rows). `evidencetest` builds packs over a record in memory and a real
 chain (calls with stored arguments, `Rotate` with the hand-over row, `Seal(from, to, edit)`).
 
 **The export** (`api/evidence.go`, with the broker): `GET /api/audit/export?from=&to=`

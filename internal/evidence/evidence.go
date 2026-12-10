@@ -135,9 +135,6 @@ type TrailRow struct {
 	Detail string    `json:"detail"`
 }
 
-// actionSignerRotated is the chain row a signer rotation writes.
-const actionSignerRotated = "audit.signer_rotated"
-
 // Trail is the period's primary-trail rows.
 type Trail struct {
 	Rows []TrailRow `json:"rows"`
@@ -434,7 +431,7 @@ func verifyChain(r *Report, b *Body) {
 			continue
 		}
 		i, found := rowAt(rows, e.FromID)
-		ok := found && rows[i].Action == actionSignerRotated && strings.HasPrefix(rows[i].Detail, "kid:"+e.KID+" ") && strings.Contains(rows[i].Detail, " handover_sig:"+e.Handover)
+		ok := found && rows[i].Action == auditchain.ActionSignerRotated && strings.HasPrefix(rows[i].Detail, "kid:"+e.KID+" ") && strings.Contains(rows[i].Detail, " handover_sig:"+e.Handover)
 		r.check("signer-rotation", ok, "lineage kid %s from row %d: %s", e.KID, e.FromID, map[bool]string{true: "the chain row hands over to it", false: "no matching audit.signer_rotated row"}[ok])
 	}
 }
