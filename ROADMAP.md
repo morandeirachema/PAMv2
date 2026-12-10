@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–10 are shipped. Phases 11–13 are planned.**
+**Phases 0–11 are shipped. Phases 12–13 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -887,7 +887,7 @@ maintainer's decision, since it changes what a deployment's key does), and a KEK
 [the server's self-audit](docs/SECURITY-GAPS.md#the-merge-reviewed-2026-12-10-pamv2s-phase-10),
 pointed to from the agent broker's; the agent threat model gains the two door paths.
 
-## Phase 11 — Keys that say what they are ⬜
+## Phase 11 — Keys that say what they are ✅
 
 From Tier 15 of the comparison (BeyondTrust's December changelogs, 2026-12-08).
 
@@ -899,7 +899,19 @@ From Tier 15 of the comparison (BeyondTrust's December changelogs, 2026-12-08).
 - **Tokens a person makes for themselves.** A person creates, lists and revokes their own API
   tokens, each with an expiry and never more rights than their own; an administrator sees and
   revokes them, and every step is in the trail.
-- **Done when** the three rows are struck in Tier 15, on both consoles' screens and in the API.
+- **Done when** the two rows are struck in Tier 15 (the prefix and the ceiling are one row), on
+  both consoles' screens and in the API.
+
+**As built (2026-12-10), in three steps.** (1) Every bearer is minted by one function per kind
+(`auth.NewPersonToken`, `pamt_`; `auth.NewAgentKey`, `pama_`; delegations, `pamd_`), and
+[deploy/secret-scanning/gitleaks.toml](deploy/secret-scanning/gitleaks.toml) recognises each, held
+to minted bearers by a test; a key issued before still works. `PAM_AGENT_KEY_MAX_DAYS` refuses a key
+beyond it or for ever, and a rotation sets the older key's expiry within it before the new key
+exists (`store.SetAgentKeyExpiry`). (2) Personal tokens: `/api/me/tokens` for a person with a local
+row, `/api/tokens` for an administrator, the server's menus 44 and 45 and the agent broker's menu 17;
+each token acts as its owner with exactly their rights at both halves' doors, always expires
+(`PAM_PERSONAL_TOKEN_MAX_DAYS`, default 90), stops with its owner's row, and cannot make another;
+migration 0084. (3) These documents.
 
 ## Phase 12 — Sign-in depth ⬜
 
@@ -997,6 +1009,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 11 shipped: keys that say what they are; two rows of Tier 15 struck. |
 | 2026-12-10 | Phase 10 shipped: the merge reviewed; DK and DL fixed, DM and DN open. |
 | 2026-12-10 | Phase 9 shipped: one name per person; CX closed, no finding of the server's self-audit open. |
 | 2026-12-10 | Phase 8 shipped: one of each. Nine steps, as built under the phase; two seams left for Phase 10. |

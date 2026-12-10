@@ -264,6 +264,17 @@ then a **login session token** (`store.GetSessionByTokenHash`, non-expired).
 Shared by `api` and `proxy` so both enforce the same identities and roles.
 `auth` imports `store` (no cycle).
 
+**Personal tokens** (`gate.go`, `personalToken`, Phase 11). A directory that also implements
+`PersonalTokens` (both stores do) resolves a token a person made for themselves
+(`store.PersonalTokenStore`, migration `0084`, owned by the `users` row and cascading with it):
+refused once expired or once its owner's row is gone, inactive or locked; otherwise its owner,
+with their rights, IP allowlist and device binding, and `Principal.PersonalToken` set. The API
+(`api/personal_tokens.go`): `POST`, `GET /api/me/tokens`, `DELETE /api/me/tokens/{id}` for a
+person with a local row, not presenting a personal token; `GET`, `DELETE /api/tokens`
+(`manage_users`) for everyone's; `token.create` (before the token is handed over) and
+`token.revoke`. Every bearer is minted by one function per kind (`tokens.go`:
+`NewPersonToken`, `pamt_`; `NewAgentKey`, `pama_`; the delegation's `pamd_`).
+
 **Door options** (`gate.go`, Phase 8, where the agent broker's shim `internal/agents/auth` gave
 way): options a door other than the server's sets before its resolver serves, and which the
 server's own resolver sets none of (`TestTheServersResolverSetsNoDoorOption`). `BootstrapOnly(gate)`
@@ -1240,6 +1251,7 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_SLACK_SIGNING_SECRET` | "" (off) | verifies `POST /api/slack/interactivity` really came from Slack (v0 HMAC-SHA256 request signing) — the route's only authentication, since the caller has no PAMv2 credential at all |
 | `PAM_CHECKOUT_TTL_MIN` | `30` | credential checkout lease lifetime (minutes) |
 | `PAM_USER_TOKEN_TTL_HOURS` | `0` (never) | default lifetime of a per-user access token minted by `POST /api/users` or `POST /api/users/{id}/token`; a request's own `token_ttl_hours` overrides it. An expired token is refused by `auth.Resolver.Resolve` like an unknown one; existing tokens are untouched |
+| `PAM_PERSONAL_TOKEN_MAX_DAYS` | `90` | longest life of a personal token (`/api/me/tokens`, Phase 11): 1 to 3650 days; a personal token always expires |
 | `PAM_CHECKOUT_MAX_EXTEND_MIN` | `240` | ceiling a checkout lease may be extended to, cumulative across extensions |
 | `PAM_PASSWORD_MIN_LENGTH` | `24` (range 12–256) | every generated password's minimum length; defaults reproduce the hardcoded policy every password had before this existed, so an unconfigured deployment generates byte-for-byte-equivalent passwords |
 | `PAM_PASSWORD_MIN_LOWER` / `_UPPER` / `_DIGIT` / `_SYMBOL` | `1` each (range 1–64) | minimum character-class counts a generated password must satisfy |
@@ -1519,6 +1531,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 11: personal tokens (`PersonalTokenStore`, migration `0084`, `/api/me/tokens`, `/api/tokens`, `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes (`auth/tokens.go`). Phase 10: the agent door refuses a stopped target (DK). |
 | 2026-12-10 | Phase 9: one name per person. `CanonicalName` from every sign-in source and in every stored name (`personName`, `subjectName`); `SubjectMatches`/`GrantSubjects` canonical; migrations `0082`/`0083`; `-one-name`. |
 | 2026-12-10 | Phase 8: one of each. `internal/auth/gate.go` (the door options), `ratelimit.ClientIP` and `NewWindow`/`Exceeded`, `alert`'s one signed webhook and `PAM_ALERT_WEBHOOK_SECRET`, `cmdguard.Load`/`Watch`/Windows checks, the one `k8s` client (`Client.Run`), `evidence/evidencetest`. |
 | 2026-12-07 | Phase 7, step 3: `api.Options.AgentBroker` mounts the agent broker's console and API under `/agents/` (`agentsMount` in `pam-server`, 503 until it is built); archgen lists a pattern without a method as `ANY`. |

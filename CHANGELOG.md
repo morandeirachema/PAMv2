@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 11: keys that say what they are (2026-12-10)
+
+- **Agent keys a scanner recognises.** A new agent key begins `pama_`, beside people's `pamt_`
+  and delegations' `pamd_`; [deploy/secret-scanning/gitleaks.toml](deploy/secret-scanning/gitleaks.toml)
+  has a rule for each. Keys issued before still work; a rotation gives them the prefix.
+- **A ceiling on an agent key's life**, `PAM_AGENT_KEY_MAX_DAYS`: a key beyond it, or for ever,
+  is refused, and a rotation brings an older key within it.
+- **Tokens a person makes for themselves**: `/api/me/tokens` and the consoles' menus 44 (the
+  server's) and 17 (the agent broker's); each acts as its owner with exactly their rights, always
+  expires (`PAM_PERSONAL_TOKEN_MAX_DAYS`, default 90) and cannot make another. An administrator
+  lists and revokes everyone's (`/api/tokens`, menu 45).
+
 ### Phase 10: the merge reviewed (2026-12-10)
 
 A dated review of the seams the merge made, in

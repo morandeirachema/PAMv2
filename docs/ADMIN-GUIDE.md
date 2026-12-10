@@ -421,6 +421,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ACCESS_ONE_TIME` | | `false` | Make **every** access request single-use: the first privileged use its approval admits consumes it. Requests can also opt in individually (`one_time`). |
 | `PAM_CHECKOUT_TTL_MIN` | | `30` | Credential checkout lease lifetime (minutes). |
 | `PAM_USER_TOKEN_TTL_HOURS` | | `0` (never) | Default lifetime of a per-user access token minted by `POST /api/users` or rotated by `POST /api/users/{id}/token`; `token_ttl_hours` in the request overrides it. Existing tokens are untouched. |
+| `PAM_PERSONAL_TOKEN_MAX_DAYS` | | `90` | Longest life, 1 to 3650 days, of a token a person makes for themselves (menu 44, `POST /api/me/tokens`). Each such token acts as its owner with exactly their rights, stops with their row, and always expires. |
 | `PAM_VENDOR_ATTEST_URL` | | (off) | Employment-attestation webhook consulted when a vendor contract grant is approved: PAMv2 `POST`s `{"vendor":…,"org":…}` and the vendor-management system answers `2xx` for a currently-employed technician, so access is refused the moment their own employer offboards them. See §7. |
 | `PAM_POSTURE_ATTEST_URL` | | (off) | Live device-posture webhook, checked on every connect and every authenticated call, not just once at approval. See §7. |
 | `PAM_ONCALL_ATTEST_URL` | | (off) | On-call scheduler webhook, checked on every connect and every authenticated call, the same shape as `PAM_POSTURE_ATTEST_URL` above. Human operators only. See §7. |
@@ -2303,6 +2304,32 @@ with the `session.revoked` cascade (`reason:locked` / `token-rotated`); a
 locked identity's login attempt is `login.failed reason:locked`. In the
 console: *Work with Users* → **6=Lock**, **7=Unlock**, **8=Rotate token**,
 with *Lock* and *Token* columns.
+
+#### Tokens a person makes for themselves
+
+(PAMv2's Phase 11.) A person with a local user row makes, lists and revokes their own API
+tokens: menu 44 of the console (menu 17 of the agent broker's), or the API:
+
+```bash
+curl -s -H "X-API-Key: $MY_KEY" -X POST https://pam.example/api/me/tokens \
+  -d '{"name":"ci-runner","expires_in_days":30}'     # → {"token":"pamt_…", …}, shown once
+curl -s -H "X-API-Key: $MY_KEY" https://pam.example/api/me/tokens
+curl -s -H "X-API-Key: $MY_KEY" -X DELETE https://pam.example/api/me/tokens/7
+```
+
+A personal token acts as its owner, with exactly their rights, IP allowlist and device binding,
+at the server's doors and the agent broker's. It always expires, at most
+`PAM_PERSONAL_TOKEN_MAX_DAYS` days after it was made (default 90), and it stops at once when
+its owner is deleted, deactivated or locked. It cannot make or manage another token, so a leaked
+one cannot outlive itself; nor can the bootstrap or break-glass key make one. An administrator
+(`manage_users`) sees everyone's and revokes any: menu 45, `GET /api/tokens`,
+`DELETE /api/tokens/{id}`. `token.create` is written before the token is handed over and
+`token.revoke` after a revocation.
+
+**Recognising a leaked token.** Every bearer PAMv2 mints says what it is: a person's token or an
+application key begins `pamt_`, an agent key `pama_`, a delegation `pamd_`.
+[deploy/secret-scanning/gitleaks.toml](../deploy/secret-scanning/gitleaks.toml) holds a rule for
+each, for gitleaks or any scanner that takes a regular expression.
 
 #### SCIM 2.0 user provisioning
 
@@ -6105,6 +6132,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 11: tokens a person makes for themselves (menus 44, 45; `/api/me/tokens`, `/api/tokens`; `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes and the gitleaks rules. |
 | 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |
 | 2026-12-10 | Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the alert webhook, whose deliveries queue for one worker. |
 | 2026-12-07 | Phase 7, step 3: the agent broker's console and API at `/agents/` on this listener; its own listener the agents' door. |
