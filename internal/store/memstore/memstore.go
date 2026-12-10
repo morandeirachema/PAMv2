@@ -4070,11 +4070,11 @@ func (m *Memstore) ListSSHLoginKeys(_ context.Context, username string) ([]store
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []store.SSHLoginKey{}
-	if _, ok := m.userNamedLocked(username); !ok {
+	if _, ok := m.userNamedLocked(username); !ok && username != "" {
 		return out, nil
 	}
 	for _, k := range m.sshLoginKeys {
-		if k.Username == username {
+		if username == "" || k.Username == username {
 			out = append(out, k)
 		}
 	}

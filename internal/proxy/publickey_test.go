@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"testing"
 	"time"
 
@@ -107,5 +108,77 @@ func TestAPersonSignsInWithTheirKey(t *testing.T) {
 		t.Fatalf("the token with public-key login off: %v", err)
 	} else {
 		_ = c.Close()
+	}
+}
+
+// TestKeySignInIsThrottledAndTakesNoSHA1 is the audit of 2026-12-10: the key
+// path had no throttle, where the password path has one, and the library's
+// default still takes an "ssh-rsa" signature, which is RSA over SHA-1.
+func TestKeySignInIsThrottledAndTakesNoSHA1(t *testing.T) {
+	host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+	st := memstore.New()
+	v := mustVault(t)
+	seedTarget(t, st, v, host, port)
+	ctx := context.Background()
+	if err := st.CreateUser(ctx, &store.User{Username: "ada", Role: "admin", Active: true, TokenHash: auth.TokenHash("ada-token")}); err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := ssh.NewSignerFromKey(rsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, strangerKey, _ := ed25519.GenerateKey(rand.Reader)
+	stranger, _ := ssh.NewSignerFromKey(strangerKey)
+	if err := st.CreateSSHLoginKey(ctx, &store.SSHLoginKey{Username: "ada", Name: "laptop", Fingerprint: ssh.FingerprintSHA256(mine.PublicKey()),
+		PublicKey: string(ssh.MarshalAuthorizedKey(mine.PublicKey()))}); err != nil {
+		t.Fatal(err)
+	}
+	start := func(rate int) string {
+		resolver, err := auth.NewResolver(st, proxyAPIKey, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		px, err := proxy.New(st, v, resolver, proxy.Config{HostKey: mustSigner(t), RecordingDir: t.TempDir(), DialTimeout: 5 * time.Second, PublicKeyLogin: true, AuthRatePerMin: rate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return serveProxy(t, px)
+	}
+	dialKey := func(addr string, key ssh.Signer) error {
+		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+			User: upstreamUser + "@web-01", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+			HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second,
+		})
+		if err == nil {
+			_ = c.Close()
+		}
+		return err
+	}
+	// An RSA key signs in with SHA-2, and not with SHA-1.
+	open := start(0)
+	if err := dialKey(open, mine); err != nil {
+		t.Fatalf("an RSA key with rsa-sha2: %v", err)
+	}
+	sha1Only, err := ssh.NewSignerWithAlgorithms(mine.(ssh.AlgorithmSigner), []string{ssh.KeyAlgoRSA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dialKey(open, sha1Only); err == nil {
+		t.Fatal("an ssh-rsa (SHA-1) signature signed in")
+	}
+	// Two keys nobody registered use up the window: the registered key is
+	// then refused from that address too, until the window ends.
+	throttled := start(2)
+	for i := 0; i < 2; i++ {
+		if err := dialKey(throttled, stranger); err == nil {
+			t.Fatal("a key nobody registered signed in")
+		}
+	}
+	if err := dialKey(throttled, mine); err == nil {
+		t.Fatal("the key path is not throttled")
 	}
 }

@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -182,4 +183,81 @@ func TestRevokingSignInsEndsWhatStands(t *testing.T) {
 		t.Fatal("a remembered browser outlived the revocation")
 	}
 	auditHas(t, st, "token.revoke", "reason:login-revoked")
+}
+
+// TestTheRankingListsWhoWasMissing: a person of a directory with no local row
+// is ranked while they are signed in, by the roles of the sign-in, and what a
+// grant to the agent role gives every agent is a row of its own, since an
+// agent no grant names reaches it too.
+func TestTheRankingListsWhoWasMissing(t *testing.T) {
+	srv, st := newTestServerOpts(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser}, api.Options{})
+	ctx := context.Background()
+	tg := &store.Target{Name: "web-01", Host: "10.0.0.1", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := st.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []store.TargetGrant{
+		{TargetID: tg.ID, SubjectType: "role", Subject: "agent"},
+		{TargetID: tg.ID, SubjectType: "user", Subject: "ad-alice"},
+	} {
+		if err := st.CreateTargetGrant(ctx, &g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := func() map[string]map[string]any {
+		code, body := do(t, srv, http.MethodGet, "/api/access/ranking", testAPIKey, nil)
+		if code != http.StatusOK {
+			t.Fatalf("ranking: %d %s", code, body)
+		}
+		out := map[string]map[string]any{}
+		for _, x := range jsonMap(t, body)["subjects"].([]any) {
+			m := x.(map[string]any)
+			out[fmt.Sprintf("%s/%s", m["kind"], m["name"])] = m
+		}
+		return out
+	}
+	before := rows()
+	if _, listed := before["person/ad-alice"]; listed {
+		t.Fatal("a directory person nobody has seen sign in is listed")
+	}
+	every := before["agent/(every agent)"]
+	if every == nil || every["every_agent"] != true || every["targets"].(float64) != 1 {
+		t.Fatalf("what the agent role gives every agent: %v", before)
+	}
+	if code, body := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "ad-alice", "password": "pw"}); code != http.StatusCreated {
+		t.Fatalf("login: %d %s", code, body)
+	}
+	alice := rows()["person/ad-alice"]
+	if alice == nil || alice["directory"] != true || alice["targets"].(float64) != 1 {
+		t.Fatalf("the directory person signed in: %v", alice)
+	}
+}
+
+// TestAnAdministratorSeesAndEndsAPersonsKey: a key a person signs in to the
+// proxy with is a standing way in, and an administrator can see whose there
+// are and remove one.
+func TestAnAdministratorSeesAndEndsAPersonsKey(t *testing.T) {
+	srv, st := newTestServerStore(t)
+	_, pat := seedUserWithID(t, srv, "pat", "user")
+	if code, body := do(t, srv, http.MethodPost, "/api/me/ssh-keys", pat, map[string]any{"name": "laptop", "public_key": skED25519Line(t)}); code != http.StatusCreated {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	if code, _ := do(t, srv, http.MethodGet, "/api/ssh-keys", pat, nil); code != http.StatusForbidden {
+		t.Fatalf("a user read everyone's keys: %d", code)
+	}
+	code, body := do(t, srv, http.MethodGet, "/api/ssh-keys", testAPIKey, nil)
+	var keys []store.SSHLoginKey
+	if err := json.Unmarshal(body, &keys); code != http.StatusOK || err != nil || len(keys) != 1 || keys[0].Username != "pat" {
+		t.Fatalf("everyone's keys: %d %s", code, body)
+	}
+	if code, _ := do(t, srv, http.MethodDelete, fmt.Sprintf("/api/ssh-keys/%d", keys[0].ID+99), testAPIKey, nil); code != http.StatusNotFound {
+		t.Fatalf("a key that is not there: %d", code)
+	}
+	if code, _ := do(t, srv, http.MethodDelete, fmt.Sprintf("/api/ssh-keys/%d", keys[0].ID), testAPIKey, nil); code != http.StatusNoContent {
+		t.Fatalf("remove: %d", code)
+	}
+	if left, _ := st.ListSSHLoginKeys(context.Background(), "pat"); len(left) != 0 {
+		t.Fatalf("the key is still there: %+v", left)
+	}
+	auditHas(t, st, "ssh_key.remove", "by:administrator")
 }

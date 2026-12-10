@@ -101,3 +101,43 @@ func (s *Server) removeSSHLoginKey(w http.ResponseWriter, r *http.Request) {
 	s.audit(r.Context(), "ssh_key.remove", fmt.Sprintf("user:%s id:%d", auditField(u.Username, 128), id))
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// listAllSSHLoginKeys is GET /api/ssh-keys: everyone's proxy sign-in keys,
+// for an administrator (audit of 2026-12-10: a key is a standing way in, and
+// nobody but its owner could see or end it).
+func (s *Server) listAllSSHLoginKeys(w http.ResponseWriter, r *http.Request) {
+	keys, err := s.store.ListSSHLoginKeys(r.Context(), "")
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, keys)
+}
+
+// removeAnySSHLoginKey is DELETE /api/ssh-keys/{id}: an administrator ends
+// one person's key.
+func (s *Server) removeAnySSHLoginKey(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	keys, err := s.store.ListSSHLoginKeys(r.Context(), "")
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	for _, k := range keys {
+		if k.ID != id {
+			continue
+		}
+		if err := s.store.DeleteSSHLoginKey(r.Context(), id, k.Username); err != nil {
+			storeError(w, err)
+			return
+		}
+		s.audit(r.Context(), "ssh_key.remove", fmt.Sprintf("user:%s id:%d key:%s by:administrator", auditField(k.Username, 128), id, auditField(k.Fingerprint, 128)))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeError(w, http.StatusNotFound, "not found")
+}

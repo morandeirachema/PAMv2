@@ -462,7 +462,7 @@
   // Phase 45: the remaining console screens.
   let vendors = [], vendorGrants = [], grantsVendor = 0, newVendor = null, editVendor = null;
   let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "";
-  let myTokens = [], myTokensNote = "", newToken = null, allTokens = [];
+  let myTokens = [], myTokensNote = "", newToken = null, allTokens = [], allSSHKeys = [];
   let rescues = [], rescueCode = null;
   let mySSHKeys = [], mySSHKeysNote = "";
   let ranking = { total: 0, subjects: [] };
@@ -1010,6 +1010,7 @@
   }
   async function openAllTokens() {
     try { allTokens = await api("GET", "/api/tokens"); } catch (e) { allTokens = []; say("CPF9999: " + e.message, true); }
+    try { allSSHKeys = await api("GET", "/api/ssh-keys"); } catch (e) { allSSHKeys = []; }
     go("alltokens");
   }
   // Agent keys (Phase 13): the routes exist only when the broker is enabled, so
@@ -3146,6 +3147,12 @@ Type options, press Enter.  <span class="cyan">4=Revoke</span>
 <tr><th>Opt</th><th>ID</th><th>Owner</th><th>Name</th><th>Made</th><th>Expires</th><th>Last used</th></tr>
 ${allTokens.map((t) => `<tr><td>${opt(t.id)}</td><td>${esc(t.id)}</td><td class="white">${pad(t.username, 18)}</td><td>${pad(t.name, 20)}</td><td class="cyan">${fmtTime(t.created_at)}</td><td class="amber">${fmtTime(t.expires_at)}</td><td>${t.last_used_at ? fmtTime(t.last_used_at) : "never"}</td></tr>`).join("")}
 </table>${allTokens.length ? "" : `<div class="cyan indent">(No personal tokens.)</div>`}
+
+Keys people sign in to the SSH proxy with (PAM_PROXY_PUBLICKEY_LOGIN).  <span class="cyan">4=Remove</span>
+<table>
+<tr><th>Opt</th><th>ID</th><th>Owner</th><th>Name</th><th>Fingerprint</th><th>Added</th></tr>
+${allSSHKeys.map((k) => `<tr><td>${opt("k" + k.id)}</td><td>${esc(k.id)}</td><td class="white">${pad(k.username, 18)}</td><td>${pad(k.name, 20)}</td><td>${esc(k.fingerprint)}</td><td class="cyan">${fmtTime(k.created_at)}</td></tr>`).join("")}
+</table>${allSSHKeys.length ? "" : `<div class="cyan indent">(No SSH sign-in keys.)</div>`}
 <input type="submit" hidden></form>
 ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
         document.getElementById("f-list").onsubmit = async (ev) => {
@@ -3154,6 +3161,11 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
             for (const t of allTokens) {
               const o = optVal(ev.target, t.id);
               if (o === "4") { await api("DELETE", "/api/tokens/" + t.id); say(`TOKEN ${String(t.name).toUpperCase()} OF ${String(t.username).toUpperCase()} REVOKED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            for (const k of allSSHKeys) {
+              const o = optVal(ev.target, "k" + k.id);
+              if (o === "4") { await api("DELETE", "/api/ssh-keys/" + k.id); say(`KEY ${String(k.name).toUpperCase()} OF ${String(k.username).toUpperCase()} REMOVED.`); }
               else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
             }
             await openAllTokens();

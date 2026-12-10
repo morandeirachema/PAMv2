@@ -139,7 +139,7 @@ func (s *Server) subjectReach(w http.ResponseWriter, r *http.Request) {
 		// server's targets (AgentDoor), where only a grant reaches.
 		principal = agentPrincipal(subject)
 	} else {
-		u, err := s.store.GetUserByUsername(ctx, subject)
+		u, err := s.store.GetUserByUsername(ctx, personName(subject)) // a person has one spelling (Phase 9)
 		if errors.Is(err, store.ErrNotFound) {
 			// A directory-authenticated identity (AD/LDAP/Entra/OIDC/SAML) has no
 			// local row and carries roles decided by group mapping at login, which

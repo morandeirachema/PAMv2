@@ -313,7 +313,9 @@ func campaignCovers(c *store.Campaign, subject string) bool {
 	if c.ScopeKind != store.CampaignScopeSubject {
 		return true
 	}
-	return subject == c.ScopeSubject
+	// One spelling for a person (Phase 9): a campaign scoped before the
+	// rename, or typed in capitals, still reviews what that person holds.
+	return personName(subject) == personName(c.ScopeSubject)
 }
 
 // itemDetail appends the grant's creator to an item's human-readable detail

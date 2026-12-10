@@ -676,7 +676,7 @@ func (s *Server) extendCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	if co.Holder != actorFrom(r.Context()) && !p.IsAdmin() {
+	if !auth.SamePerson(co.Holder, actorFrom(r.Context())) && !p.IsAdmin() {
 		s.audit(r.Context(), "credential.checkout_extend_denied", fmt.Sprintf("checkout:%d holder:%s reason:not-holder", co.ID, co.Holder))
 		writeError(w, http.StatusForbidden, "only the checkout holder may extend this lease")
 		return
@@ -729,7 +729,7 @@ func (s *Server) checkinCredential(w http.ResponseWriter, r *http.Request) {
 	// in — otherwise another reveal-capable user could force-close and rotate an
 	// active lease out from under its holder.
 	p := principalFrom(r.Context())
-	if co.Holder != actorFrom(r.Context()) && !p.IsAdmin() {
+	if !auth.SamePerson(co.Holder, actorFrom(r.Context())) && !p.IsAdmin() {
 		s.audit(r.Context(), "credential.checkin_denied", fmt.Sprintf("checkout:%d holder:%s reason:not-holder", co.ID, co.Holder))
 		writeError(w, http.StatusForbidden, "only the checkout holder may check this credential in")
 		return

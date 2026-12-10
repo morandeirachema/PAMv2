@@ -2874,7 +2874,8 @@ type SSHLoginKeyStore interface {
 	CreateSSHLoginKey(ctx context.Context, k *SSHLoginKey) error
 	// GetSSHLoginKeyByFingerprint returns the key of that fingerprint, or ErrNotFound.
 	GetSSHLoginKeyByFingerprint(ctx context.Context, fingerprint string) (*SSHLoginKey, error)
-	// ListSSHLoginKeys returns username's keys, oldest first.
+	// ListSSHLoginKeys returns username's keys, or everyone's when it is
+	// empty (an administrator's view), oldest first.
 	ListSSHLoginKeys(ctx context.Context, username string) ([]SSHLoginKey, error)
 	// DeleteSSHLoginKey removes username's key of that id, or ErrNotFound.
 	DeleteSSHLoginKey(ctx context.Context, id int64, username string) error

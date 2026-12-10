@@ -477,6 +477,10 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		// A person's registered SSH or FIDO2 (sk-) key (PAMv2's Phase 12),
 		// beside the token as a password, which keeps working.
 		p.sshCfg.PublicKeyCallback = p.authenticateKey
+		// No SHA-1: the library's default still accepts an "ssh-rsa"
+		// signature, which is RSA with SHA-1. An RSA key signs in with
+		// rsa-sha2-256 or rsa-sha2-512, as every current client does.
+		p.sshCfg.PublicKeyAuthAlgorithms = publicKeyLoginAlgorithms
 		p.log.Info("SSH public-key and FIDO2 (sk-) login is on (PAM_PROXY_PUBLICKEY_LOGIN)")
 	}
 	if p.banners.Has(banner.Login) {
@@ -498,6 +502,15 @@ func recKeyFor(enabled bool, v *vault.Vault) recording.KeyWrapper {
 		return nil
 	}
 	return v
+}
+
+// publicKeyLoginAlgorithms are the signature algorithms a person's key may
+// sign in with (PAM_PROXY_PUBLICKEY_LOGIN): the library's defaults without
+// "ssh-rsa", which is RSA over SHA-1.
+var publicKeyLoginAlgorithms = []string{
+	ssh.KeyAlgoED25519, ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256,
+	ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+	ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512,
 }
 
 // authenticate resolves the SSH password (a PAM key or per-user token) into a
@@ -592,13 +605,25 @@ func (p *Proxy) authenticateKey(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Per
 	if _, ok := endpointAgentLogin(c.User()); ok {
 		return nil, fmt.Errorf("PAMv2: an endpoint agent signs in with its key as a password")
 	}
+	// The throttle the password path has (audit of 2026-12-10: this path had
+	// none, and every offered key is a read of the store). A key nobody
+	// registered counts; a client is refused once its address used up the
+	// window, before anything is read. A client offers its keys in turn, so
+	// the ones before the right one count too, as wrong passwords do.
+	host := remoteHost(c.RemoteAddr())
+	if p.authLimiter.Exceeded(host) {
+		p.log.Warn("authentication rate limited", "login", auditField(c.User(), 64), "remote", c.RemoteAddr().String(), "method", "publickey")
+		return nil, fmt.Errorf("PAMv2: too many attempts; try again shortly")
+	}
 	ctx := context.Background()
 	k, err := p.store.GetSSHLoginKeyByFingerprint(ctx, ssh.FingerprintSHA256(key))
 	if err != nil {
+		p.authLimiter.Allow(host)
 		return nil, fmt.Errorf("PAMv2: unknown key")
 	}
 	principal, err := p.resolver.PersonNamed(ctx, k.Username)
 	if err != nil {
+		p.authLimiter.Allow(host)
 		remote := c.RemoteAddr().String()
 		p.log.Warn("public-key login refused", "user", k.Username, "key", k.Fingerprint, "remote", remote)
 		p.audit(ctx, k.Username, "proxy.auth_failed", "method:publickey key:"+k.Fingerprint+" remote:"+remote)

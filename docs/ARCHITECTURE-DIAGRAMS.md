@@ -824,7 +824,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 260 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 262 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1011,6 +1011,8 @@ The 260 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/share/redeem/{token}` | token (single-use link) |
 | GET | `/api/share/stream` | token (single-use link) |
 | POST | `/api/slack/interactivity` | Slack request signature (HMAC) |
+| GET | `/api/ssh-keys` | CapManageUsers |
+| DELETE | `/api/ssh-keys/{id}` | CapManageUsers |
 | POST | `/api/ssh-token` | CapConnect |
 | GET | `/api/sso-subjects` | CapManageUsers |
 | DELETE | `/api/sso-subjects/{id}` | CapManageUsers |
