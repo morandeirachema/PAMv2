@@ -68,3 +68,39 @@ func mfaRescueContract(t *testing.T, st store.Store) {
 		}
 	}
 }
+
+// mfaRememberContract: a remembered browser is its person's alone, until it
+// expires, and only for a person who exists.
+func mfaRememberContract(t *testing.T, st store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	stamp := itoa(time.Now().UnixNano())
+	who := &store.User{Username: "remember-" + stamp, Role: "user", Active: true, TokenHash: "remember-user-" + stamp}
+	if err := st.CreateUser(ctx, who); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := st.RememberMFA(ctx, "nobody-"+stamp, "rm-none-"+stamp, now.Add(time.Hour)); err == nil {
+		t.Fatal("remembered a browser for nobody")
+	}
+	if err := st.RememberMFA(ctx, who.Username, "rm-"+stamp, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RememberMFA(ctx, who.Username, "rm-"+stamp, now.Add(time.Hour)); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("the same token twice: %v", err)
+	}
+	for _, c := range []struct {
+		user, hash string
+		at         time.Time
+		want       bool
+	}{
+		{who.Username, "rm-" + stamp, now, true},
+		{"someone-else", "rm-" + stamp, now, false},
+		{who.Username, "rm-other", now, false},
+		{who.Username, "rm-" + stamp, now.Add(2 * time.Hour), false},
+	} {
+		if got, err := st.MFARemembered(ctx, c.user, c.hash, c.at); err != nil || got != c.want {
+			t.Fatalf("MFARemembered(%s, %s, %v) = %v %v, want %v", c.user, c.hash, c.at, got, err, c.want)
+		}
+	}
+}

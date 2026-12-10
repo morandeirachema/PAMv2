@@ -70,6 +70,7 @@ type Memstore struct {
 	ssoSubjects      map[int64]store.SSOSubject
 	personalTokens   map[int64]store.PersonalToken
 	mfaRescues       map[int64]store.MFARescue
+	mfaRemembers     map[string]store.MFARescue // by token hash: Username and ExpiresAt
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
 	credGroups       map[int64]store.CredentialGroup
@@ -133,6 +134,7 @@ func New() *Memstore {
 		ssoSubjects:      make(map[int64]store.SSOSubject),
 		personalTokens:   make(map[int64]store.PersonalToken),
 		mfaRescues:       make(map[int64]store.MFARescue),
+		mfaRemembers:     make(map[string]store.MFARescue),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
 		secretVersions:   make(map[int64]store.CredentialSecretVersion),
 		credGroups:       make(map[int64]store.CredentialGroup),
@@ -4009,4 +4011,30 @@ func (m *Memstore) ConsumeMFARescue(_ context.Context, username, codeHash string
 		}
 	}
 	return false, nil
+}
+
+// RememberMFA records a browser that proved username's factor (PAMv2's Phase 12).
+func (m *Memstore) RememberMFA(_ context.Context, username, tokenHash string, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.userNamedLocked(username); !ok {
+		return store.ErrNotFound
+	}
+	if _, taken := m.mfaRemembers[tokenHash]; taken {
+		return store.ErrConflict
+	}
+	m.mfaRemembers[tokenHash] = store.MFARescue{Username: username, ExpiresAt: expiresAt.UTC()}
+	return nil
+}
+
+// MFARemembered reports whether a remembered browser is username's and current.
+func (m *Memstore) MFARemembered(_ context.Context, username, tokenHash string, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.mfaRemembers[tokenHash]
+	if !ok || r.Username != username || !now.Before(r.ExpiresAt) {
+		return false, nil
+	}
+	_, exists := m.userNamedLocked(username)
+	return exists, nil
 }

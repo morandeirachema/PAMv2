@@ -463,6 +463,7 @@
   let vendors = [], vendorGrants = [], grantsVendor = 0, newVendor = null, editVendor = null;
   let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "";
   let myTokens = [], myTokensNote = "", newToken = null, allTokens = [];
+  let rescues = [], rescueCode = null;
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
@@ -984,6 +985,13 @@
     try { myTokens = await api("GET", "/api/me/tokens"); }
     catch (e) { myTokens = []; myTokensNote = e.message; }
     go("mytokens");
+  }
+  // Second-factor rescues (PAMv2's Phase 12): an administrator issues a
+  // single-use code for a person who lost their factor; with four-eyes a
+  // second administrator approves it and is the one shown the code.
+  async function openRescues() {
+    try { rescues = await api("GET", "/api/mfa-rescues"); } catch (e) { rescues = []; say("CPF9999: " + e.message, true); }
+    go("rescues");
   }
   async function openAllTokens() {
     try { allTokens = await api("GET", "/api/tokens"); } catch (e) { allTokens = []; say("CPF9999: " + e.message, true); }
@@ -1916,9 +1924,13 @@ ${fkeys("")}
           const tok = document.getElementById("in-key").value.trim();
           try {
             if (pass) {
+              // A browser that proved this person's second factor within the
+              // deployment's window (PAMv2's Phase 12) says so; the server
+              // decides whether it still counts.
+              const remembered = localStorage.getItem("pam_mfa_remember:" + user.toLowerCase()) || "";
               let res = await fetch("/api/login", {
                 method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username: user, password: pass, otp }),
+                body: JSON.stringify({ username: user, password: pass, otp, mfa_remember: remembered }),
               });
               let d = await res.json().catch(() => ({}));
               if (d.mfa_required && d.radius_state) {
@@ -1945,8 +1957,10 @@ ${fkeys("")}
                 const assertion = await webauthnGet(opts);
                 const fin = await api("POST", "/api/webauthn/login/finish", assertion);
                 apiKey = fin.token;
+                if (fin.mfa_remember) localStorage.setItem("pam_mfa_remember:" + user.toLowerCase(), fin.mfa_remember);
               } else {
                 apiKey = d.token;
+                if (d.mfa_remember) localStorage.setItem("pam_mfa_remember:" + user.toLowerCase(), d.mfa_remember);
               }
             } else {
               apiKey = tok || user;
@@ -2005,6 +2019,7 @@ ${fkeys("")}
           line(43, !!(me && me.agent_broker_url), "Agent broker console (signed on as you)") +
           line(44, true, "My API tokens (make, list, revoke your own)") +
           line(45, can("manage_users"), "Work with personal API tokens (everyone's)") +
+          line(46, can("manage_users"), "Second-factor rescues (a person who lost theirs)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2041,6 +2056,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "43": openAgentBroker,
             "44": () => { newToken = null; return openMyTokens(); },
             "45": openAllTokens,
+            "46": () => { rescueCode = null; return openRescues(); },
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -2986,6 +3002,50 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
             }
             newToken = null;
             await openMyTokens();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 46 — second-factor rescues (PAMv2's Phase 12). Check who the
+      // person is out of band before issuing one: the code is their way in.
+      rescues() {
+        back = "main";
+        const state = (x) => x.used_at ? '<span class="cyan">USED</span>' : (new Date(x.expires_at) < new Date() ? "EXPIRED" : (x.approved_by ? '<span class="green">READY</span>' : '<span class="amber">WAITING</span>'));
+        term.innerHTML = `${head("PAMWRKRSC", "Second-Factor Rescues")}
+A rescue code lets a person who lost their second factor sign in once, within the hour, and
+enroll a new one; their old factors are removed. Check who they are before you issue one.
+${rescueCode ? `\n<span class="green">RESCUE CODE FOR ${esc(String(rescueCode.user).toUpperCase())} — GIVE IT TO THEM, IT IS NOT SHOWN AGAIN:</span>\n<span class="white">${esc(rescueCode.code)}</span>\n` : ""}
+<form id="f-new">Person (username) . . <input name="user" size="24" maxlength="128">   <span class="cyan">Enter=Issue a rescue</span></form>
+Type options, press Enter.  <span class="cyan">5=Approve (four-eyes; you are shown the code)</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Person</th><th>Asked by</th><th>Approved by</th><th>State</th><th>Expires</th></tr>
+${rescues.map((x) => `<tr><td>${opt(x.id)}</td><td>${esc(x.id)}</td><td class="white">${pad(x.username, 18)}</td><td>${pad(x.requested_by, 14)}</td><td>${pad(x.approved_by || "-", 14)}</td><td>${state(x)}</td><td class="amber">${fmtTime(x.expires_at)}</td></tr>`).join("")}
+</table>${rescues.length ? "" : `<div class="cyan indent">(No rescues.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-new").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const name = String(new FormData(ev.target).get("user") || "").trim().toLowerCase();
+          try {
+            const people = await api("GET", "/api/users");
+            const u = (people || []).find((p) => String(p.username).toLowerCase() === name);
+            if (!u) throw new Error("NO SUCH PERSON " + name.toUpperCase());
+            const r = await api("POST", `/api/users/${u.id}/mfa/rescue`, {});
+            if (r.code) rescueCode = { user: u.username, code: r.code };
+            else say(`RESCUE ${r.rescue.id} FOR ${String(u.username).toUpperCase()} WAITS FOR A SECOND ADMINISTRATOR'S APPROVAL.`);
+            await openRescues();
+          } catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const x of rescues) {
+              const o = optVal(ev.target, x.id);
+              if (o === "5") { const r = await api("POST", `/api/mfa-rescues/${x.id}/approve`, {}); rescueCode = { user: x.username, code: r.code }; }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openRescues();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
@@ -5530,7 +5590,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

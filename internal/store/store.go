@@ -2850,6 +2850,17 @@ type MFARescue struct {
 	UsedAt      *time.Time `json:"used_at,omitempty"`
 }
 
+// MFARememberStore keeps the browsers that may skip a second factor for a
+// while (PAMv2's Phase 12, PAM_MFA_REMEMBER_MIN).
+type MFARememberStore interface {
+	// RememberMFA records that the holder of the token hashing to tokenHash
+	// proved username's second factor, until expiresAt. username must be a
+	// users row (ErrNotFound otherwise).
+	RememberMFA(ctx context.Context, username, tokenHash string, expiresAt time.Time) error
+	// MFARemembered reports whether tokenHash is username's and unexpired at now.
+	MFARemembered(ctx context.Context, username, tokenHash string, now time.Time) (bool, error)
+}
+
 // MFARescueStore keeps the rescue codes administrators issue.
 type MFARescueStore interface {
 	// CreateMFARescue inserts r, assigning ID and CreatedAt; its person must
@@ -3064,6 +3075,7 @@ type Store interface {
 	SSOSubjectStore
 	PersonalTokenStore
 	MFARescueStore
+	MFARememberStore
 	SSHCertStore
 	KeyMaterialStore
 	SettingStore
