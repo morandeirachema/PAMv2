@@ -2835,6 +2835,38 @@ type PersonalTokenStore interface {
 	TouchPersonalToken(ctx context.Context, id int64, at time.Time) error
 }
 
+// MFARescue is an administrator's single-use rescue code for a person who
+// lost their second factor (PAMv2's Phase 12). CodeHash is empty while it
+// waits for a second administrator's approval (four-eyes); it works once,
+// before ExpiresAt, in place of the factor at sign-in.
+type MFARescue struct {
+	ID          int64      `json:"id"`
+	Username    string     `json:"username"`
+	CodeHash    string     `json:"-"`
+	RequestedBy string     `json:"requested_by"`
+	ApprovedBy  string     `json:"approved_by,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	UsedAt      *time.Time `json:"used_at,omitempty"`
+}
+
+// MFARescueStore keeps the rescue codes administrators issue.
+type MFARescueStore interface {
+	// CreateMFARescue inserts r, assigning ID and CreatedAt; its person must
+	// be a users row (ErrNotFound otherwise).
+	CreateMFARescue(ctx context.Context, r *MFARescue) error
+	// ListMFARescues returns every rescue, newest first.
+	ListMFARescues(ctx context.Context) ([]MFARescue, error)
+	// ApproveMFARescue sets the approver and the code of a rescue still
+	// waiting for one (no code yet, unused, unexpired at now): ErrConflict
+	// otherwise, ErrNotFound for no such rescue.
+	ApproveMFARescue(ctx context.Context, id int64, approver, codeHash string, now time.Time) error
+	// ConsumeMFARescue spends username's rescue whose code hashes to
+	// codeHash, approved, unused and unexpired at now, in one step: true when
+	// it did.
+	ConsumeMFARescue(ctx context.Context, username, codeHash string, now time.Time) (bool, error)
+}
+
 // SSOSubjectStore keeps which single-sign-on subject holds which name.
 type SSOSubjectStore interface {
 	// BindSSOSubject records that b.Username is (b.Source, b.Issuer,
@@ -3031,6 +3063,7 @@ type Store interface {
 	ApprovalInviteStore
 	SSOSubjectStore
 	PersonalTokenStore
+	MFARescueStore
 	SSHCertStore
 	KeyMaterialStore
 	SettingStore

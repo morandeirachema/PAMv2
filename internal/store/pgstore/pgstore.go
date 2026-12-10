@@ -3628,3 +3628,72 @@ func (s *PGStore) TouchPersonalToken(ctx context.Context, id int64, at time.Time
 func (s *PGStore) TouchSession(ctx context.Context, id int64, at time.Time) error {
 	return execExpectingRow(ctx, s.pool, `UPDATE sessions SET last_used_at = $2 WHERE id = $1`, id, at.UTC())
 }
+
+const mfaRescueColumns = `id, username, code_hash, requested_by, approved_by, created_at, expires_at, used_at`
+
+func scanMFARescue(row pgx.Row) (store.MFARescue, error) {
+	var r store.MFARescue
+	err := row.Scan(&r.ID, &r.Username, &r.CodeHash, &r.RequestedBy, &r.ApprovedBy, &r.CreatedAt, &r.ExpiresAt, &r.UsedAt)
+	return r, err
+}
+
+// CreateMFARescue inserts an administrator's rescue (PAMv2's Phase 12).
+func (s *PGStore) CreateMFARescue(ctx context.Context, r *store.MFARescue) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO mfa_rescues (username, code_hash, requested_by, approved_by, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		r.Username, r.CodeHash, r.RequestedBy, r.ApprovedBy, r.ExpiresAt.UTC()).Scan(&r.ID, &r.CreatedAt)
+	switch pgCode(err) {
+	case pgUniqueViolation:
+		return store.ErrConflict
+	case "23503":
+		return store.ErrNotFound
+	}
+	return err
+}
+
+// ListMFARescues returns every rescue, newest first.
+func (s *PGStore) ListMFARescues(ctx context.Context) ([]store.MFARescue, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+mfaRescueColumns+` FROM mfa_rescues ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.MFARescue, error) { return scanMFARescue(r) })
+}
+
+// ApproveMFARescue approves a waiting rescue and sets its code.
+func (s *PGStore) ApproveMFARescue(ctx context.Context, id int64, approver, codeHash string, now time.Time) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mfa_rescues SET approved_by = $2, code_hash = $3
+		  WHERE id = $1 AND code_hash = '' AND used_at IS NULL AND expires_at > $4`, id, approver, codeHash, now.UTC())
+	if err != nil {
+		if pgCode(err) == pgUniqueViolation {
+			return store.ErrConflict
+		}
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mfa_rescues WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return store.ErrNotFound
+	}
+	return store.ErrConflict
+}
+
+// ConsumeMFARescue spends a rescue in one statement.
+func (s *PGStore) ConsumeMFARescue(ctx context.Context, username, codeHash string, now time.Time) (bool, error) {
+	if codeHash == "" {
+		return false, nil
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mfa_rescues SET used_at = $3
+		  WHERE username = $1 AND code_hash = $2 AND approved_by <> '' AND used_at IS NULL AND expires_at > $3`, username, codeHash, now.UTC())
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
