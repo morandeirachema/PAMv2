@@ -55,12 +55,12 @@ func (s *Server) createVendor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "token generation failed")
 		return
 	}
-	u := store.User{Username: in.Username, Role: "user", TokenHash: hashHex(token)}
+	u := store.User{Username: personName(in.Username), Role: "user", TokenHash: hashHex(token)}
 	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		storeError(w, err)
 		return
 	}
-	v := store.Vendor{Username: in.Username, Org: in.Org}
+	v := store.Vendor{Username: personName(in.Username), Org: in.Org}
 	if err := s.store.CreateVendor(r.Context(), &v); err != nil {
 		storeError(w, err)
 		return

@@ -419,7 +419,7 @@ func (imp *inventoryImport) grant(row inventorycsv.Row) importRow {
 		return failed(row.Line, name, "cannot read the target's grants")
 	}
 	for _, g := range grants {
-		if g.SubjectType == st && g.Subject == subj && sameCred(g.CredentialID, credID) {
+		if g.SubjectType == st && g.Subject == subjectName(st, subj) && sameCred(g.CredentialID, credID) {
 			return importRow{Line: row.Line, Name: name, Status: "exists", ID: g.ID}
 		}
 	}

@@ -129,11 +129,13 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
 		s.redirectPortal(w, r, "pam_error=login_failed")
 		return
 	}
-	if s.signInNameRefused(r.Context(), claims.Name, "saml", r.RemoteAddr) {
+	// One name per person (Phase 9): the assertion's capitals are not kept.
+	name := auth.CanonicalName(claims.Name)
+	if s.signInNameRefused(r.Context(), name, "saml", r.RemoteAddr) {
 		s.redirectPortal(w, r, "pam_error=invalid_name")
 		return
 	}
-	principal := &auth.Principal{Name: claims.Name, Role: role, Roles: roles}
+	principal := &auth.Principal{Name: name, Role: role, Roles: roles}
 	token, _, err := s.issueSession(r.Context(), principal, "")
 	if err != nil {
 		if errors.Is(err, errIdentityLocked) {

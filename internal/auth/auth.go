@@ -384,7 +384,10 @@ func SubjectMatches(p *Principal, subjectType, subject string) bool {
 	case store.GrantSubjectAgent:
 		return p.IsAgent() && subject == p.Name
 	case "user":
-		return !p.IsAgent() && subject == p.Name
+		// One name per person (PAMv2's Phase 9, finding CX): a person's
+		// subject is stored in canonical form, and the principal is matched
+		// by its own canonical form, as GrantSubjects names it to the store.
+		return !p.IsAgent() && subject == CanonicalName(p.Name)
 	case "role":
 		for _, r := range p.effectiveRoles() {
 			if subject == string(r) {

@@ -71,7 +71,7 @@ func (s *Server) createRestrictionRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "pattern is limited to 500 characters and note to 255")
 		return
 	}
-	rule := store.RestrictionRule{SubjectType: in.SubjectType, Subject: in.Subject, Subprotocol: in.Subprotocol, Pattern: in.Pattern, Action: in.Action, Note: in.Note, CreatedBy: actorFrom(r.Context())}
+	rule := store.RestrictionRule{SubjectType: in.SubjectType, Subject: subjectName(in.SubjectType, in.Subject), Subprotocol: in.Subprotocol, Pattern: in.Pattern, Action: in.Action, Note: in.Note, CreatedBy: actorFrom(r.Context())}
 	if err := restrict.Validate(rule); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return

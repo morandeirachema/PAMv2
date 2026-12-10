@@ -96,7 +96,7 @@ func (s *Server) createSafe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Personal {
-		owner := store.SafeMember{SafeID: sf.ID, SubjectType: "user", Subject: in.Owner,
+		owner := store.SafeMember{SafeID: sf.ID, SubjectType: "user", Subject: personName(in.Owner),
 			CanManage: true, CreatedBy: actorFrom(r.Context())}
 		if err := s.store.AddSafeMember(r.Context(), &owner); err != nil {
 			// A personal safe nobody can manage is dead weight, not a smaller
@@ -245,12 +245,12 @@ func (s *Server) addSafeMember(w http.ResponseWriter, r *http.Request) {
 		permsDetail = "none"
 	}
 	// The creator is recorded for the certification four-eyes check (Phase 46).
-	m := store.SafeMember{SafeID: id, SubjectType: in.SubjectType, Subject: in.Subject, CanManage: in.CanManage, Permissions: perms, CreatedBy: actorFrom(r.Context()), ExpiresAt: in.ExpiresAt, TimeFrame: frame}
+	m := store.SafeMember{SafeID: id, SubjectType: in.SubjectType, Subject: subjectName(in.SubjectType, in.Subject), CanManage: in.CanManage, Permissions: perms, CreatedBy: actorFrom(r.Context()), ExpiresAt: in.ExpiresAt, TimeFrame: frame}
 	if err := s.store.AddSafeMember(r.Context(), &m); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "safe.member.add", fmt.Sprintf("safe:%d %s:%s manage:%t permissions:%s", id, in.SubjectType, in.Subject, in.CanManage, permsDetail)+lifetimeDetail(in.ExpiresAt, frame))
+	s.audit(r.Context(), "safe.member.add", fmt.Sprintf("safe:%d %s:%s manage:%t permissions:%s", id, m.SubjectType, m.Subject, in.CanManage, permsDetail)+lifetimeDetail(in.ExpiresAt, frame))
 	writeJSON(w, http.StatusCreated, m)
 }
 

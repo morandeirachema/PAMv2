@@ -115,6 +115,9 @@ func main() {
 	mergePeople := flag.Bool("merge-people", false, "show who gains what when the agent broker's people join the server's (PAMv2 Phase 4); with -confirm, move them")
 	sameNames := flag.String("same", "", "with -merge-people: names both programs hold that are one person, comma-separated")
 	confirmDigest := flag.String("confirm", "", "with -merge-people: the digest of the plan you read; moves the people")
+	oneName := flag.Bool("one-name", false, "list the rows one name per person (PAMv2 Phase 9) would make one; with -keep, keep those spellings' rows and delete the others'")
+	var keepNames evidence.ListFlag
+	flag.Var(&keepNames, "keep", "with -one-name: a spelling whose rows survive its clashes (repeatable, or comma-separated)")
 	doRewrap := flag.Bool("rewrap", false, "re-seal every agent broker vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	// The offline check of an evidence pack (GET /api/audit/export?format=pack),
 	// both programs' since PAMv2's Phase 6 and this binary's alone since Phase 7.
@@ -158,6 +161,10 @@ func main() {
 		fmt.Printf("ok: %d rules\n", n)
 	case *mergePeople:
 		if err := program.RunMergePeople(*sameNames, *confirmDigest, os.Stdout); err != nil {
+			fatal(err)
+		}
+	case *oneName:
+		if err := runOneName(keepNames, os.Stdout); err != nil {
 			fatal(err)
 		}
 	case *doRewrap:
