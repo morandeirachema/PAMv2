@@ -298,9 +298,25 @@ subject), plus the **reason** each target is reachable (`ReachViaAdmin` /
 `ReachViaUnlimited` / `ReachViaOpen` / `ReachViaGrant` / `ReachViaSafe`), which
 is what turns a yes/no gate into something a person can review.
 `GrantSubjects(p)` expresses the identifiers a grant may name a principal by
-(its username plus every role it holds) as data, so a store query can take them;
-it is the same set `SubjectMatches` compares against, and
+(its username, in canonical form, plus every role it holds) as data, so a store
+query can take them; it is the same set `SubjectMatches` compares against, and
 `TestGrantSubjectsMatchesSubjectMatches` keeps the two in step.
+
+**One name per person** (Phase 9, finding CX). `CanonicalName` (lower-case, no
+surrounding spaces) is the name every sign-in source gives its principal: the
+directory, RADIUS and Entra (the token's own name too), OIDC and SAML
+(`oidc_handlers.go`, `saml_handlers.go`); a token resolves to its row's name.
+The API stores every person's name in it (`personName`, `subjectName` in
+`api/names.go`): users from the API, SCIM and vendor onboarding, grants, safe
+memberships, label and restriction rules naming a user, collection members. A
+`user` subject therefore equals the principal's canonical name, which is what
+`SubjectMatches` compares and `GrantSubjects` emits, and the reach queries
+(`grantsForSubjects`, exact SQL over stored names) agree with both. Migration
+`0082` adds `pam_name_clashes()`, `0083` renames every row that names a person
+and refuses while two would become one; `pam-server -one-name` lists the clashes
+and `-keep` resolves them (`pgstore.NameClashes`, `pgstore.KeepNames`;
+`TestOneNameCoversEveryClash` holds the clash list, the tool and the renames in
+step).
 
 The whole answer costs **four store reads regardless of estate size**
 (`ListTargets`, `ListSafes`, `GrantsForSubjects`, `GatedTargetIDs`), replacing
@@ -1377,8 +1393,9 @@ written to the separate tamper-evident `broker_audit_events` chain.
    `user` subject is compared in canonical form (`denyNames`). Every four-eyes
    check ("the requester cannot be the approver", in all its forms) compares
    with `auth.SamePerson`, the one function for it: a new such check must too.
-   An allow is matched exactly, on purpose, for as long as two rows may differ
-   only in case; `createLocalUser` makes sure no new pair can.
+   An allow matches the stored, canonical name (Phase 9): every person's name is
+   stored canonical and every principal is named so, and migration `0083` refused
+   to start while two rows differed only in spelling.
 3a. Envelope encryption: per-secret data keys are wrapped by the KEK and zeroed
    after use; the base64 `PAM_MASTER_KEY` (local KEK) is dev/test only —
    production uses a KMS-backed KEK.
@@ -1502,6 +1519,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 9: one name per person. `CanonicalName` from every sign-in source and in every stored name (`personName`, `subjectName`); `SubjectMatches`/`GrantSubjects` canonical; migrations `0082`/`0083`; `-one-name`. |
 | 2026-12-10 | Phase 8: one of each. `internal/auth/gate.go` (the door options), `ratelimit.ClientIP` and `NewWindow`/`Exceeded`, `alert`'s one signed webhook and `PAM_ALERT_WEBHOOK_SECRET`, `cmdguard.Load`/`Watch`/Windows checks, the one `k8s` client (`Client.Run`), `evidence/evidencetest`. |
 | 2026-12-07 | Phase 7, step 3: `api.Options.AgentBroker` mounts the agent broker's console and API under `/agents/` (`agentsMount` in `pam-server`, 503 until it is built); archgen lists a pattern without a method as `ANY`. |
 | 2026-12-07 | Phase 7, step 2: `config.SharedSettings` (16), `sharedSetting` (trimmed), `takeShared` in `pam-server`; the agent broker follows `ValidateBootstrapAPIKey`. |

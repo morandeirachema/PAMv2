@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -28,11 +28,7 @@
 
 ## Open findings
 
-| # | Finding | Why it matters | Status |
-|---|---|---|---|
-| CX | **One person can still be two names in two places.** What is left after CW, CZ and DA. (1) An **allow** (a grant, a safe membership) is matched by the exact spelling: a grant for `Alice` does not admit the directory user `alice`. (2) What PAMv2 keeps **per user** is looked up by the exact spelling too: a second factor enrolled under one name, the per-user session limit. A person who signs in through two sources that spell them differently (a directory password sign-in is lower-case, single sign-on keeps the provider's capitals) has two of each. (3) Rows created before DA may still differ only in case. | (1) fails closed: access meant to be given is not, and somebody notices. (2) is the one that matters: where both a password sign-in and single sign-on are enabled for the same people, a factor enrolled through one is not asked for through the other. Single sign-on delegates the second factor to the provider by design, so this bites only a deployment that relies on the server's own factor *and* offers a second door. (3) is why (1) is read exactly for now. | **Open** — everything that *refuses* a person now ignores the spelling, and no new ambiguity can be created. What remains is the other half of one decision: every sign-in source names its principal in canonical form, and per-user state is found ignoring case. That renames single-sign-on users with capitals, so it ships with a migration and a test that reads the old format: a roadmap phase. Whether a given directory matches names more loosely than case and spaces is no longer a finding here but a check to run against that directory: EXTERNAL-INFRA-GAPS §1. |
-
-PAMv2's [roadmap](../ROADMAP.md#phase-9--one-name-per-person-) closes it in Phase 9.
+None. CX, the last, was closed by PAMv2's Phase 9 (below, under fixed findings).
 
 ## Accepted trade-offs
 
@@ -232,6 +228,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 | CW | One account, as many PAMv2 users as ways to spell its name | fixed |
 | CZ | A lock, a deactivation and a deny rule were looked up by the exact spelling of a name | fixed |
 | DA | Four-eyes compared two names as text | fixed |
+| CX | One person could still be two names in two places: an allow matched by the exact spelling, a second factor and a session limit per spelling | fixed (PAMv2's Phase 9: every sign-in source and every stored name in one spelling, migration 0083, `-one-name`) |
 | DB | A join took a sign-in that was only half done | fixed |
 | DC | A join was held to neither source-address list | fixed |
 | DD | A read-only session ignored the target's rights | fixed |
@@ -445,5 +442,6 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | CX fixed by PAMv2's Phase 9: no finding is open. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-06 | Rewritten for PAMv2: open findings, accepted trade-offs, deferred capabilities and the last review's coverage in full; every fixed finding as one line of an index. The full text of each fixed finding is in git history. |

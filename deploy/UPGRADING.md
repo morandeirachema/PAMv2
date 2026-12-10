@@ -596,3 +596,39 @@ No setting is renamed and no data moves. What a deployment may notice:
   server's listener too (it read the chain's leftmost entry). Set the hop count to the proxies
   every request crosses; a request that crosses fewer is keyed, and held to an IP allowlist, by
   the address of the proxy it came from.
+
+## Phase 9: one name per person
+
+Every person's name is kept in one spelling, lower case without surrounding spaces, whichever
+sign-in source they come through. When `pam-server` starts on a database written before, migration
+0083 renames every row that names a person: users, their sessions, second factors, recovery codes
+and WebAuthn credentials, vendors, single-sign-on subjects, grants, safe memberships, label and
+restriction rules and review items naming a user, recording collection members, and agents'
+owners (the agent broker's migration 0057 too). The audit trail and other history keep the names
+they were written with.
+
+- **Two rows that would become one stop the start.** Two users `Bob` and `bob`, two grants on one
+  target for them, two second factors: the server refuses with
+  `one name per person (PAMv2 Phase 9): these rows would become one …` and names them. Nothing is
+  renamed until you choose. List them, offline, against the same database:
+
+  ```bash
+  PAM_DATABASE_URL=postgres://… pam-server -one-name
+  ```
+
+  then keep one spelling's rows for each (repeat `-keep`, or separate with commas); the other
+  spellings' rows in each clash are deleted, in one transaction, and the start goes through:
+
+  ```bash
+  PAM_DATABASE_URL=postgres://… pam-server -one-name -keep Bob
+  ```
+
+  Choose with care: the rows of the spelling you do not keep (that user's token, factor or grant)
+  are gone. A spelling that begins or ends with a space cannot be named with `-keep`; rename that
+  row in SQL first.
+- **Single sign-on users with capitals are renamed.** A person signed in by OIDC or SAML as
+  `Alice@Corp.Example` is `alice@corp.example` from now on, so a grant written for one is the
+  other's. Scripts and SIEM filters that matched the capitals on new rows should match the lower
+  case; the rows written before keep theirs.
+- **Grants and safe memberships typed in capitals** are stored in lower case. The advice to type
+  them so is gone.

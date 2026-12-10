@@ -2794,31 +2794,34 @@ be made to, `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` accepts unprotected
 answers and logs a warning at every start: use it only with the server on a
 segment nobody else can reach, and plan to remove it.
 
-**One account, one name.** A RADIUS user is known to PAMv2 by the name they
-signed in with, in lower case and without surrounding spaces: `Rae`, `RAE` and
-`rae␠` are all the user `rae`. This is what makes a second factor, a grant or a
-restriction follow the account rather than the spelling; a directory sign-in
-follows the same rule.
+**One person, one name** (since Phase 9). Every sign-in source names a person
+in one spelling, lower case and without surrounding spaces: a directory, RADIUS
+or Entra password, OIDC and SAML single sign-on, and the proxy (which resolves
+the person's token to their row). `Rae`, `RAE` and `rae␠` are all the user
+`rae`. Everything kept per person is stored in that spelling and found by it: a
+user row (whether created by `POST /api/users`, SCIM or the vendor route), a
+second factor and its recovery codes, a session, a grant or safe membership
+naming a user, a label or restriction rule, a recording collection's member, an
+agent's owner. A name typed in capitals anywhere is stored in lower case, so a
+person who signs in through a directory and through single sign-on is one
+person with one factor and one set of grants.
 
-**What refuses someone ignores how their name is spelled; what admits them
-does not.** A directory or RADIUS sign-in always arrives in lower case, and a
-local user row keeps the capitals it was created with (SCIM, `POST /api/users`).
+| | Matched |
+|---|---|
+| A lock, a deactivation (SCIM `active:false`), a deny rule, a restriction rule | as one name |
+| Four-eyes: the requester cannot be the approver, the owner of an agent cannot approve its call, nobody reviews a finding about themselves | as one name |
+| A grant or a safe membership (an allow) | as one name: a grant written for `Alice` is stored, and admits, `alice` |
 
-| | Matched | So |
-|---|---|---|
-| A lock, a deactivation (SCIM `active:false`), a deny rule, a restriction rule | ignoring case | Locking the row `Alice@Corp.Example` ends the directory session `alice@corp.example` and refuses the next sign-in |
-| Four-eyes: the requester cannot be the approver, the owner of an agent cannot approve its call, nobody reviews a finding about themselves | ignoring case | A request filed as `alice@corp.example` cannot be approved by `Alice@Corp.Example` |
-| A grant or a safe membership (an allow) | exactly | A grant for `Alice` does **not** admit the directory user `alice`: write the name in lower case |
+What records who did something keeps the name it was written with: the audit
+trail's actors, a request's requester and approver.
 
-Type user names in lower case in grants and safe memberships. An allow is read
-exactly on purpose (SECURITY-GAPS, CX).
-
-A local user cannot be created with a name an existing user already has in
-another case (`409`), through the API, SCIM or the vendor route, and no name of
-any kind may begin or end with a space (`422`). Rows that already differ only
-in case are left as they are: find them with
-`SELECT lower(username), count(*) FROM users GROUP BY 1 HAVING count(*) > 1`
-and rename or remove one of each pair.
+No two people can be created whose names differ only in case or surrounding
+spaces (`409`), and no name may begin or end with a space (`422`). A database
+written before Phase 9 is renamed by migration 0083 when the server starts; if
+two rows would become one (two users `Bob` and `bob`, two grants on one target
+for them), the server does not start until you choose which spelling's rows
+survive, with `pam-server -one-name` (it lists them) and
+`pam-server -one-name -keep Bob` ([UPGRADING](../deploy/UPGRADING.md#phase-9-one-name-per-person)).
 
 Every reply is verified under the shared secret (a datagram that fails the
 Response Authenticator or carries a wrong Message-Authenticator is ignored, as
@@ -6102,6 +6105,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |
 | 2026-12-10 | Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the alert webhook, whose deliveries queue for one worker. |
 | 2026-12-07 | Phase 7, step 3: the agent broker's console and API at `/agents/` on this listener; its own listener the agents' door. |
 | 2026-12-07 | Phase 6, step 4c: the export as a signed pack (`format=pack`), `pam-server -verify-export`; the old broker chain's head in the trail. |

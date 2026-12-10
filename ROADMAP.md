@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–8 are shipped. Phases 9–13 are planned.**
+**Phases 0–9 are shipped. Phases 10–13 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -828,7 +828,7 @@ permanent administrator while the agent broker's doors refuse it once an adminis
 (`PAM_API_KEY_MODE`), and the agent broker reads no `PAM_COMMAND_ALLOW_FILE` (its `ssh_exec` and
 `winrm_exec` pass the server's door, which does).
 
-## Phase 9 — One name per person ⬜
+## Phase 9 — One name per person ✅
 
 Closes CX, the server's one open finding ([self-audit](docs/SECURITY-GAPS.md#open-findings)).
 
@@ -843,6 +843,20 @@ Closes CX, the server's one open finding ([self-audit](docs/SECURITY-GAPS.md#ope
 - **Done when** a person who signs in through a directory and through single sign-on is one
   person with one factor and one set of grants, CX is struck in the self-audit, and the admin
   guide's advice to type names in lower case is gone.
+
+**As built (2026-12-10), in two steps.** (1) `auth.CanonicalName` (lower-case, no surrounding
+spaces) is the name every sign-in source gives its principal: OIDC, SAML and an Entra token's own
+name join the directory, RADIUS and a typed Entra name, which had it; the proxy resolves a token
+to its row. Every API route that stores a person's name stores it so (users from the API, SCIM,
+vendor onboarding and the agent broker; grants, safe memberships, label and restriction rules
+naming a user; recording collection members; an agent's owner), and an audit row names what was
+stored. `SubjectMatches` compares a user subject with the principal's canonical name, and
+`GrantSubjects` gives the reach query that name, held in step by the test that held them before.
+Migration 0082 adds `pam_name_clashes()`; 0083 renames every row that names a person and refuses
+while two would become one; the agent broker's 0057 renames its agents' owners; history keeps the
+names it was written with. `pam-server -one-name` lists the clashes and `-keep <spelling>`
+resolves them, in one transaction. `TestOneNamePerPersonFromBefore` reads a database written at
+0081. (2) These documents; CX is struck.
 
 ## Phase 10 — The merge reviewed ⬜
 
@@ -928,20 +942,11 @@ its part of the code is next touched, or as a phase of its own.
   volume cannot start under the new major version and moves by dump and restore
   ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)); the agent broker's
   compose also mounts its volume at `/var/lib/postgresql`, as the 18+ images require.
-- **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX), and
-  one of its neighbours is half closed. DF: an OIDC name is now pinned to the provider subject
-  that first signed in under it, so a second person presenting it is refused; a SAML user has
-  no such pin, and for SAML it stays a requirement on the provider, stated in the admin guide.
-  CX:
-  one person can still be two names in two places. Everything that refuses someone, four-eyes
-  included, now ignores how their name is spelled, and no two local users can be created that
-  differ only in case. What is left: a grant or a safe membership is matched exactly, and what
-  is kept per user (a second factor, a session limit) is looked up exactly, so a person who
-  signs in through two sources that spell them differently has two of each. Closing it means
-  every sign-in source names its principal in canonical form, which renames single-sign-on
-  users with capitals: a migration, so a phase: Phase 9. The allow side cannot be loosened by itself
-  either: the match is mirrored by the two store queries behind "what can this subject reach",
-  which a test holds in step with it, so all three change together.
+- **Done, 2026-12-10: no finding of the 2026-12 review is open.** CX, one person as two names in
+  two places, was closed by Phase 9. Its neighbour DF is closed for OIDC (a name is pinned to the
+  provider subject that first signed in under it); for SAML it stays a requirement on the
+  provider, stated in the admin guide: people must not be able to choose or change the attribute
+  they are named by.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
@@ -981,6 +986,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 9 shipped: one name per person; CX closed, no finding of the server's self-audit open. |
 | 2026-12-10 | Phase 8 shipped: one of each. Nine steps, as built under the phase; two seams left for Phase 10. |
 | 2026-12-09 | **Phases 8–13 planned**: one of each package (the end of rule 3), one name per person (CX), the merge reviewed, keys that say what they are, sign-in depth, one view of risk. |
 | 2026-12-07 | **Release v0.1.1**: Phases 2 to 7, the one program. |
