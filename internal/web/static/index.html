@@ -465,6 +465,7 @@
   let myTokens = [], myTokensNote = "", newToken = null, allTokens = [];
   let rescues = [], rescueCode = null;
   let mySSHKeys = [], mySSHKeysNote = "";
+  let ranking = { total: 0, subjects: [] };
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
@@ -1000,6 +1001,12 @@
     mySSHKeysNote = "";
     try { mySSHKeys = await api("GET", "/api/me/ssh-keys"); } catch (e) { mySSHKeys = []; mySSHKeysNote = e.message; }
     go("mysshkeys");
+  }
+  // Who holds the most privilege (PAMv2's Phase 13): people and agents in one
+  // list, from the one inventory and its grants.
+  async function openRanking() {
+    try { ranking = await api("GET", "/api/access/ranking"); } catch (e) { ranking = { total: 0, subjects: [] }; say("CPF9999: " + e.message, true); }
+    go("ranking");
   }
   async function openAllTokens() {
     try { allTokens = await api("GET", "/api/tokens"); } catch (e) { allTokens = []; say("CPF9999: " + e.message, true); }
@@ -2029,6 +2036,7 @@ ${fkeys("")}
           line(45, can("manage_users"), "Work with personal API tokens (everyone's)") +
           line(46, can("manage_users"), "Second-factor rescues (a person who lost theirs)") +
           line(47, true, "My SSH keys (sign in to the proxy with a key or a security key)") +
+          line(48, can("read_audit"), "Who holds the most privilege (people and agents)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2067,6 +2075,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "45": openAllTokens,
             "46": () => { rescueCode = null; return openRescues(); },
             "47": openMySSHKeys,
+            "48": openRanking,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3012,6 +3021,35 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
             }
             newToken = null;
             await openMyTokens();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 48 — who holds the most privilege (PAMv2's Phase 13). People and
+      // agents in one list, most first; 5 shows what one reaches and why.
+      ranking() {
+        back = "main";
+        const subjects = ranking.subjects || [];
+        term.innerHTML = `${head("PAMRNKPRV", "Who Holds the Most Privilege")}
+People and AI agents in one list, ranked by what they reach: administrative capabilities,
+critical targets, secrets they could take out, targets, standing reach. ${esc(ranking.total)} subject(s).
+Type options, press Enter.  <span class="cyan">5=What it reaches, and why</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>#</th><th>Kind</th><th>Name</th><th>Admin</th><th>Critical</th><th>Secrets</th><th>Targets</th><th>Standing</th><th>JIT</th></tr>
+${subjects.map((x, i) => `<tr><td>${opt(i)}</td><td>${i + 1}</td><td>${x.kind === "agent" ? '<span class="cyan">AGENT</span>' : "PERSON"}</td><td class="white">${pad(x.name, 22)}${x.active ? "" : ' <span class="amber">(inactive)</span>'}</td><td>${x.administrative ? '<span class="red">YES</span>' : "-"}</td><td>${esc(x.critical)}</td><td>${esc(x.secrets)}</td><td>${esc(x.targets)}</td><td>${esc(x.standing)}</td><td>${esc(x.just_in_time)}</td></tr>`).join("")}
+</table>${subjects.length ? "" : `<div class="cyan indent">(Nobody reaches anything.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (let i = 0; i < subjects.length; i++) {
+              const o = optVal(ev.target, i);
+              if (o === "5") { await openReach(subjects[i].name, subjects[i].kind === "agent" ? "agent" : "user"); return; }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            render();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
@@ -5636,7 +5674,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
