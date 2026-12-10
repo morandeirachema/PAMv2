@@ -166,6 +166,7 @@ a missing required variable stops the server with a message naming the variable.
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
+| `PAM_AGENT_KEY_MAX_DAYS` | `0` | The longest an agent key may live (PAMv2's Phase 11): a key asked for beyond it, or for ever, is refused; a key issued before keeps its expiry until rotated, and a rotation brings it within the ceiling. 0 sets no ceiling |
 | `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§6.9) |
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.9) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period (1–3650): an agent or grant unused for longer is a finding, and a certified finding stays hidden this long (§6.10) |
@@ -603,7 +604,12 @@ reserved name of §5, and not a user's, since an agent's rows and a person's sha
 column of the trail) and an
 **owner**, an existing user who is held accountable and who may not approve this agent's own
 calls; it is stored as that user's username whatever case you type, so policy's
-`caller.on_behalf_of` and `not_agents` match it exactly. The key is returned once.
+`caller.on_behalf_of` and `not_agents` match it exactly. The key is returned once. Since PAMv2's Phase 11 a
+key begins `pama_` (64 hex characters), so a secret scanner recognises one
+([deploy/secret-scanning/gitleaks.toml](../deploy/secret-scanning/gitleaks.toml)); a key issued
+before keeps working, and a rotation gives it the prefix. With `PAM_AGENT_KEY_MAX_DAYS` set, a key
+must expire within it (`expires_in_days` 1 to the ceiling), and a rotation brings a longer-lived
+key within it.
 
 The registry records three more things about an agent, all optional: a **purpose**
 (free text, at most 256 characters, shown in listings), a **kind** (the client family that runs
@@ -3790,6 +3796,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 11: agent keys begin `pama_`; `PAM_AGENT_KEY_MAX_DAYS`; menu 17, my API tokens. |
 | 2026-12-10 | PAMv2's Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the server's alert webhook too. |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The agent broker runs in `pam-server` alone: §2 installs and runs it there, its flags are `pam-server`'s, its console and API are under `/agents/`, and its Kubernetes examples are the server's. |
 | 2026-12-07 | PAMv2's Phase 7, step 1: `pam-server` runs `-checkpolicy`, `-merge-people` and `-rewrap` too. |

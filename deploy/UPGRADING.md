@@ -641,3 +641,14 @@ they were written with.
   people's SQL should check that it holds what its agents run.
 - **A target stopped for agents** is refused by the server's door at the moment it runs, not only
   when the agent broker first looks.
+
+## Phase 11: keys that say what they are
+
+- **New agent keys begin `pama_`**, and the agent broker's people's tokens `pamt_`, as the
+  server's do. Keys and tokens issued before still work; rotate them to get the prefix.
+  `deploy/secret-scanning/gitleaks.toml` recognises all three kinds.
+- **`PAM_AGENT_KEY_MAX_DAYS`** (unset: no ceiling). Once set, creating an agent key needs an
+  `expires_in_days` within it; a key issued before keeps working until it is rotated, and its
+  rotation sets its expiry within the ceiling.
+- **Personal tokens** need nothing from a deployment: migration 0084 adds their table.
+  `PAM_PERSONAL_TOKEN_MAX_DAYS` (default 90) bounds their life.

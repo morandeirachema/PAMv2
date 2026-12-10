@@ -2464,6 +2464,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_APPROVAL_GRACE_MIN` | `5` | How long after a decision the agent may still collect its outcome |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | Policy file and deny list re-read interval (`policy.Watch`, `cmdguard.Watch`; 0 = off) |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
+| `PAM_AGENT_KEY_MAX_DAYS` | `0` | Ceiling on an agent key's life (PAMv2's Phase 11, `api.Options.AgentKeyMaxDays`): creation beyond it or for ever refused, rotation sets the expiry within it first (`store.SetAgentKeyExpiry`) |
 | `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§2.13) |
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically after a denial, refusal or redaction (0 = off) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period in days (1–3650): idle agents and unused grants, and how long a certification hides a finding (§2.14) |
@@ -3148,6 +3149,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 11: agent keys `pama_` (`newAgentKey`), people's tokens the server's `pamt_`; `PAM_AGENT_KEY_MAX_DAYS` and `store.SetAgentKeyExpiry`; `/api/me` says `bootstrap`; console menu 17. Phase 10: `db_query` holds the server's allow-list (`api.Options.AllowGuard`, DL). |
 | 2026-12-10 | PAMv2's Phase 9: migration `0057` (agents' owners in the one spelling); people and owners stored and looked up canonical. |
 | 2026-12-10 | PAMv2's Phase 8: `auth`, `alert`, `cmdguard`, `evidence`, `k8s`, `logging` and `ratelimit` are the root's; §2.3 is the server's resolver with its door options (`api.NewResolver`, `store.People`, `ParseHumanRole`, `ReservedName`). |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `cmd/pam-broker` is retired; `program.Run` runs only in `pam-server` and refuses to start without its door, inventory, trail and listener; layout, vault, `-verify-export` and CI say so. |
