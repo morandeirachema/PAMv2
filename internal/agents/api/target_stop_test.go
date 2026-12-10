@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
@@ -17,6 +16,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec/sshtest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/alert"
 )
 
 // Phase 46 — a stop for one target.

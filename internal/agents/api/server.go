@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
@@ -38,6 +37,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/web"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
+	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/logging"

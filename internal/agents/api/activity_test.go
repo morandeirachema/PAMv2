@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
 )
 
 // Phase 59 — what each agent uses, and the least that would do.

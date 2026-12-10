@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
@@ -17,6 +16,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/mcp/mcptest"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
 )
 
 // Phase 64 — policy across calls.

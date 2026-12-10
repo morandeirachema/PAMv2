@@ -58,7 +58,6 @@ internal/agents/
     winrmtest/ # in-process WS-Man server: one user/password, scripted commands, misbehaviour (tests) ✅
     sshtest/   # in-process sshd: one user/password, or certificates of one CA (tests) ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
-  alert/       # webhook notifier: JSON, Slack and Teams cards (best-effort, detached) ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
   siem/        # trail → SIEM: binds internal/auditfwd's engine and sinks to this store (PAMv2's Phase 6) ✅
   k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists; the k8s_* tools' table and operations ✅
@@ -839,7 +838,11 @@ store error to 500 and anything from the API server to 502 with `broker.Field(er
 `RemovePods`, `Requests`) serves `/api/v1/pods` and `/api/v1/namespaces/<ns>/pods` with `key` and
 `key=value` selectors and offset `continue` tokens, and a `Status` 401 for any other bearer.
 
-### 2.23 Approval channels (`internal/agents/alert/cards.go`, `api/approval_links.go`) ✅
+### 2.23 Approval channels (`internal/alert/cards.go`, `api/approval_links.go`) ✅
+
+Since PAMv2's Phase 8 the webhook, its signature and the cards are the root's `internal/alert`,
+which the server's alerts use too; `alert.Event` carries the server's `remote` as well, omitted
+when empty.
 
 **Cards.** `alert.Event` gains `Approval *Approval` (`call_id, agent, owner,
 actor_chain, tool, args, rule, reason, expires_at, approvers: [{user, url}], more_approvers`),
