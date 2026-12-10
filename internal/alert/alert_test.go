@@ -22,7 +22,7 @@ func TestWebhookNotify(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	NewWebhook(srv.URL).Notify(context.Background(), Event{
+	NewWebhook(srv.URL, 10*time.Second, "").Notify(context.Background(), Event{
 		Type: "breakglass.access", Actor: "break-glass", Detail: "GET /api/targets", Time: time.Unix(1, 0),
 	})
 
@@ -51,7 +51,7 @@ func TestWebhookSerializesTimeInUTC(t *testing.T) {
 	// A fixed instant in a deliberately non-UTC zone (+05:30). Marshalled raw it
 	// would serialize with a "+05:30" offset; the fix must render it as "…Z".
 	loc := time.FixedZone("IST", 5*3600+1800)
-	NewWebhook(srv.URL).Notify(context.Background(), Event{
+	NewWebhook(srv.URL, 10*time.Second, "").Notify(context.Background(), Event{
 		Type: "breakglass.access", Actor: "x", Time: time.Unix(1, 0).In(loc),
 	})
 

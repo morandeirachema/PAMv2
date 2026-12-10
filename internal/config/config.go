@@ -168,14 +168,17 @@ type Config struct {
 	BreakGlassTTL       time.Duration
 	// AlertWebhook receives real-time break-glass alerts (JSON POST). AlertSyslog
 	// ("udp://host:port" or "tcp://…") and the AlertEmail* fields add syslog and
-	// SMTP alert channels; any combination fans out.
-	AlertWebhook   string
-	AlertSyslog    string
-	AlertEmailSMTP string
-	AlertEmailFrom string
-	AlertEmailTo   string // comma-separated
-	AlertEmailUser string
-	AlertEmailPass string
+	// SMTP alert channels; any combination fans out. AlertWebhookSecret
+	// (PAM_ALERT_WEBHOOK_SECRET, the agent broker's variable, read by both
+	// halves since PAMv2's Phase 8) signs each webhook delivery.
+	AlertWebhook       string
+	AlertWebhookSecret string
+	AlertSyslog        string
+	AlertEmailSMTP     string
+	AlertEmailFrom     string
+	AlertEmailTo       string // comma-separated
+	AlertEmailUser     string
+	AlertEmailPass     string
 
 	// MFARequired makes password login require a confirmed second factor —
 	// TOTP or WebAuthn, whichever the user has confirmed.
@@ -868,6 +871,7 @@ func Load() (*Config, error) {
 		BreakGlassShares:        integer("PAM_BREAK_GLASS_SHARES", 5),
 		BreakGlassTTL:           time.Duration(integer("PAM_BREAK_GLASS_TTL_MIN", 15)) * time.Minute,
 		AlertWebhook:            os.Getenv("PAM_ALERT_WEBHOOK"),
+		AlertWebhookSecret:      sharedSetting("PAM_ALERT_WEBHOOK_SECRET", ""),
 		AlertSyslog:             os.Getenv("PAM_ALERT_SYSLOG"),
 		AlertEmailSMTP:          os.Getenv("PAM_ALERT_EMAIL_SMTP"),
 		AlertEmailFrom:          os.Getenv("PAM_ALERT_EMAIL_FROM"),
@@ -1619,7 +1623,7 @@ func sharedSetting(key, def string) string {
 // server's configuration reads them once and the agent broker takes their
 // values from it (PAMv2's Phase 7): each means one thing.
 var SharedSettings = []string{
-	"PAM_API_KEY", "PAM_AUDIT_HMAC_KEY", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
+	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_AUDIT_HMAC_KEY", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
 	"PAM_DEVICE_HEADER", "PAM_K8S_CA_FILE", "PAM_LISTEN_ADDR", "PAM_LOG_FORMAT",
 	"PAM_LOG_LEVEL", "PAM_MASTER_KEY", "PAM_REQUIRE_HTTPS", "PAM_SSH_KNOWN_HOSTS",
 	"PAM_TLS_CERT", "PAM_TLS_KEY", "PAM_TRUSTED_PROXY_HOPS", "PAM_USER_TOKEN_TTL_HOURS",

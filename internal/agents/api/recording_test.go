@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
@@ -24,6 +23,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )

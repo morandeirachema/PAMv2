@@ -58,7 +58,7 @@ internal/
   metrics/     # dependency-free Prometheus /metrics
   session/     # live-session registry + hub + cross-replica kill/live/step-up buses, shared proxy↔api
   shamir/      # Shamir secret sharing (GF(2^8)) for break-glass quorum
-  alert/       # real-time alert delivery (webhook, syslog, email), break-glass events
+  alert/       # real-time alert delivery (webhook, syslog, email; Slack/Teams cards), both halves' events since Phase 8
   banner/      # the login banner and the session (recording-consent) notice, per language
   auditfwd/    # the one audit→SIEM engine (PAMv2's Phase 6): lease, at-least-once batches; syslog (OCSF / RFC 5424 / CEF / LEEF over TLS, TCP, UDP) and HTTPS sinks; pam-server's one stream (oneStream)
   auditfmt/    # formats untrusted values for `key:value` audit details (truncate, quote, escape) so input cannot forge fields
@@ -1173,7 +1173,8 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_REVEAL_DISABLED` | `false` | make credential reveal break-glass-only |
 | `PAM_BREAK_GLASS_THRESHOLD` / `_SHARES` | `0` / `5` | quorum M / N (M≥2 enables unseal) |
 | `PAM_BREAK_GLASS_TTL_MIN` | `15` | break-glass session lifetime (minutes) |
-| `PAM_ALERT_WEBHOOK` | — | JSON POST target for break-glass alerts |
+| `PAM_ALERT_WEBHOOK` | — | JSON POST target for break-glass alerts; delivered by one bounded worker (`alert.Webhook`, the agent broker's since Phase 8) |
+| `PAM_ALERT_WEBHOOK_SECRET` | — | signs each webhook delivery, `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`; a setting both halves read (Phase 8) |
 | `PAM_ALERT_SYSLOG` | — | syslog alert channel, `udp://host:port` or `tcp://host:port` |
 | `PAM_ALERT_EMAIL_SMTP` / `_FROM` / `_TO` / `_USER` / `_PASS` | — | SMTP alert channel (comma-separated `_TO`). `_SMTP`/`_FROM`/`_USER`/`_PASS` are also reused to send session-share invite email — `_TO` is not, since each invite has its own dynamic per-invite recipient. Unset `_SMTP`/`_FROM` (or a non-absolute `PAM_PORTAL_URL`) disables external session-share invites (internal ones are unaffected) |
 | `PAM_KEK_PROVIDER` | `local` | vault KEK: `local` \| `vault-transit` \| `aws-kms` \| `pkcs11` |

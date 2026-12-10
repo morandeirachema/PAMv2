@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
 )
 
 // Phase 59 — the lifecycle of an unused agent, as Entra's is: past one

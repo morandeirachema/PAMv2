@@ -70,6 +70,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		"PAM_USER_TOKEN_TTL_HOURS": " 12 ",
 		"PAM_DEVICE_HEADER":        " X-Client-Cert-Fingerprint ",
 		"PAM_LISTEN_ADDR":          " 127.0.0.1:18080 ",
+		"PAM_ALERT_WEBHOOK_SECRET": " shh\n",
 	} {
 		t.Setenv(k, v)
 	}
@@ -82,6 +83,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		t.Fatalf("the agent broker's configuration: %v", err)
 	}
 	pairs := map[string][2]any{
+		"PAM_ALERT_WEBHOOK_SECRET": {cfg.AlertWebhookSecret, a.AlertWebhookSecret},
 		"PAM_API_KEY":              {cfg.APIKey, a.APIKey},
 		"PAM_AUDIT_HMAC_KEY":       {cfg.AuditHMACKey, a.AuditHMACKey},
 		"PAM_COMMAND_DENY_FILE":    {cfg.CommandDenyFile, a.CommandDenyFile},

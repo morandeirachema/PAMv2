@@ -20,9 +20,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auth"
 )
 

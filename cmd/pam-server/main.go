@@ -1844,6 +1844,7 @@ func takeShared(a *agentconfig.Config, s *config.Config) {
 	a.LogFormat, a.LogLevel, a.MasterKey, a.RequireHTTPS = s.LogFormat, s.LogLevel, s.MasterKey, s.RequireHTTPS
 	a.SSHKnownHosts, a.TLSCert, a.TLSKey = s.SSHKnownHosts, s.TLSCert, s.TLSKey
 	a.TrustedProxyHops, a.UserTokenTTL = s.TrustedProxyHops, s.UserTokenTTL
+	a.AlertWebhookSecret = s.AlertWebhookSecret
 }
 
 // serveProxy runs one session listener until ctx ends, closing done when it
@@ -1962,8 +1963,10 @@ func buildAlerter(cfg *config.Config, log *slog.Logger) alert.Notifier {
 		if !strings.HasPrefix(cfg.AlertWebhook, "https://") && !strings.HasPrefix(cfg.AlertWebhook, "http://127.0.0.1") {
 			log.Warn("alert webhook is not https; break-glass alerts will transit in cleartext", "url_scheme", "http")
 		}
-		ns = append(ns, alert.NewWebhook(cfg.AlertWebhook))
-		log.Info("alert channel enabled", "kind", "webhook")
+		// One webhook for both halves' events (PAMv2's Phase 8): bounded,
+		// delivered by one worker, signed when PAM_ALERT_WEBHOOK_SECRET is set.
+		ns = append(ns, alert.NewWebhook(cfg.AlertWebhook, 10*time.Second, cfg.AlertWebhookSecret))
+		log.Info("alert channel enabled", "kind", "webhook", "signed", cfg.AlertWebhookSecret != "")
 	}
 	if cfg.AlertSyslog != "" {
 		network, addr := "udp", cfg.AlertSyslog

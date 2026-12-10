@@ -1184,7 +1184,7 @@ down stops the cursor, not the broker.
 Sigma rules for the stream live in `deploy/agent-broker/detections/`, keyed on `api.operation`,
 the agent broker's action name; a test holds every name they use to the audit vocabulary.
 
-Separately, `internal/agents/alert` posts security events to a webhook (JSON, Slack or Teams), signed
+Separately, `internal/alert` (the agent broker's webhook, which since PAMv2's Phase 8 delivers the server's alerts too) posts security events to a webhook (JSON, Slack or Teams), signed
 with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
 an event that cannot be queued is counted and dropped rather than allowed to block an action.
 

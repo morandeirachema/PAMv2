@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/alert"
 )
 
 // riskPolicy: inventory allowed, a parked call available, ssh allowed on the
