@@ -59,7 +59,6 @@ internal/agents/
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
   siem/        # trail → SIEM: binds internal/auditfwd's engine and sinks to this store (PAMv2's Phase 6) ✅
-  k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists; the k8s_* tools' table and operations ✅
     k8stest/   # in-process API server: one bearer, namespaced objects, paging, pod logs, the restart PATCH (tests) ✅
   repodocs/    # no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code ✅
 deploy/
@@ -799,7 +798,12 @@ front door or not. Console: the credentials screen's `7=Rotate` and its Rotated 
 `PasswordChange`/`PasswordFail`/`PasswordUnusable`/`PasswordStuck`, `HoldPasswordChanges`,
 `Password`, `PasswordChanges`).
 
-### 2.22 Kubernetes discovery (`internal/agents/k8s`, `api/discovery.go`) ✅
+### 2.22 Kubernetes discovery (`internal/k8s`, `api/discovery.go`) ✅
+
+The client is the root's `internal/k8s` since PAMv2's Phase 8, the one client of `pam-server`: the
+server's brokered get/logs/apply/delete run on it too (`Client.Run`, `operations.go`), and it
+gained the server's opt-in `InsecureSkipVerify` (`PAM_K8S_INSECURE_SKIP_VERIFY`). Its fake API
+server is `internal/k8s/k8stest`.
 
 `k8s.Client` talks to one API server: `New(Config{URL, CA, Token, Timeout, MaxBytes})`
 refuses a URL that is not `https://host[:port]` with nothing else, and builds a transport with
@@ -962,7 +966,7 @@ bundle and checks the token file at start (fail loud), builds the sink and the e
 `api/siem.go`: `GET /api/siem/status` (`read_audit`; off → `{"enabled": false}`; 503 when the store
 cannot be read). Console option 12, *Display SIEM Export*.
 
-### 2.25 Kubernetes tools (`internal/agents/k8s/tools.go`, `api/tool_k8s.go`) ✅
+### 2.25 Kubernetes tools (`internal/k8s/tools.go`, `api/tool_k8s.go`) ✅
 
 **The table** (`k8s/tools.go`): `readable` maps each kind `k8s_get` may read to its
 `Resource{Group, Version}` (core `v1`: pods, services, configmaps, events, endpoints,

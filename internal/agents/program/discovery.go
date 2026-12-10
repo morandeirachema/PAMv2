@@ -6,7 +6,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/config"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 )
 
 // k8sDiscovery builds the Kubernetes discovery connector (Phase 37) or says

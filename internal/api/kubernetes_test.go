@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -69,7 +70,7 @@ func startFakeCluster(t *testing.T, reply func(w http.ResponseWriter, r *http.Re
 // the recording directory and the target id.
 func kubeServer(t *testing.T, fc *fakeCluster, opts api.Options) (*httptest.Server, store.Store, int64) {
 	t.Helper()
-	opts.K8s = k8s.Config{HTTPClient: fc.srv.Client()}
+	opts.K8s = k8s.Config{CA: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: fc.srv.Certificate().Raw})}
 	opts.RecordingDir = t.TempDir()
 	srv, st := newTestServerOpts(t, nil, opts)
 	status, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
@@ -306,7 +307,7 @@ func TestKubectlAuthorization(t *testing.T) {
 	// handler's own policy check exists for, since target validation can only
 	// refuse a protocol at creation time.
 	restricted, _ := newTestServerStoreOpts(t, nil, st, api.Options{
-		AllowedProtocols: []string{"ssh"}, K8s: k8s.Config{HTTPClient: fc.srv.Client()},
+		AllowedProtocols: []string{"ssh"}, K8s: k8s.Config{CA: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: fc.srv.Certificate().Raw})},
 	})
 	fc.calls = 0
 	if status, d := kubectl(t, restricted, tid, testAPIKey, get); status != http.StatusForbidden {

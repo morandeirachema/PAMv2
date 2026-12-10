@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 )
 
 // Phase 40 — the Kubernetes tools. Three operations on a granted k8s target,

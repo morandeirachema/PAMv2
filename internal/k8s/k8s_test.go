@@ -2,326 +2,198 @@ package k8s_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/k8s/k8stest"
 )
 
-const clusterToken = "sa-token-the-operator-never-sees"
-
-// recordedRequest is what the fake API server saw.
-type recordedRequest struct {
-	Method, Path, Query, Auth, ContentType, Accept, Body string
+func writeToken(t *testing.T, path, tok string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(tok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// fakeAPIServer starts an in-process TLS Kubernetes API server that accepts
-// ONLY clusterToken — so a test that gets a 2xx out of it has proved the
-// vaulted token reached the cluster, and nothing else did. It records the last
-// request and answers from `reply`.
-func fakeAPIServer(t *testing.T, reply func(w http.ResponseWriter, r *http.Request)) (*httptest.Server, *recordedRequest) {
-	t.Helper()
-	last := &recordedRequest{}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := make([]byte, 0)
-		if r.Body != nil {
-			buf := make([]byte, 4096)
-			n, _ := r.Body.Read(buf)
-			body = buf[:n]
+// Listing pages through `continue`, sends the selector, presents the bearer
+// read from the token file, and picks up a rotated token on the next request.
+func TestListPodsPagingAndTokenRotation(t *testing.T) {
+	srv := k8stest.New(t, "tok-1")
+	srv.SetPageSize(2)
+	for i, sa := range []string{"a", "b", "c", "d", "e"} {
+		srv.AddPod("agents", "pod-"+sa, sa, map[string]string{"pamvmcp.io/agent": sa, "pod-template-hash": "abc"}, []string{"ReplicaSet/" + sa + "-abc", "StatefulSet/st", "", "Job/j", "ReplicaSet/odd"}[i])
+	}
+	srv.AddPod("agents", "plain", "x", map[string]string{"app": "x"}, "")
+	tf := filepath.Join(t.TempDir(), "token")
+	writeToken(t, tf, "tok-1")
+	c, err := k8s.New(srv.Config(k8s.FileToken(tf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pods, err := c.ListPods(context.Background(), "", "pamvmcp.io/agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pods) != 5 {
+		t.Fatalf("want 5 labelled pods across 3 pages, got %d: %+v", len(pods), pods)
+	}
+	want := []string{"Deployment/a", "StatefulSet/st", "Pod/pod-c", "Job/j", "ReplicaSet/odd"}
+	for i, p := range pods {
+		if p.Workload != want[i] || p.ServiceAccount == "" || p.Namespace != "agents" {
+			t.Fatalf("pod %d: %+v (want workload %s)", i, p, want[i])
 		}
-		*last = recordedRequest{
-			Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery,
-			Auth: r.Header.Get("Authorization"), ContentType: r.Header.Get("Content-Type"),
-			Accept: r.Header.Get("Accept"), Body: string(body),
+	}
+	reqs := srv.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("want 3 page requests, got %d", len(reqs))
+	}
+	for _, r := range reqs {
+		if r.Auth != "Bearer tok-1" || !strings.Contains(r.Query, "labelSelector=pamvmcp.io%2Fagent") || r.Path != "/api/v1/pods" {
+			t.Fatalf("request: %+v", r)
 		}
-		if r.Header.Get("Authorization") != "Bearer "+clusterToken {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"kind":"Status","status":"Failure","code":401}`))
-			return
-		}
-		reply(w, r)
+	}
+	if !strings.Contains(reqs[1].Query, "continue=2") || !strings.Contains(reqs[2].Query, "continue=4") {
+		t.Fatalf("paging: %+v", reqs)
+	}
+
+	// The token on disk rotates; the next request presents the new one, and
+	// the old one is now refused by the server.
+	srv.SetToken("tok-2")
+	writeToken(t, tf, "tok-2")
+	if _, err := c.ListPods(context.Background(), "agents", "pamvmcp.io/agent"); err != nil {
+		t.Fatalf("after rotation: %v", err)
+	}
+	last := srv.Requests()[len(srv.Requests())-1]
+	if last.Auth != "Bearer tok-2" || last.Path != "/api/v1/namespaces/agents/pods" {
+		t.Fatalf("after rotation: %+v", last)
+	}
+
+	// A 401 is a StatusError carrying the API server's reason.
+	srv.SetToken("tok-3")
+	_, err = c.ListPods(context.Background(), "", "pamvmcp.io/agent")
+	var se *k8s.StatusError
+	if !errors.As(err, &se) || se.Code != 401 || se.Reason != "Unauthorized" {
+		t.Fatalf("401: %v", err)
+	}
+	if strings.Contains(err.Error(), "tok-2") {
+		t.Fatal("the bearer leaked into an error")
+	}
+	// A namespace that could change the path is refused before any request.
+	n := len(srv.Requests())
+	if _, err := c.ListPods(context.Background(), "../kube-system", ""); err == nil || len(srv.Requests()) != n {
+		t.Fatalf("bad namespace: %v", err)
+	}
+}
+
+// A redirect is never followed (the bearer stays with the API server), a body
+// over the bound is an error rather than a half-read list, an untrusted
+// certificate is refused, and a hung server times out.
+func TestClientBounds(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere.Add(1)
 	}))
-	t.Cleanup(srv.Close)
-	return srv, last
-}
-
-// newClient builds a Client pointed at srv, trusting its test certificate via
-// the httptest client (which carries the server's cert pool).
-func newClient(t *testing.T, srv *httptest.Server, token string) *k8s.Client {
-	t.Helper()
-	c, err := k8s.New(k8s.Config{Server: srv.URL, Token: token, HTTPClient: srv.Client()})
+	defer other.Close()
+	var mode atomic.Value
+	mode.Store("redirect")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode.Load() {
+		case "redirect":
+			http.Redirect(w, r, other.URL+"/api/v1/pods", http.StatusTemporaryRedirect)
+		case "huge":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":[` + strings.Repeat(`{"metadata":{"name":"x"}},`, 20000) + `{}]}`))
+		case "slow":
+			time.Sleep(500 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+	ca := k8stest.PEM(srv.Certificate())
+	c, err := k8s.New(k8s.Config{URL: srv.URL, CA: ca, Token: k8s.StaticToken("t"), MaxBytes: 64 << 10, Timeout: 200 * time.Millisecond})
 	if err != nil {
-		t.Fatalf("k8s.New: %v", err)
+		t.Fatal(err)
 	}
-	return c
+	if _, err := c.ListPods(context.Background(), "", ""); !errors.Is(err, k8s.ErrRedirect) || elsewhere.Load() != 0 {
+		t.Fatalf("redirect: %v (other origin saw %d requests)", err, elsewhere.Load())
+	}
+	mode.Store("huge")
+	if _, err := c.ListPods(context.Background(), "", ""); !errors.Is(err, k8s.ErrTooLarge) {
+		t.Fatalf("huge body: %v", err)
+	}
+	mode.Store("slow")
+	if _, err := c.ListPods(context.Background(), "", ""); err == nil {
+		t.Fatal("a hung server did not time out")
+	}
+	// The system roots do not know a test CA.
+	c2, _ := k8s.New(k8s.Config{URL: srv.URL, Token: k8s.StaticToken("t")})
+	if _, err := c2.ListPods(context.Background(), "", ""); err == nil {
+		t.Fatal("an untrusted certificate was accepted")
+	}
 }
 
-// TestNewValidation pins the construction rules: https required (a bearer token
-// must never travel in the clear), server and token required.
-func TestNewValidation(t *testing.T) {
-	for name, cfg := range map[string]k8s.Config{
-		"no server":    {Token: "t"},
-		"no token":     {Server: "https://api.example:6443"},
-		"plaintext":    {Server: "http://api.example:6443", Token: "t"},
-		"not a url":    {Server: "://nope", Token: "t"},
-		"no host":      {Server: "https://", Token: "t"},
-		"empty scheme": {Server: "api.example:6443", Token: "t"},
-	} {
-		if _, err := k8s.New(cfg); err == nil {
-			t.Errorf("%s: expected an error", name)
+func TestConfigValidation(t *testing.T) {
+	tok := k8s.StaticToken("t")
+	for _, u := range []string{"http://api:6443", "https://", "https://u:p@api", "https://api/path", "https://api?x=1", "ftp://api"} {
+		if _, err := k8s.New(k8s.Config{URL: u, Token: tok}); err == nil {
+			t.Fatalf("%s accepted", u)
 		}
 	}
-	if _, err := k8s.New(k8s.Config{Server: "https://api.example:6443/", Token: "t"}); err != nil {
-		t.Fatalf("valid config refused: %v", err)
+	if _, err := k8s.New(k8s.Config{URL: "https://api:6443", Token: tok, CA: []byte("not pem")}); err == nil {
+		t.Fatal("a CA bundle with no certificate was accepted")
+	}
+	if _, err := k8s.New(k8s.Config{URL: "https://api:6443"}); err == nil {
+		t.Fatal("no token source accepted")
+	}
+	dir := t.TempDir()
+	if _, err := k8s.FileToken(filepath.Join(dir, "missing"))(); err == nil {
+		t.Fatal("a missing token file read")
+	}
+	writeToken(t, filepath.Join(dir, "two"), "a b")
+	if _, err := k8s.FileToken(filepath.Join(dir, "two"))(); err == nil {
+		t.Fatal("a token with a space read")
+	}
+
+	// In-cluster: the env names the API server, the mount holds CA and token.
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	if _, err := k8s.InClusterAt(dir); err == nil {
+		t.Fatal("in-cluster outside a pod")
+	}
+	srv := k8stest.New(t, "mounted")
+	_ = os.WriteFile(filepath.Join(dir, "ca.crt"), srv.CA(), 0o600)
+	writeToken(t, filepath.Join(dir, "token"), "mounted")
+	t.Setenv("KUBERNETES_SERVICE_HOST", "fd00::1")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
+	cfg, err := k8s.InClusterAt(dir)
+	if err != nil || cfg.URL != "https://[fd00::1]:443" {
+		t.Fatalf("in-cluster: %+v %v", cfg, err)
+	}
+	if tok, err := cfg.Token(); err != nil || tok != "mounted" {
+		t.Fatalf("in-cluster token: %q %v", tok, err)
 	}
 }
 
-// TestRequestPathsAndCommands walks every brokered verb against the fake API
-// server and pins BOTH halves that must agree: the HTTP request actually sent
-// (method, path, query, content type) and the canonical `kubectl …` command
-// string command control matches, the transcript records and the audit trail
-// carries.
-func TestRequestPathsAndCommands(t *testing.T) {
-	srv, last := fakeAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"kind":"PodList","items":[]}`))
-	})
-	c := newClient(t, srv, clusterToken)
-	ctx := context.Background()
-
-	cases := []struct {
-		name    string
-		req     k8s.Request
-		method  string
-		path    string
-		query   string
-		command string
-	}{
-		{
-			name:    "list core pods in a namespace",
-			req:     k8s.Request{Verb: k8s.VerbGet, Resource: "pods", Namespace: "prod"},
-			method:  http.MethodGet,
-			path:    "/api/v1/namespaces/prod/pods",
-			command: "kubectl get pods -n prod",
-		},
-		{
-			name:    "list across all namespaces (no namespace = the cluster-wide collection)",
-			req:     k8s.Request{Verb: k8s.VerbGet, Resource: "pods"},
-			method:  http.MethodGet,
-			path:    "/api/v1/pods",
-			command: "kubectl get pods",
-		},
-		{
-			name:    "one named object in a group",
-			req:     k8s.Request{Verb: k8s.VerbGet, APIVersion: "apps/v1", Resource: "deployments", Name: "web", Namespace: "prod"},
-			method:  http.MethodGet,
-			path:    "/apis/apps/v1/namespaces/prod/deployments/web",
-			command: "kubectl get deployments.apps web -n prod",
-		},
-		{
-			name:    "label selector rides the query, not the path",
-			req:     k8s.Request{Verb: k8s.VerbGet, Resource: "pods", Namespace: "prod", Selector: "app=web,tier!=db"},
-			method:  http.MethodGet,
-			path:    "/api/v1/namespaces/prod/pods",
-			query:   "labelSelector=app%3Dweb%2Ctier%21%3Ddb",
-			command: "kubectl get pods -l app=web,tier!=db -n prod",
-		},
-		{
-			name:    "a CRD needs no discovery, only its api version",
-			req:     k8s.Request{Verb: k8s.VerbGet, APIVersion: "example.com/v1alpha1", Resource: "widgets", Namespace: "prod"},
-			method:  http.MethodGet,
-			path:    "/apis/example.com/v1alpha1/namespaces/prod/widgets",
-			command: "kubectl get widgets.example.com -n prod",
-		},
-		{
-			name:    "logs default to a bounded tail",
-			req:     k8s.Request{Verb: k8s.VerbLogs, Name: "web-0", Namespace: "prod"},
-			method:  http.MethodGet,
-			path:    "/api/v1/namespaces/prod/pods/web-0/log",
-			query:   "tailLines=200",
-			command: "kubectl logs web-0 --tail=200 -n prod",
-		},
-		{
-			name:    "logs of one container of many",
-			req:     k8s.Request{Verb: k8s.VerbLogs, Name: "web-0", Namespace: "prod", Container: "sidecar", TailLines: 10},
-			method:  http.MethodGet,
-			path:    "/api/v1/namespaces/prod/pods/web-0/log",
-			query:   "container=sidecar&tailLines=10",
-			command: "kubectl logs web-0 -c sidecar --tail=10 -n prod",
-		},
-		{
-			name:    "delete by name",
-			req:     k8s.Request{Verb: k8s.VerbDelete, Resource: "pods", Name: "web-0", Namespace: "prod"},
-			method:  http.MethodDelete,
-			path:    "/api/v1/namespaces/prod/pods/web-0",
-			command: "kubectl delete pods web-0 -n prod",
-		},
-		{
-			name: "apply is a server-side-apply PATCH carrying the manifest verbatim",
-			req: k8s.Request{Verb: k8s.VerbApply, APIVersion: "apps/v1", Resource: "deployments", Name: "web",
-				Namespace: "prod", Manifest: []byte("apiVersion: apps/v1\nkind: Deployment\n")},
-			method:  http.MethodPatch,
-			path:    "/apis/apps/v1/namespaces/prod/deployments/web",
-			query:   "fieldManager=pamv1&force=true",
-			command: "kubectl apply -f - deployments.apps/web -n prod",
-		},
+func TestServiceAccountSubject(t *testing.T) {
+	sub := k8s.ServiceAccountSubject("agents", "deployer")
+	if sub != "system:serviceaccount:agents:deployer" {
+		t.Fatal(sub)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// The command string is rendered from the NORMALIZED request, the
-			// same way Do renders it — otherwise the audited command could
-			// describe something other than what was sent.
-			norm := tc.req
-			norm.Normalize()
-			if got := norm.Command(); got != tc.command {
-				t.Errorf("command = %q, want %q", got, tc.command)
-			}
-			res, err := c.Do(ctx, tc.req)
-			if err != nil {
-				t.Fatalf("Do: %v", err)
-			}
-			if !res.OK() {
-				t.Fatalf("status = %d, body %s", res.Status, res.Body)
-			}
-			if last.Method != tc.method || last.Path != tc.path {
-				t.Fatalf("sent %s %s, want %s %s", last.Method, last.Path, tc.method, tc.path)
-			}
-			if last.Query != tc.query {
-				t.Fatalf("query = %q, want %q", last.Query, tc.query)
-			}
-			if last.Auth != "Bearer "+clusterToken {
-				t.Fatalf("authorization header = %q", last.Auth)
-			}
-			if tc.req.Verb == k8s.VerbApply {
-				if last.ContentType != "application/apply-patch+yaml" {
-					t.Fatalf("apply content type = %q", last.ContentType)
-				}
-				if last.Body != string(tc.req.Manifest) {
-					t.Fatalf("manifest was rewritten: %q", last.Body)
-				}
-			}
-			if res.Path != tc.path || res.Method != tc.method {
-				t.Fatalf("result does not describe the call made: %+v", res)
-			}
-		})
+	if ns, sa, ok := k8s.ParseServiceAccountSubject(sub); !ok || ns != "agents" || sa != "deployer" {
+		t.Fatal(ns, sa, ok)
 	}
-}
-
-// TestWrongTokenRefused is the credential half of the proof: the fake API
-// server accepts only the vaulted token, so a client holding anything else
-// gets 401 — the same shape as a cluster refusing a stale service account.
-func TestWrongTokenRefused(t *testing.T) {
-	srv, _ := fakeAPIServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	res, err := newClient(t, srv, "not-the-token").Do(context.Background(),
-		k8s.Request{Verb: k8s.VerbGet, Resource: "pods", Namespace: "prod"})
-	if err != nil {
-		t.Fatalf("Do: %v", err)
+	for _, bad := range []string{"spiffe://x/y", "system:serviceaccount:agents", "system:serviceaccount:Agents:x", "system:serviceaccount:a:b:c"} {
+		if _, _, ok := k8s.ParseServiceAccountSubject(bad); ok {
+			t.Fatalf("%q parsed", bad)
+		}
 	}
-	if res.Status != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", res.Status)
-	}
-}
-
-// TestClusterRefusalIsAResultNotAnError proves the contract that matters for a
-// PAM: the cluster's own RBAC refusing the vaulted credential comes back as a
-// 403 result the operator sees and the audit trail records, not as an opaque
-// PAMv1 error.
-func TestClusterRefusalIsAResultNotAnError(t *testing.T) {
-	srv, _ := fakeAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"kind":"Status","reason":"Forbidden","code":403}`))
-	})
-	res, err := newClient(t, srv, clusterToken).Do(context.Background(),
-		k8s.Request{Verb: k8s.VerbDelete, Resource: "secrets", Name: "db", Namespace: "prod"})
-	if err != nil {
-		t.Fatalf("a cluster refusal must not be a transport error: %v", err)
-	}
-	if res.Status != http.StatusForbidden || res.OK() || !strings.Contains(res.Body, "Forbidden") {
-		t.Fatalf("result = %+v", res)
-	}
-}
-
-// TestPathInjectionRefused is the security core of this package: every value
-// that becomes a URL path segment is validated first, so a name, namespace,
-// resource, group or version cannot aim the request somewhere other than what
-// the audited command string describes.
-func TestPathInjectionRefused(t *testing.T) {
-	srv, last := fakeAPIServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	c := newClient(t, srv, clusterToken)
-	for name, req := range map[string]k8s.Request{
-		"traversal in name":        {Verb: k8s.VerbGet, Resource: "pods", Namespace: "prod", Name: "../../secrets/db"},
-		"slash in namespace":       {Verb: k8s.VerbGet, Resource: "pods", Namespace: "prod/../kube-system"},
-		"traversal in resource":    {Verb: k8s.VerbGet, Resource: "../secrets", Namespace: "prod"},
-		"traversal in group":       {Verb: k8s.VerbGet, APIVersion: "../../apis/v1", Resource: "pods"},
-		"bogus version":            {Verb: k8s.VerbGet, APIVersion: "apps/../v1", Resource: "deployments"},
-		"encoded traversal":        {Verb: k8s.VerbGet, Resource: "pods", Name: "%2e%2e%2fsecrets"},
-		"newline in name":          {Verb: k8s.VerbGet, Resource: "pods", Name: "web\nactor:admin"},
-		"newline in selector":      {Verb: k8s.VerbGet, Resource: "pods", Selector: "app=web\nactor:admin"},
-		"uppercase name":           {Verb: k8s.VerbGet, Resource: "pods", Name: "Web-0"},
-		"consecutive dots in name": {Verb: k8s.VerbGet, Resource: "pods", Name: "web..0"},
-		"unknown verb":             {Verb: k8s.VerbGet + "-all", Resource: "pods"},
-		"empty resource":           {Verb: k8s.VerbGet},
-	} {
-		t.Run(name, func(t *testing.T) {
-			*last = recordedRequest{}
-			if _, err := c.Do(context.Background(), req); err == nil {
-				t.Fatalf("accepted a hostile request")
-			}
-			if last.Path != "" {
-				t.Fatalf("a refused request still reached the cluster: %s", last.Path)
-			}
-		})
-	}
-}
-
-// TestPerVerbRules pins the per-verb requirements — the places where a missing
-// field would otherwise widen the blast radius (a delete with no name is a
-// collection delete; logs need a pod and a namespace; apply needs a manifest
-// and the name the audited command claims).
-func TestPerVerbRules(t *testing.T) {
-	srv, _ := fakeAPIServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	c := newClient(t, srv, clusterToken)
-	for name, req := range map[string]k8s.Request{
-		"delete without a name":      {Verb: k8s.VerbDelete, Resource: "pods", Namespace: "prod"},
-		"logs without a namespace":   {Verb: k8s.VerbLogs, Name: "web-0"},
-		"logs without a name":        {Verb: k8s.VerbLogs, Namespace: "prod"},
-		"logs of a non-pod":          {Verb: k8s.VerbLogs, Resource: "deployments", Name: "web", Namespace: "prod"},
-		"logs with a huge tail":      {Verb: k8s.VerbLogs, Name: "web-0", Namespace: "prod", TailLines: 100000},
-		"apply without a manifest":   {Verb: k8s.VerbApply, Resource: "pods", Name: "web-0", Namespace: "prod"},
-		"apply without a name":       {Verb: k8s.VerbApply, Resource: "pods", Namespace: "prod", Manifest: []byte("kind: Pod")},
-		"apply with a selector":      {Verb: k8s.VerbApply, Resource: "pods", Name: "web-0", Selector: "app=web", Manifest: []byte("kind: Pod")},
-		"get with name AND selector": {Verb: k8s.VerbGet, Resource: "pods", Name: "web-0", Selector: "app=web"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := c.Do(context.Background(), req); err == nil {
-				t.Fatal("expected a validation error")
-			}
-		})
-	}
-}
-
-// TestResponseCapFailsClosed proves an oversized response is an error, not a
-// truncation: half a JSON object (or half a log) presented as a result is
-// exactly the silent-corruption failure this project refuses elsewhere.
-func TestResponseCapFailsClosed(t *testing.T) {
-	big := strings.Repeat("x", 4096)
-	srv, _ := fakeAPIServer(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(big)) })
-	c, err := k8s.New(k8s.Config{Server: srv.URL, Token: clusterToken, HTTPClient: srv.Client(), MaxResponseBytes: 1024})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Do(context.Background(), k8s.Request{Verb: k8s.VerbLogs, Name: "web-0", Namespace: "prod"}); err == nil {
-		t.Fatal("an over-cap response must fail closed")
-	}
-	// Exactly at the cap is fine — the reader must not mistake "at" for "over".
-	c2, err := k8s.New(k8s.Config{Server: srv.URL, Token: clusterToken, HTTPClient: srv.Client(), MaxResponseBytes: int64(len(big))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := c2.Do(context.Background(), k8s.Request{Verb: k8s.VerbLogs, Name: "web-0", Namespace: "prod"})
-	if err != nil || len(res.Body) != len(big) {
-		t.Fatalf("at-cap response: %d bytes, err %v", len(res.Body), err)
+	if k8s.Path("api", "v1", "namespaces", "a/b", "pods") != "/api/v1/namespaces/a%2Fb/pods" {
+		t.Fatal(k8s.Path("api", "v1", "namespaces", "a/b", "pods"))
 	}
 }

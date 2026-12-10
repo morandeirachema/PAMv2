@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/k8s"
@@ -231,8 +233,8 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 		return k8s.Result{}, errDecryptFailed
 	}
 	cfg := s.k8sConfig
-	cfg.Server = fmt.Sprintf("https://%s:%d", target.Host, target.Port)
-	cfg.Token = token
+	cfg.URL = "https://" + net.JoinHostPort(target.Host, strconv.Itoa(target.Port))
+	cfg.Token = k8s.StaticToken(token)
 	client, err := k8s.New(cfg)
 	if err != nil {
 		s.log.Error("kubernetes client", "target", target.Name, "err", err)
@@ -240,7 +242,7 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 		s.live.Publish(sid, []byte(fmt.Sprintf("PAMv2: kubernetes error: %v\r\n", err)))
 		return k8s.Result{}, err
 	}
-	res, err := client.Do(ctx, req)
+	res, err := client.Run(ctx, req)
 	if err != nil {
 		s.log.Error("kubernetes request failed", "target", target.Name, "err", err)
 		s.audit(ctx, "k8s.error", fmt.Sprintf("target:%s cred_user:%s error:%v", target.Name, cred.Username, err))

@@ -47,7 +47,7 @@ internal/
   sessionforensics/ # post-session reconstruction of what a PTY actually ran, from the TARGET's kernel audit records
   testutil/    # test-only helpers shared across suites (imported only by _test.go files)
   releasedocs/      # test-only: every image digest a document gives is one CHANGELOG.md records; every document's stamp reflects the newest release; the product's status line, every Markdown link, every README's product-page shape, the maturity word, sequence diagrams without a bare semicolon, and the casing of the project's names in every tracked file
-  k8s/         # narrow Kubernetes API client (get/logs/apply/delete over HTTPS+JSON)
+  k8s/         # the one Kubernetes API client (Phase 8): the server's get/logs/apply/delete (operations.go, Client.Run) and the agent broker's tools, discovery and TokenRequest; no proxy, no redirect, https://host[:port] only
   saml/        # SAML 2.0 Service Provider (SP-initiated Web Browser SSO; XML-DSig via crewjam/saml)
     samltest/  # a real in-process SAML IdP for tests (signs/encrypts assertions; Tamper helper)
   maint/       # offline maintenance (vault KEK rotation)

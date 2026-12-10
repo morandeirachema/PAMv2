@@ -1,45 +1,19 @@
-// Package k8s is the narrow Kubernetes API client behind PAMv1's brokered
-// kubectl-shaped operations (Phase 155). It speaks the Kubernetes REST API
-// directly — plain HTTPS + JSON — and deliberately does NOT vendor
-// k8s.io/client-go: what PAMv1 needs is four discrete request shapes
-// (`get`, `logs`, `apply`, `delete`), and client-go would pull in hundreds of
-// packages, its own scheme/codec machinery and a release cadence tied to the
-// cluster's, to reach the same four HTTP calls. That is the same reasoning
-// behind every other hand-rolled protocol client in this tree (`internal/tds`,
-// `internal/winrm`, `internal/guacd`, `internal/oidc`): the bar for reaching
-// for a library here is "cryptographic verification we should not own"
-// (`go-webauthn`, `crewjam/saml`), and an authenticated JSON request over TLS
-// is not that.
+// Package k8s is the one Kubernetes API client of pam-server, standard
+// library only: the agent broker's (PAMvMCP Phase 37: discovery of labelled
+// pods; Phase 40: the k8s_* tools with a vaulted service-account token; Phase
+// 60: per-call tokens by TokenRequest) and, since PAMv2's Phase 8, the
+// server's brokered get/logs/apply/delete (operations.go, PAMv1 Phase 155),
+// whose own client gave way. It does NOT vendor k8s.io/client-go: what is
+// brokered is a handful of discrete request shapes, and an authenticated JSON
+// request over TLS is not cryptographic verification this project should not
+// own.
 //
-// # What is brokered, and what is not
-//
-// kubectl's operations split cleanly in two. Discrete verb+resource calls are
-// ordinary synchronous HTTPS requests — one call in, one audited result out —
-// which is exactly the shape `POST /api/targets/{id}/winrm` already proves out
-// end to end. Those are brokered here. `exec`, `attach` and `port-forward`
-// upgrade the connection to a multiplexed SPDY/WebSocket stream whose framing
-// would need its own audit parser (nothing in this codebase generalizes to it);
-// they are deliberately out of scope, documented rather than half-built.
-//
-// # No discovery: the caller names the API version
-//
-// kubectl maps `deployments` → `/apis/apps/v1/...` by querying the cluster's
-// discovery endpoints (`/api`, `/apis`, `/apis/{group}/{version}`), which is
-// N+2 requests per operation unless a cache with its own staleness semantics is
-// introduced. PAMv1 instead takes the API version explicitly (defaulting to
-// core `v1`), so a request names exactly the API it will call: one HTTP request
-// per operation, no cache to go stale, CRDs work on day one
-// (`resource:"widgets", api_version:"example.com/v1"`), and the audited command
-// string is unambiguous about what was touched.
-//
-// # Path safety
-//
-// Every path segment (namespace, name, resource, group, version) is validated
-// against the Kubernetes naming rules BEFORE it is interpolated, and escaped
-// again on the way in. A name like `../../secrets/db` is refused outright
-// rather than escaping the intended collection — a hostile or fat-fingered
-// value must not be able to aim the request somewhere the audited command
-// string does not describe.
+// Every request goes to the one configured API server: TLS 1.2+ against the
+// cluster CA, no proxy from the environment (the bearer must not be routed
+// through anything the operator did not configure), redirects never followed
+// (a 3xx could carry the bearer elsewhere), a timeout, and a bounded body. The
+// bearer is asked of a TokenSource on every request, because projected
+// service-account tokens rotate under a running pod.
 package k8s
 
 import (
@@ -47,461 +21,519 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
-// The verbs PAMv1 brokers. Anything else is refused by Validate — an unknown
-// verb must never fall through to a request nobody described.
+// ServiceAccountDir is where Kubernetes mounts a pod's service-account token,
+// CA bundle and namespace.
+const ServiceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+
 const (
-	VerbGet    = "get"
-	VerbLogs   = "logs"
-	VerbApply  = "apply"
-	VerbDelete = "delete"
+	// DefaultTimeout bounds one request, connect to last byte.
+	DefaultTimeout = 10 * time.Second
+	// DefaultMaxBytes bounds one response body.
+	DefaultMaxBytes = 8 << 20
+	// maxTokenBytes bounds a token file; a service-account JWT is a few KiB.
+	maxTokenBytes = 64 << 10
+	// maxPages bounds a paged listing, so a server that never stops answering
+	// `continue` cannot keep a request alive forever.
+	maxPages = 200
+	// pageSize is the `limit` of one page.
+	pageSize = 500
 )
 
-// DefaultAPIVersion is the core group's version, used when a request does not
-// name one — it covers pods, services, configmaps, secrets, nodes, namespaces
-// and the rest of `/api/v1`.
-const DefaultAPIVersion = "v1"
-
-// FieldManager identifies PAMv1 as the owner of the fields it applies
-// (Kubernetes server-side apply requires a field manager, and records it on the
-// object). Seeing `PAMv1` in `metadata.managedFields` on a cluster object is
-// itself a useful audit signal.
-const FieldManager = "pamv1"
-
-// defaultTailLines bounds a `logs` read that does not ask for a specific
-// number. A pod's log is unbounded; a brokered, audited, transcript-recorded
-// operation is not the place to stream one, so the default is a tail.
-const defaultTailLines = 200
-
-// applyContentType is the media type Kubernetes server-side apply expects. The
-// manifest travels as the operator wrote it (YAML or JSON — the API server
-// accepts both under this type), so PAMv1 never re-serializes what it is about
-// to apply.
-const applyContentType = "application/apply-patch+yaml"
-
-// ErrTooLarge reports a response bigger than the configured cap. It is an
-// error, not a truncation: half a JSON object read as a result is worse than no
-// result, and an operator acting on a silently cut log is exactly the failure
-// this project refuses elsewhere (the SFTP capture cap has the same posture).
-var ErrTooLarge = errors.New("k8s: response exceeds the configured size cap")
-
-// Kubernetes naming rules, applied before anything is interpolated into a URL
-// path. These are the upstream rules, not an approximation:
-//   - names are DNS subdomains: lowercase alphanumerics, '-' and '.', each
-//     dot-separated part starting and ending alphanumeric, ≤253 chars;
-//   - namespaces are DNS labels: the same without dots, ≤63 chars;
-//   - resources are lowercase plurals; groups are DNS subdomains; versions are
-//     `v1`, `v1beta1`, `v2alpha1` and friends.
 var (
-	nameRe      = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
-	labelRe     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
-	resourceRe  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	versionRe   = regexp.MustCompile(`^v[0-9]+((alpha|beta)[0-9]+)?$`)
-	containerRe = labelRe
-	// A label selector is a query parameter, not a path segment, so it cannot
-	// aim the request — but it is still bounded and charset-checked so it
-	// cannot smuggle newlines into the audited command string either.
-	selectorRe = regexp.MustCompile(`^[A-Za-z0-9_./=!,()-]([A-Za-z0-9_./=!,() -]*[A-Za-z0-9_./=!,()-])?$`)
+	// ErrRedirect is a 3xx from the API server: never followed.
+	ErrRedirect = errors.New("k8s: the API server answered with a redirect; not followed")
+	// ErrTooLarge is a response body over the bound.
+	ErrTooLarge = errors.New("k8s: response body over the bound")
 )
 
-// Config describes one cluster connection. Server and Token are per-request
-// (the token is the target's vaulted credential, decrypted just-in-time by the
-// caller and never stored here beyond the life of the client); the TLS and
-// bound settings come from the deployment's configuration.
+// StatusError is a non-2xx answer, with the API server's reason and message
+// (bounded, control characters removed) so it can be logged or audited as is.
+type StatusError struct {
+	Code    int
+	Reason  string
+	Message string
+}
+
+func (e *StatusError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("k8s: API server answered %d %s", e.Code, e.Reason)
+	}
+	return fmt.Sprintf("k8s: API server answered %d %s: %s", e.Code, e.Reason, e.Message)
+}
+
+// TokenSource returns the bearer for one request.
+type TokenSource func() (string, error)
+
+// FileToken re-reads path on every call: a projected token is replaced on disk
+// before it expires, and a client that cached the first one would start
+// failing an hour later.
+func FileToken(path string) TokenSource {
+	return func() (string, error) {
+		f, err := os.Open(filepath.Clean(path))
+		if err != nil {
+			return "", fmt.Errorf("k8s: token file: %w", err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, maxTokenBytes+1))
+		if err != nil {
+			return "", fmt.Errorf("k8s: token file: %w", err)
+		}
+		if len(b) > maxTokenBytes {
+			return "", errors.New("k8s: token file is larger than any service-account token")
+		}
+		tok := strings.TrimSpace(string(b))
+		if tok == "" || strings.ContainsFunc(tok, unicode.IsSpace) {
+			return "", errors.New("k8s: token file is empty or not one token")
+		}
+		return tok, nil
+	}
+}
+
+// StaticToken is a fixed bearer (a vaulted service-account token, opened for
+// one call).
+func StaticToken(tok string) TokenSource {
+	return func() (string, error) {
+		if tok == "" {
+			return "", errors.New("k8s: empty token")
+		}
+		return tok, nil
+	}
+}
+
+// Config locates one API server.
 type Config struct {
-	// Server is the API server base URL, e.g. "https://10.0.0.5:6443". HTTPS
-	// is required: a bearer token on a plaintext hop is a harvested token.
-	Server string
-	// Token is the service-account (or user) bearer token. It is sent as
-	// `Authorization: Bearer …` and never logged, returned or recorded.
-	Token string
-	// CAs verifies the API server's certificate. Nil uses the system roots,
-	// which is right for a managed cluster with a publicly-rooted endpoint and
-	// wrong for the usual private CA — hence PAM_K8S_CA_FILE.
-	CAs *x509.CertPool
-	// InsecureSkipVerify disables that verification entirely (demos, kind).
-	// It is a deliberate, loudly documented opt-in, never a default.
+	// URL is the API server, https://host[:port], no path, query or user info.
+	URL string
+	// CA is the PEM bundle the server's certificate must chain to; nil uses
+	// the system roots.
+	CA []byte
+	// Token is asked for the bearer of each request.
+	Token TokenSource
+	// Timeout bounds one request (0 = DefaultTimeout); MaxBytes one response
+	// body (0 = DefaultMaxBytes).
+	Timeout  time.Duration
+	MaxBytes int64
+	// InsecureSkipVerify disables the verification of the API server's
+	// certificate (demos, kind): the server's PAM_K8S_INSECURE_SKIP_VERIFY, a
+	// deliberate, loudly logged opt-in, never a default.
 	InsecureSkipVerify bool
-	// Timeout bounds one request end to end (default 30s).
-	Timeout time.Duration
-	// MaxResponseBytes caps a response body (default 1 MiB); over it, Do fails
-	// with ErrTooLarge rather than returning a truncated result.
-	MaxResponseBytes int64
-	// HTTPClient replaces the constructed client (tests point this at an
-	// httptest TLS server); when set, the TLS fields above are the caller's
-	// business, not this package's.
-	HTTPClient *http.Client
 }
 
-// Client is a configured connection to one cluster. It holds no mutable state,
-// so it is safe for concurrent use, and it is cheap enough to build per
-// operation — which is what the API layer does, since each operation carries
-// its own just-in-time-decrypted token.
+// InCluster is the configuration a pod gets from its own service account: the
+// API server from KUBERNETES_SERVICE_HOST/PORT, the mounted CA and the mounted
+// token (re-read per request).
+func InCluster() (Config, error) { return InClusterAt(ServiceAccountDir) }
+
+// InClusterAt is InCluster with the mount directory named (tests).
+func InClusterAt(dir string) (Config, error) {
+	host, port := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST")), strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_PORT"))
+	if host == "" || port == "" {
+		return Config{}, errors.New("k8s: in-cluster: KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT are not set (not running in a pod?)")
+	}
+	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt")) // #nosec G304 -- the fixed service-account mount
+	if err != nil {
+		return Config{}, fmt.Errorf("k8s: in-cluster CA (is automountServiceAccountToken off?): %w", err)
+	}
+	tok := FileToken(filepath.Join(dir, "token"))
+	if _, err := tok(); err != nil {
+		return Config{}, err
+	}
+	return Config{URL: "https://" + net.JoinHostPort(host, port), CA: ca, Token: tok}, nil
+}
+
+// FromFiles is an explicit API server with a CA file and a token file (the
+// token re-read per request), for an instance outside the cluster.
+func FromFiles(apiURL, caFile, tokenFile string) (Config, error) {
+	ca, err := os.ReadFile(filepath.Clean(caFile))
+	if err != nil {
+		return Config{}, fmt.Errorf("k8s: CA file: %w", err)
+	}
+	tok := FileToken(tokenFile)
+	if _, err := tok(); err != nil {
+		return Config{}, err
+	}
+	return Config{URL: apiURL, CA: ca, Token: tok}, nil
+}
+
+// Client talks to one API server.
 type Client struct {
-	server   string
-	token    string
-	hc       *http.Client
-	maxBytes int64
+	base  *url.URL
+	hc    *http.Client
+	token TokenSource
+	max   int64
 }
 
-// New validates cfg and returns a Client. A non-HTTPS server URL is refused
-// outright: every request carries a bearer token that a plaintext hop would
-// hand to anyone on the path.
+// ValidateURL is the API server URL rule, https://host[:port] and nothing
+// else; it returns the URL with no trailing slash. A k8s target is held to it
+// when created (Phase 40), so a target that exists is one a client can reach.
+func ValidateURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return "", errors.New("k8s: the API server URL must be https://host[:port] with no path, user info, query or fragment")
+	}
+	u.Path = ""
+	return u.String(), nil
+}
+
+// ValidateCA checks a CA bundle holds at least one PEM certificate; an empty
+// bundle is valid and trusts the system roots.
+func ValidateCA(ca []byte) error {
+	_, err := caPool(ca)
+	return err
+}
+
+func caPool(ca []byte) (*x509.CertPool, error) {
+	if len(ca) == 0 {
+		return nil, nil
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errors.New("k8s: the CA bundle holds no PEM certificate")
+	}
+	return pool, nil
+}
+
+// New validates cfg and builds the client.
 func New(cfg Config) (*Client, error) {
-	if cfg.Server == "" {
-		return nil, errors.New("k8s: server url is required")
+	if _, err := ValidateURL(cfg.URL); err != nil {
+		return nil, err
 	}
-	u, err := url.Parse(cfg.Server)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("k8s: server url %q is not a URL", cfg.Server)
+	u, _ := url.Parse(cfg.URL)
+	if cfg.Token == nil {
+		return nil, errors.New("k8s: no token source")
 	}
-	if !strings.EqualFold(u.Scheme, "https") {
-		return nil, fmt.Errorf("k8s: server url must be https (got %q) — a bearer token must not travel in the clear", u.Scheme)
+	pool, err := caPool(cfg.CA)
+	if err != nil {
+		return nil, err
 	}
-	if cfg.Token == "" {
-		return nil, errors.New("k8s: bearer token is required")
-	}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, InsecureSkipVerify: cfg.InsecureSkipVerify} // #nosec G402 -- InsecureSkipVerify is the explicit opt-in PAM_K8S_INSECURE_SKIP_VERIFY, default false
 	timeout := cfg.Timeout
 	if timeout <= 0 {
-		timeout = 30 * time.Second
+		timeout = DefaultTimeout
 	}
-	maxBytes := cfg.MaxResponseBytes
-	if maxBytes <= 0 {
-		maxBytes = 1 << 20
+	max := cfg.MaxBytes
+	if max <= 0 {
+		max = DefaultMaxBytes
 	}
-	hc := cfg.HTTPClient
-	if hc == nil {
-		hc = &http.Client{
-			Timeout: timeout,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{ // #nosec G402 -- InsecureSkipVerify is an explicit, documented opt-in (PAM_K8S_INSECURE_SKIP_VERIFY), default false; MinVersion is pinned
-					MinVersion:         tls.VersionTLS12,
-					RootCAs:            cfg.CAs,
-					InsecureSkipVerify: cfg.InsecureSkipVerify,
-				},
-			},
-		}
+	tr := &http.Transport{
+		Proxy:               nil, // never HTTPS_PROXY: the bearer goes to the API server only
+		TLSClientConfig:     tc,
+		TLSHandshakeTimeout: timeout,
+		MaxIdleConns:        4,
+		IdleConnTimeout:     90 * time.Second,
 	}
-	return &Client{
-		server:   strings.TrimRight(cfg.Server, "/"),
-		token:    cfg.Token,
-		hc:       hc,
-		maxBytes: maxBytes,
-	}, nil
+	hc := &http.Client{
+		Transport: tr,
+		Timeout:   timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	u.Path = ""
+	return &Client{base: u, hc: hc, token: cfg.Token, max: max}, nil
 }
 
-// Request is one brokered operation. It is the whole vocabulary: what the
-// caller cannot express here, PAMv1 does not do to a cluster.
-type Request struct {
-	// Verb is get, logs, apply or delete.
-	Verb string
-	// APIVersion is "v1" (core) or "group/version" (e.g. "apps/v1"). Empty
-	// defaults to core v1.
-	APIVersion string
-	// Resource is the lowercase plural ("pods", "deployments"). Required for
-	// get, apply and delete; implied "pods" for logs.
-	Resource string
-	// Name is the object name. Required for logs and delete; optional for get
-	// (absent = list the collection) and for apply (absent = taken from the
-	// manifest by the caller, which validates the two agree).
-	Name string
-	// Namespace scopes the request. Empty means the cluster-scoped path, which
-	// for a namespaced resource is Kubernetes' own "across all namespaces"
-	// collection — the cluster's RBAC decides whether that is permitted.
-	Namespace string
-	// Selector is an optional label selector for a get (`app=web,tier!=db`).
-	Selector string
-	// Container selects one container's log in a multi-container pod.
-	Container string
-	// TailLines bounds a logs read (default 200).
-	TailLines int
-	// Manifest is the apply body, exactly as the operator supplied it (YAML or
-	// JSON); PAMv1 never rewrites it.
-	Manifest []byte
+// String is the API server's URL, for a log line.
+func (c *Client) String() string { return c.base.String() }
+
+// Response is one answer: the status, the content type and the body, cut at
+// the bound with Truncated set (Do's caller decides whether a cut body is an
+// error: a JSON document is, a log tail need not be).
+type Response struct {
+	Status      int
+	ContentType string
+	Body        []byte
+	Truncated   bool
 }
 
-// Result is one brokered operation's outcome. Status is the cluster's own HTTP
-// status — including 403 when the cluster's RBAC refuses the vaulted
-// credential, which is an answer, not a PAMv1 failure — and Body is the
-// response as the API server sent it, capped.
-type Result struct {
-	Status int    `json:"status"`
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Body   string `json:"body"`
-}
-
-// OK reports whether the cluster answered 2xx.
-func (r Result) OK() bool { return r.Status >= 200 && r.Status < 300 }
-
-// group and version split an APIVersion into its parts ("apps/v1" → "apps",
-// "v1"; "v1" → "", "v1").
-func (r Request) group() string {
-	if i := strings.Index(r.APIVersion, "/"); i >= 0 {
-		return r.APIVersion[:i]
-	}
-	return ""
-}
-
-func (r Request) version() string {
-	if i := strings.Index(r.APIVersion, "/"); i >= 0 {
-		return r.APIVersion[i+1:]
-	}
-	return r.APIVersion
-}
-
-// Normalize fills in the defaults a caller may omit. It is called by Do, and
-// exported behavior depends on it, so Command() reflects what will actually be
-// sent rather than what was typed.
-func (r *Request) Normalize() {
-	r.Verb = strings.ToLower(strings.TrimSpace(r.Verb))
-	r.APIVersion = strings.TrimSpace(r.APIVersion)
-	r.Resource = strings.ToLower(strings.TrimSpace(r.Resource))
-	r.Name = strings.TrimSpace(r.Name)
-	r.Namespace = strings.TrimSpace(r.Namespace)
-	r.Selector = strings.TrimSpace(r.Selector)
-	r.Container = strings.TrimSpace(r.Container)
-	if r.APIVersion == "" {
-		r.APIVersion = DefaultAPIVersion
-	}
-	if r.Verb == VerbLogs {
-		if r.Resource == "" {
-			r.Resource = "pods"
-		}
-		if r.TailLines <= 0 {
-			r.TailLines = defaultTailLines
-		}
-	}
-}
-
-// Validate applies every rule before a URL is built: known verb, per-verb
-// required fields, and the Kubernetes naming rules on every value that becomes
-// a path segment. A returned error is safe to show a caller — it names the
-// field, never the token.
-func (r Request) Validate() error {
-	switch r.Verb {
-	case VerbGet, VerbLogs, VerbApply, VerbDelete:
-	default:
-		return fmt.Errorf("k8s: verb must be one of get, logs, apply, delete (got %q)", r.Verb)
-	}
-	if r.Resource == "" || !resourceRe.MatchString(r.Resource) {
-		return fmt.Errorf("k8s: resource %q is not a lowercase plural resource name", r.Resource)
-	}
-	if g := r.group(); g != "" && (!nameRe.MatchString(g) || len(g) > 253) {
-		return fmt.Errorf("k8s: api group %q is not a DNS subdomain", g)
-	}
-	if v := r.version(); !versionRe.MatchString(v) {
-		return fmt.Errorf("k8s: api version %q is not a Kubernetes version (v1, v1beta1, …)", v)
-	}
-	if r.Name != "" && (!nameRe.MatchString(r.Name) || len(r.Name) > 253) {
-		return fmt.Errorf("k8s: name %q is not a valid object name", r.Name)
-	}
-	if r.Namespace != "" && (!labelRe.MatchString(r.Namespace) || len(r.Namespace) > 63) {
-		return fmt.Errorf("k8s: namespace %q is not a valid namespace", r.Namespace)
-	}
-	if r.Selector != "" && (!selectorRe.MatchString(r.Selector) || len(r.Selector) > 253) {
-		return fmt.Errorf("k8s: selector %q contains characters a label selector cannot", r.Selector)
-	}
-	if r.Container != "" && (!containerRe.MatchString(r.Container) || len(r.Container) > 63) {
-		return fmt.Errorf("k8s: container %q is not a valid container name", r.Container)
-	}
-	switch r.Verb {
-	case VerbLogs:
-		switch {
-		case r.APIVersion != DefaultAPIVersion || r.Resource != "pods":
-			return errors.New("k8s: logs are only available for core v1 pods")
-		case r.Name == "":
-			return errors.New("k8s: logs require a pod name")
-		case r.Namespace == "":
-			return errors.New("k8s: logs require a namespace")
-		case r.TailLines <= 0 || r.TailLines > 10000:
-			return errors.New("k8s: tail_lines must be 1-10000")
-		}
-	case VerbDelete:
-		if r.Name == "" {
-			// Kubernetes can delete a whole collection; PAMv1 will not offer a
-			// verb whose blast radius is "everything the selector matched".
-			return errors.New("k8s: delete requires a name (collection deletes are not brokered)")
-		}
-	case VerbApply:
-		switch {
-		case len(r.Manifest) == 0:
-			return errors.New("k8s: apply requires a manifest")
-		case r.Name == "":
-			return errors.New("k8s: apply requires the object name")
-		case r.Selector != "":
-			return errors.New("k8s: apply does not take a selector")
-		}
-	case VerbGet:
-		if r.Name != "" && r.Selector != "" {
-			return errors.New("k8s: a selector filters a collection; drop the name or the selector")
-		}
-	}
-	return nil
-}
-
-// resourceLabel renders `resource` or `resource.group` — how kubectl itself
-// disambiguates a resource that exists in more than one group, and what the
-// audited command string carries.
-func (r Request) resourceLabel() string {
-	if g := r.group(); g != "" {
-		return r.Resource + "." + g
-	}
-	return r.Resource
-}
-
-// Command renders the canonical `kubectl …` line for this request. It is not
-// decoration: it is the string command control matches its deny/allow patterns
-// against (so `kubectl delete` can be forbidden fleet-wide exactly like `rm
-// -rf` is on SSH), the line echoed to a supervisor watching live, and the text
-// written into the transcript and the audit trail. It therefore has to describe
-// what will actually be sent — which is why Do normalizes first and renders
-// from the normalized request.
-func (r Request) Command() string {
+// Path joins escaped segments into an API path: Path("api", "v1",
+// "namespaces", ns, "pods") is /api/v1/namespaces/<ns>/pods with ns escaped,
+// so a segment can never add one of its own.
+func Path(segments ...string) string {
 	var b strings.Builder
-	b.WriteString("kubectl ")
-	b.WriteString(r.Verb)
-	switch r.Verb {
-	case VerbLogs:
-		b.WriteString(" " + r.Name)
-		if r.Container != "" {
-			b.WriteString(" -c " + r.Container)
-		}
-		b.WriteString(" --tail=" + strconv.Itoa(r.TailLines))
-	case VerbApply:
-		b.WriteString(" -f - " + r.resourceLabel() + "/" + r.Name)
-	default:
-		b.WriteString(" " + r.resourceLabel())
-		if r.Name != "" {
-			b.WriteString(" " + r.Name)
-		}
-		if r.Selector != "" {
-			b.WriteString(" -l " + r.Selector)
-		}
-	}
-	if r.Namespace != "" {
-		b.WriteString(" -n " + r.Namespace)
+	for _, s := range segments {
+		b.WriteByte('/')
+		b.WriteString(url.PathEscape(s))
 	}
 	return b.String()
 }
 
-// prefix is the API root for this request's group/version: `/api/v1` for the
-// core group, `/apis/<group>/<version>` for every other.
-func (r Request) prefix() string {
-	if g := r.group(); g != "" {
-		return "/apis/" + url.PathEscape(g) + "/" + url.PathEscape(r.version())
-	}
-	return "/api/" + url.PathEscape(r.version())
+// Do sends one request to path (from Path) and reads the answer. A 3xx is
+// ErrRedirect, a non-2xx a *StatusError; the body is bounded.
+func (c *Client) Do(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) (*Response, error) {
+	return c.do(ctx, method, path, query, body, contentType, "application/json")
 }
 
-// path builds the request path from already-validated segments. Each is escaped
-// on the way in as well: validation makes escaping a no-op today, and keeps it
-// a no-op if the rules are ever loosened.
-func (r Request) path() string {
-	var b strings.Builder
-	b.WriteString(r.prefix())
-	if r.Namespace != "" {
-		b.WriteString("/namespaces/" + url.PathEscape(r.Namespace))
-	}
-	b.WriteString("/" + url.PathEscape(r.Resource))
-	if r.Name != "" {
-		b.WriteString("/" + url.PathEscape(r.Name))
-	}
-	if r.Verb == VerbLogs {
-		b.WriteString("/log")
-	}
-	return b.String()
+// do is Do with the Accept header named: a pod's log is text, not JSON.
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, body []byte, contentType, accept string) (*Response, error) {
+	return c.request(ctx, method, path, query, body, contentType, accept, "")
 }
 
-// build turns a validated request into the HTTP call to make.
-func (r Request) build() (method, path string, query url.Values, body []byte, contentType, accept string) {
-	query = url.Values{}
-	path = r.path()
-	switch r.Verb {
-	case VerbGet:
-		method, accept = http.MethodGet, "application/json"
-		if r.Selector != "" {
-			query.Set("labelSelector", r.Selector)
-		}
-	case VerbLogs:
-		method, accept = http.MethodGet, "text/plain"
-		query.Set("tailLines", strconv.Itoa(r.TailLines))
-		if r.Container != "" {
-			query.Set("container", r.Container)
-		}
-	case VerbDelete:
-		method, accept = http.MethodDelete, "application/json"
-	case VerbApply:
-		// Server-side apply: one idempotent PATCH that creates the object if it
-		// does not exist and reconciles it if it does, with PAMv1 recorded as
-		// the field manager. `force` resolves conflicts with fields another
-		// manager owns — brokered, audited administrative access is exactly the
-		// case where the operator means it, and the alternative (a 409 an
-		// operator cannot act on through this API) is worse.
-		method, accept, contentType = http.MethodPatch, "application/json", applyContentType
-		body = r.Manifest
-		query.Set("fieldManager", FieldManager)
-		query.Set("force", "true")
+// request is do with a User-Agent, when one is named.
+func (c *Client) request(ctx context.Context, method, path string, query url.Values, body []byte, contentType, accept, userAgent string) (*Response, error) {
+	if !strings.HasPrefix(path, "/") || strings.Contains(path, "//") || strings.ContainsAny(path, "?#") {
+		return nil, errors.New("k8s: malformed API path")
 	}
-	return method, path, query, body, contentType, accept
-}
-
-// Do executes one operation and returns the cluster's answer. A non-2xx status
-// is NOT an error: the cluster refusing (403), not finding (404) or rejecting
-// (422) something is a result the operator must see and the audit trail must
-// record. An error means the request never got an answer — it was invalid, the
-// connection failed, or the response was too large to return honestly.
-func (c *Client) Do(ctx context.Context, r Request) (Result, error) {
-	r.Normalize()
-	if err := r.Validate(); err != nil {
-		return Result{}, err
-	}
-	method, path, query, body, contentType, accept := r.build()
-	target := c.server + path
-	if q := query.Encode(); q != "" {
-		target += "?" + q
-	}
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+	tok, err := c.token()
 	if err != nil {
-		return Result{}, fmt.Errorf("k8s: build request: %w", err)
+		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	u := *c.base
+	u.RawPath = path
+	if u.Path, err = url.PathUnescape(path); err != nil {
+		return nil, errors.New("k8s: malformed API path")
+	}
+	if len(query) > 0 {
+		u.RawQuery = query.Encode()
+	}
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
+	if err != nil {
+		return nil, fmt.Errorf("k8s: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", "PAMv1")
-	if contentType != "" {
+	if userAgent != "" {
+		req.Header.Set("User-Agent", userAgent)
+	}
+	if body != nil && contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return Result{}, fmt.Errorf("k8s: %s %s: %w", method, path, err)
+		return nil, fmt.Errorf("k8s: %s %s: %w", method, path, unwrapURLError(err))
 	}
 	defer resp.Body.Close()
-	raw, err := readCapped(resp.Body, c.maxBytes)
-	if err != nil {
-		return Result{}, fmt.Errorf("k8s: %s %s: %w", method, path, err)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, ErrRedirect
 	}
-	return Result{Status: resp.StatusCode, Method: method, Path: path, Body: string(raw)}, nil
+	b, err := io.ReadAll(io.LimitReader(resp.Body, c.max+1))
+	if err != nil {
+		return nil, fmt.Errorf("k8s: reading the answer: %w", err)
+	}
+	out := &Response{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: b}
+	if int64(len(b)) > c.max {
+		out.Body, out.Truncated = b[:c.max], true
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return out, statusError(resp.StatusCode, out.Body)
+	}
+	return out, nil
 }
 
-// readCapped reads at most max bytes, returning ErrTooLarge if there was more.
-// It reads max+1 so "exactly at the cap" is not mistaken for "over it".
-func readCapped(r io.Reader, max int64) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r, max+1))
+// GetJSON GETs path and decodes a whole JSON document into out; a body over
+// the bound is ErrTooLarge, never a half-decoded value.
+func (c *Client) GetJSON(ctx context.Context, path string, query url.Values, out any) error {
+	r, err := c.Do(ctx, http.MethodGet, path, query, nil, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if int64(len(b)) > max {
-		return nil, ErrTooLarge
+	if r.Truncated {
+		return ErrTooLarge
 	}
-	return b, nil
+	if err := json.Unmarshal(r.Body, out); err != nil {
+		return fmt.Errorf("k8s: decoding the answer: %w", err)
+	}
+	return nil
+}
+
+// list is the paged-listing envelope every Kubernetes list shares.
+type list struct {
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
+	Items []json.RawMessage `json:"items"`
+}
+
+// List walks a paged listing (`limit` + `continue`), handing each raw item to
+// fn. At most maxPages pages are read.
+func (c *Client) List(ctx context.Context, path string, query url.Values, fn func(item json.RawMessage) error) error {
+	q := url.Values{}
+	for k, v := range query {
+		q[k] = append([]string(nil), v...)
+	}
+	q.Set("limit", fmt.Sprint(pageSize))
+	for page := 0; page < maxPages; page++ {
+		var l list
+		if err := c.GetJSON(ctx, path, q, &l); err != nil {
+			return err
+		}
+		for _, it := range l.Items {
+			if err := fn(it); err != nil {
+				return err
+			}
+		}
+		if l.Metadata.Continue == "" {
+			return nil
+		}
+		q.Set("continue", l.Metadata.Continue)
+	}
+	return fmt.Errorf("k8s: listing %s did not end after %d pages", path, maxPages)
+}
+
+// Pod is what discovery needs of a pod.
+type Pod struct {
+	Namespace      string            `json:"namespace"`
+	Name           string            `json:"name"`
+	Labels         map[string]string `json:"labels,omitempty"`
+	ServiceAccount string            `json:"service_account"`
+	// Workload is the controller that owns the pod, as Kind/name: a
+	// ReplicaSet's Deployment when the pod-template-hash says so, else the
+	// owner as it is, else the pod itself.
+	Workload string `json:"workload"`
+	Phase    string `json:"phase,omitempty"`
+}
+
+type podJSON struct {
+	Metadata struct {
+		Name            string            `json:"name"`
+		Namespace       string            `json:"namespace"`
+		Labels          map[string]string `json:"labels"`
+		OwnerReferences []struct {
+			Kind       string `json:"kind"`
+			Name       string `json:"name"`
+			Controller *bool  `json:"controller"`
+		} `json:"ownerReferences"`
+	} `json:"metadata"`
+	Spec struct {
+		ServiceAccountName string `json:"serviceAccountName"`
+	} `json:"spec"`
+	Status struct {
+		Phase string `json:"phase"`
+	} `json:"status"`
+}
+
+// ListPods lists the pods matching selector in namespace ("" = every
+// namespace, which needs cluster-wide list rights).
+func (c *Client) ListPods(ctx context.Context, namespace, selector string) ([]Pod, error) {
+	path := Path("api", "v1", "pods")
+	if namespace != "" {
+		if !ValidNamespace(namespace) {
+			return nil, errors.New("k8s: invalid namespace name")
+		}
+		path = Path("api", "v1", "namespaces", namespace, "pods")
+	}
+	q := url.Values{}
+	if selector != "" {
+		q.Set("labelSelector", selector)
+	}
+	var pods []Pod
+	err := c.List(ctx, path, q, func(raw json.RawMessage) error {
+		var p podJSON
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("k8s: decoding a pod: %w", err)
+		}
+		sa := p.Spec.ServiceAccountName
+		if sa == "" {
+			sa = "default" // what the API server assigns when the spec names none
+		}
+		pods = append(pods, Pod{
+			Namespace: p.Metadata.Namespace, Name: p.Metadata.Name, Labels: p.Metadata.Labels,
+			ServiceAccount: sa, Workload: workloadOf(p), Phase: p.Status.Phase,
+		})
+		return nil
+	})
+	return pods, err
+}
+
+func workloadOf(p podJSON) string {
+	for _, o := range p.Metadata.OwnerReferences {
+		if o.Controller == nil || !*o.Controller {
+			continue
+		}
+		if o.Kind == "ReplicaSet" {
+			if h := p.Metadata.Labels["pod-template-hash"]; h != "" && strings.HasSuffix(o.Name, "-"+h) {
+				return "Deployment/" + strings.TrimSuffix(o.Name, "-"+h)
+			}
+		}
+		return o.Kind + "/" + o.Name
+	}
+	return "Pod/" + p.Metadata.Name
+}
+
+// ServiceAccountSubject is the `sub` of a service-account token:
+// system:serviceaccount:<namespace>:<name>.
+func ServiceAccountSubject(namespace, serviceAccount string) string {
+	return "system:serviceaccount:" + namespace + ":" + serviceAccount
+}
+
+// ParseServiceAccountSubject is the inverse of ServiceAccountSubject; ok is
+// false for any other subject.
+func ParseServiceAccountSubject(sub string) (namespace, serviceAccount string, ok bool) {
+	rest, found := strings.CutPrefix(sub, "system:serviceaccount:")
+	if !found {
+		return "", "", false
+	}
+	namespace, serviceAccount, found = strings.Cut(rest, ":")
+	if !found || !ValidNamespace(namespace) || !ValidServiceAccount(serviceAccount) {
+		return "", "", false
+	}
+	return namespace, serviceAccount, true
+}
+
+var (
+	dnsLabel     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	dnsSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+)
+
+// ValidNamespace is the namespace name rule (an RFC 1123 label).
+func ValidNamespace(s string) bool { return len(s) <= 63 && dnsLabel.MatchString(s) }
+
+// ValidServiceAccount is the service-account name rule (an RFC 1123 subdomain).
+func ValidServiceAccount(s string) bool { return len(s) <= 253 && dnsSubdomain.MatchString(s) }
+
+// statusError reads a metav1.Status body when there is one.
+func statusError(code int, body []byte) error {
+	var st struct {
+		Reason  string `json:"reason"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &st)
+	reason := clip(st.Reason, 64)
+	if reason == "" {
+		reason = http.StatusText(code)
+	}
+	return &StatusError{Code: code, Reason: reason, Message: clip(st.Message, 200)}
+}
+
+// clip removes control characters and bounds s to n runes.
+func clip(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// unwrapURLError drops the *url.Error wrapper, whose text repeats the full
+// URL (query included) into every log line.
+func unwrapURLError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
 }
