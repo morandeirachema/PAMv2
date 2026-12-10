@@ -21,8 +21,9 @@ func mfaRescueContract(t *testing.T, st store.Store) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	if err := st.CreateMFARescue(ctx, &store.MFARescue{Username: "nobody-" + stamp, RequestedBy: "ann", ExpiresAt: now.Add(time.Hour)}); err == nil {
-		t.Fatal("a rescue for nobody was created")
+	// A directory's person has a second factor and no row: rescued by name.
+	if err := st.CreateMFARescue(ctx, &store.MFARescue{Username: "directory-" + stamp, RequestedBy: "ann", ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatalf("a rescue for a person with no row: %v", err)
 	}
 	// Four-eyes: waiting, no code.
 	waiting := &store.MFARescue{Username: who.Username, RequestedBy: "ann", ExpiresAt: now.Add(time.Hour)}
@@ -80,8 +81,12 @@ func mfaRememberContract(t *testing.T, st store.Store) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	if err := st.RememberMFA(ctx, "nobody-"+stamp, "rm-none-"+stamp, now.Add(time.Hour)); err == nil {
-		t.Fatal("remembered a browser for nobody")
+	// A directory's person has no row, and their browser is remembered too.
+	if err := st.RememberMFA(ctx, "directory-"+stamp, "rm-dir-"+stamp, now.Add(time.Hour)); err != nil {
+		t.Fatalf("remembering a browser of a person with no row: %v", err)
+	}
+	if ok, err := st.MFARemembered(ctx, "directory-"+stamp, "rm-dir-"+stamp, now); err != nil || !ok {
+		t.Fatalf("their remembered browser: %v %v", ok, err)
 	}
 	if err := st.RememberMFA(ctx, who.Username, "rm-"+stamp, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
@@ -102,6 +107,35 @@ func mfaRememberContract(t *testing.T, st store.Store) {
 		if got, err := st.MFARemembered(ctx, c.user, c.hash, c.at); err != nil || got != c.want {
 			t.Fatalf("MFARemembered(%s, %s, %v) = %v %v, want %v", c.user, c.hash, c.at, got, err, c.want)
 		}
+	}
+	// Forgotten together when the factor changes or the sign-ins are revoked,
+	// and swept once past their window (audit of 2026-12-10).
+	if err := st.RememberMFA(ctx, "forget-"+stamp, "rm-f1-"+stamp, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RememberMFA(ctx, "forget-"+stamp, "rm-f2-"+stamp, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.ForgetMFA(ctx, "forget-"+stamp); err != nil || n != 2 {
+		t.Fatalf("ForgetMFA: %d %v", n, err)
+	}
+	if ok, _ := st.MFARemembered(ctx, "forget-"+stamp, "rm-f1-"+stamp, now); ok {
+		t.Fatal("a forgotten browser is still remembered")
+	}
+	if err := st.RememberMFA(ctx, "sweep-"+stamp, "rm-s1-"+stamp, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RememberMFA(ctx, "sweep-"+stamp, "rm-s2-"+stamp, now.Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.DeleteExpiredSignInState(ctx, now.Add(time.Hour), 30*24*time.Hour); err != nil || n < 1 {
+		t.Fatalf("DeleteExpiredSignInState: %d %v", n, err)
+	}
+	if ok, _ := st.MFARemembered(ctx, "sweep-"+stamp, "rm-s2-"+stamp, now.Add(time.Hour)); !ok {
+		t.Fatal("the sweep took a browser still inside its window")
+	}
+	if n, _ := st.ForgetMFA(ctx, "sweep-"+stamp); n != 1 {
+		t.Fatalf("the sweep left %d of the person's browsers, want the 1 inside its window", n)
 	}
 }
 

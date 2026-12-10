@@ -1,11 +1,16 @@
 package api_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // The fixes of the audit of 2026-12-10, each proven here to fail without it.
@@ -63,4 +68,118 @@ func TestScimUpdatesAPersonTheProviderSpellsInCapitals(t *testing.T) {
 	if status, _ := scimDo(t, srv, http.MethodPut, "/scim/v2/Users/"+scimID, scimTok, map[string]any{"userName": "someone.else@corp.example"}); status != http.StatusBadRequest {
 		t.Fatalf("a rename was not refused: %d", status)
 	}
+}
+
+// TestSignInDepthForAPersonOfTheDirectory: who signs in with a password and a
+// second factor is mostly a directory's person, with no users row, and the
+// remembered browser and the rescue are for them too. Both were tied to a
+// row and did nothing for them.
+func TestSignInDepthForAPersonOfTheDirectory(t *testing.T) {
+	srv, st := newTestServerOpts(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser}, api.Options{MFARememberWindow: time.Hour})
+	ctx := context.Background()
+	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "ad-alice", SecretEnc: "v2:unused", Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceMFARecoveryCodes(ctx, "ad-alice", []string{auth.TokenHash("rc-one")}); err != nil {
+		t.Fatal(err)
+	}
+	login := func(otp, remember string) (int, map[string]any) {
+		code, body := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "ad-alice", "password": "pw", "otp": otp, "mfa_remember": remember})
+		return code, jsonMap(t, body)
+	}
+	code, out := login("rc-one", "")
+	remember, _ := out["mfa_remember"].(string)
+	if code != http.StatusCreated || remember == "" {
+		t.Fatalf("a directory person's browser was not remembered: %d %v", code, out)
+	}
+	if code, out := login("", remember); code != http.StatusCreated {
+		t.Fatalf("their remembered browser: %d %v", code, out)
+	}
+	// A rescue, by name: there is no row to number.
+	if code, _ := do(t, srv, http.MethodPost, "/api/mfa-rescues", testAPIKey, map[string]any{"username": "nobody-here"}); code != http.StatusNotFound {
+		t.Fatalf("a rescue for a name nobody has: %d", code)
+	}
+	code, body := do(t, srv, http.MethodPost, "/api/mfa-rescues", testAPIKey, map[string]any{"username": "AD-Alice"})
+	if code != http.StatusCreated {
+		t.Fatalf("a rescue by name: %d %s", code, body)
+	}
+	rescue, _ := jsonMap(t, body)["code"].(string)
+	if code, out := login(rescue, ""); code != http.StatusOK || out["rescued"] != true {
+		t.Fatalf("sign-in with the rescue: %d %v", code, out)
+	}
+	if _, err := st.GetMFAEnrollment(ctx, "ad-alice"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the lost factor was not removed: %v", err)
+	}
+	// The browser remembered for the lost factor is forgotten with it.
+	if ok, _ := st.MFARemembered(ctx, "ad-alice", auth.TokenHash(remember), time.Now()); ok {
+		t.Fatal("a browser is still remembered for a factor that is gone")
+	}
+}
+
+// TestALockedPersonKeepsTheirRescue: a locked person gets no session, and the
+// attempt neither spends their rescue code nor removes their factors.
+func TestALockedPersonKeepsTheirRescue(t *testing.T) {
+	srv, st := newTestServerOpts(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser}, api.Options{})
+	ctx := context.Background()
+	aliceID, _ := seedUserWithID(t, srv, "ad-alice", "user")
+	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "ad-alice", SecretEnc: "v2:unused", Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/users/%d/mfa/rescue", aliceID), testAPIKey, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("issue: %d %s", code, body)
+	}
+	rescue := jsonMap(t, body)["code"].(string)
+	lock := fmt.Sprintf("/api/users/%d/lock", aliceID)
+	if code, d := do(t, srv, http.MethodPost, lock, testAPIKey, map[string]any{"reason": "under review"}); code != http.StatusOK {
+		t.Fatalf("lock: %d %s", code, d)
+	}
+	login := func() (int, map[string]any) {
+		code, body := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "ad-alice", "password": "pw", "otp": rescue})
+		return code, jsonMap(t, body)
+	}
+	if code, out := login(); code == http.StatusOK || code == http.StatusCreated {
+		t.Fatalf("a locked person signed in with a rescue: %d %v", code, out)
+	}
+	if _, err := st.GetMFAEnrollment(ctx, "ad-alice"); err != nil {
+		t.Fatalf("the refused attempt removed the factor: %v", err)
+	}
+	if code, d := do(t, srv, http.MethodDelete, lock, testAPIKey, nil); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatalf("unlock: %d %s", code, d)
+	}
+	if code, out := login(); code != http.StatusOK || out["rescued"] != true {
+		t.Fatalf("the code was spent by the refused attempt: %d %v", code, out)
+	}
+}
+
+// TestRevokingSignInsEndsWhatStands: revoking a person's sign-ins cuts them
+// off entirely, the personal tokens they minted and the browsers remembered
+// for their second factor included.
+func TestRevokingSignInsEndsWhatStands(t *testing.T) {
+	srv, st := newTestServerStore(t)
+	ctx := context.Background()
+	_, pat := seedUserWithID(t, srv, "pat", "user")
+	code, body := do(t, srv, http.MethodPost, "/api/me/tokens", pat, map[string]any{"name": "ci", "expires_in_days": 30})
+	if code != http.StatusCreated {
+		t.Fatalf("mint: %d %s", code, body)
+	}
+	personal := jsonMap(t, body)["token"].(string)
+	if code, _ := do(t, srv, http.MethodGet, "/api/targets", personal, nil); code != http.StatusOK {
+		t.Fatalf("the personal token before: %d", code)
+	}
+	if err := st.RememberMFA(ctx, "pat", auth.TokenHash("browser"), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	code, body = do(t, srv, http.MethodPost, "/api/login-sessions/revoke", testAPIKey, map[string]any{"username": "Pat"})
+	m := jsonMap(t, body)
+	if code != http.StatusOK || m["tokens_revoked"] != float64(1) || m["remembered_forgotten"] != float64(1) {
+		t.Fatalf("revoke: %d %v", code, m)
+	}
+	if code, _ := do(t, srv, http.MethodGet, "/api/targets", personal, nil); code != http.StatusUnauthorized {
+		t.Fatalf("a personal token outlived the revocation: %d", code)
+	}
+	if ok, _ := st.MFARemembered(ctx, "pat", auth.TokenHash("browser"), time.Now()); ok {
+		t.Fatal("a remembered browser outlived the revocation")
+	}
+	auditHas(t, st, "token.revoke", "reason:login-revoked")
 }

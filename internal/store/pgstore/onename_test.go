@@ -75,6 +75,11 @@ func TestOneNamePerPersonFromBefore(t *testing.T) {
 	exec(`INSERT INTO target_grants (target_id, subject_type, subject) SELECT id, 'user', 'Alice.Smith@Corp.example' FROM targets WHERE name = 'web-01'`)
 	exec(`INSERT INTO target_grants (target_id, subject_type, subject) SELECT id, 'role', 'Auditor-Team' FROM targets WHERE name = 'web-01'`)
 	exec(`INSERT INTO mfa_enrollments (username, secret_enc, confirmed) VALUES ('Alice.Smith@Corp.example', 'v2:x', true)`)
+	// The account that will be dropped holds a live sign-in, a factor and a
+	// grant of its own; none of them is the kept Bob's.
+	exec(`INSERT INTO sessions (username, role, token_hash, expires_at) VALUES ('bob', 'user', 'sess-of-the-dropped', now() + interval '1 hour')`)
+	exec(`INSERT INTO mfa_enrollments (username, secret_enc, confirmed) VALUES ('bob', 'v2:y', true)`)
+	exec(`INSERT INTO target_grants (target_id, subject_type, subject) SELECT id, 'user', 'bob' FROM targets WHERE name = 'web-01'`)
 
 	// As where pam-server has run the agent broker: its migration 0055 moved
 	// the server's agent keys away and dropped the table. 0083 must not need it.
@@ -91,6 +96,11 @@ func TestOneNamePerPersonFromBefore(t *testing.T) {
 	deleted, left, err := pgstore.KeepNames(ctx, dsn, []string{"Bob"})
 	if err != nil || deleted["users"] != 1 || len(left) != 0 {
 		t.Fatalf("keeping Bob: deleted %v, left %+v, %v", deleted, left, err)
+	}
+	// What the dropped account held went with it (audit of 2026-12-10: its
+	// sign-in, factor and grant became the kept person's on the rename).
+	if deleted["sessions"] != 1 || deleted["mfa_enrollments"] != 1 || deleted["target_grants"] != 1 {
+		t.Fatalf("the dropped account's own rows: %v", deleted)
 	}
 
 	st, err := pgstore.Open(ctx, dsn)
@@ -112,6 +122,10 @@ func TestOneNamePerPersonFromBefore(t *testing.T) {
 		t.Fatalf("grants after: %v %v (a role's name is not a person's and keeps its own)", subjects, err)
 	}
 	var factor string
+	var inherited int
+	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM sessions WHERE username = 'bob') + (SELECT count(*) FROM mfa_enrollments WHERE username = 'bob') + (SELECT count(*) FROM target_grants WHERE subject = 'bob')`).Scan(&inherited); err != nil || inherited != 0 {
+		t.Fatalf("the kept Bob inherited %d row(s) of the dropped account: %v", inherited, err)
+	}
 	if err := db.QueryRow(ctx, `SELECT username FROM mfa_enrollments`).Scan(&factor); err != nil || factor != "alice.smith@corp.example" {
 		t.Fatalf("the second factor: %q %v", factor, err)
 	}

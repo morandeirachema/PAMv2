@@ -824,7 +824,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 259 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 260 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -941,6 +941,7 @@ The 259 routes registered on the API mux, with the capability or guard each enfo
 | DELETE | `/api/mfa` | authenticated |
 | GET | `/api/mfa` | authenticated |
 | GET | `/api/mfa-rescues` | CapManageUsers |
+| POST | `/api/mfa-rescues` | CapManageUsers |
 | POST | `/api/mfa-rescues/{id}/approve` | CapManageUsers |
 | POST | `/api/mfa/enroll` | authenticated |
 | POST | `/api/mfa/recovery-codes` | authenticated |

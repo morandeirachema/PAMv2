@@ -3947,9 +3947,6 @@ func (m *Memstore) TouchSession(_ context.Context, id int64, at time.Time) error
 func (m *Memstore) CreateMFARescue(_ context.Context, r *store.MFARescue) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.userNamedLocked(r.Username); !ok {
-		return store.ErrNotFound
-	}
 	for _, ex := range m.mfaRescues {
 		if r.CodeHash != "" && ex.CodeHash == r.CodeHash {
 			return store.ErrConflict
@@ -3968,9 +3965,7 @@ func (m *Memstore) ListMFARescues(_ context.Context) ([]store.MFARescue, error) 
 	defer m.mu.Unlock()
 	out := []store.MFARescue{}
 	for _, r := range m.mfaRescues {
-		if _, ok := m.userNamedLocked(r.Username); ok {
-			out = append(out, r)
-		}
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return out, nil
@@ -4019,9 +4014,6 @@ func (m *Memstore) ConsumeMFARescue(_ context.Context, username, codeHash string
 func (m *Memstore) RememberMFA(_ context.Context, username, tokenHash string, expiresAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.userNamedLocked(username); !ok {
-		return store.ErrNotFound
-	}
 	if _, taken := m.mfaRemembers[tokenHash]; taken {
 		return store.ErrConflict
 	}
@@ -4037,8 +4029,7 @@ func (m *Memstore) MFARemembered(_ context.Context, username, tokenHash string, 
 	if !ok || r.Username != username || !now.Before(r.ExpiresAt) {
 		return false, nil
 	}
-	_, exists := m.userNamedLocked(username)
-	return exists, nil
+	return true, nil
 }
 
 // CreateSSHLoginKey registers a person's key (PAMv2's Phase 12).
@@ -4114,4 +4105,46 @@ func (m *Memstore) ExportAuditActor(_ context.Context, actor string, since time.
 		}
 	}
 	return out, nil
+}
+
+// ForgetMFA forgets every browser remembered for username.
+func (m *Memstore) ForgetMFA(_ context.Context, username string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for h, r := range m.mfaRemembers {
+		if r.Username == username {
+			delete(m.mfaRemembers, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
+// DeleteExpiredSignInState removes remembered browsers past their window, and
+// rescues and personal tokens expired for more than keep.
+func (m *Memstore) DeleteExpiredSignInState(_ context.Context, now time.Time, keep time.Duration) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for h, r := range m.mfaRemembers {
+		if !now.Before(r.ExpiresAt) {
+			delete(m.mfaRemembers, h)
+			n++
+		}
+	}
+	old := now.Add(-keep)
+	for id, r := range m.mfaRescues {
+		if !old.Before(r.ExpiresAt) {
+			delete(m.mfaRescues, id)
+			n++
+		}
+	}
+	for id, t := range m.personalTokens {
+		if !old.Before(t.ExpiresAt) {
+			delete(m.personalTokens, id)
+			n++
+		}
+	}
+	return n, nil
 }

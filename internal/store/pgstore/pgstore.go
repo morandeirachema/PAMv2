@@ -3777,3 +3777,30 @@ func (s *PGStore) ExportAuditActor(ctx context.Context, actor string, since time
 	}
 	return pgx.CollectRows(rows, scanAuditEvent)
 }
+
+// ForgetMFA forgets every browser remembered for username.
+func (s *PGStore) ForgetMFA(ctx context.Context, username string) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM mfa_remembers WHERE username = $1`, username)
+	return tag.RowsAffected(), err
+}
+
+// DeleteExpiredSignInState removes remembered browsers past their window, and
+// rescues and personal tokens expired for more than keep.
+func (s *PGStore) DeleteExpiredSignInState(ctx context.Context, now time.Time, keep time.Duration) (int64, error) {
+	var n int64
+	for _, q := range []struct {
+		sql string
+		at  time.Time
+	}{
+		{`DELETE FROM mfa_remembers WHERE expires_at <= $1`, now.UTC()},
+		{`DELETE FROM mfa_rescues WHERE expires_at <= $1`, now.Add(-keep).UTC()},
+		{`DELETE FROM personal_tokens WHERE expires_at <= $1`, now.Add(-keep).UTC()},
+	} {
+		tag, err := s.pool.Exec(ctx, q.sql, q.at)
+		if err != nil {
+			return n, err
+		}
+		n += tag.RowsAffected()
+	}
+	return n, nil
+}

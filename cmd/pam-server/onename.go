@@ -16,7 +16,9 @@ import (
 // keep it lists the rows one name per person would make one, which keep the
 // server from starting (migration 0083); with keep, the operator's choice,
 // each kept spelling's rows survive its clashes and the other spellings' are
-// deleted, in one transaction. It runs offline, against PAM_DATABASE_URL, as
+// deleted, in one transaction; a users row deleted so was an account of its
+// own, and its sign-ins, factors and access are deleted with it, not handed
+// to the kept person. It runs offline, against PAM_DATABASE_URL, as
 // -merge-people does: the server does not start while there is a clash, so
 // the choice cannot be made through it.
 func runOneName(keep []string, out io.Writer) error {

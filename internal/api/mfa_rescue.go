@@ -58,6 +58,51 @@ func (s *Server) issueMFARescue(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	s.issueRescueFor(w, r, u.Username)
+}
+
+// issueMFARescueByName is issueMFARescue for a person named rather than
+// numbered: a directory's person signs in with a password and a second factor
+// and has no users row, and they are who loses a phone (audit of 2026-12-10).
+// The name must be someone's: a row, or a factor kept under it.
+func (s *Server) issueMFARescueByName(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string `json:"username"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := validPersonName(in.Username); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	name := personName(in.Username)
+	known := false
+	if rows, err := s.store.ListUsersNamed(r.Context(), name); err != nil {
+		storeError(w, err)
+		return
+	} else if len(rows) > 0 {
+		known = true
+	}
+	if !known {
+		if e, err := s.store.GetMFAEnrollment(r.Context(), name); err == nil && e != nil {
+			known = true
+		} else if creds, err := s.store.ListWebAuthnCredentials(r.Context(), name); err == nil && len(creds) > 0 {
+			known = true
+		}
+	}
+	if !known {
+		writeError(w, http.StatusNotFound, "nobody of that name has a second factor here")
+		return
+	}
+	s.issueRescueFor(w, r, name)
+}
+
+// issueRescueFor issues, or with four-eyes asks for, a rescue of username's
+// second factor.
+func (s *Server) issueRescueFor(w http.ResponseWriter, r *http.Request, username string) {
+	u := struct{ Username string }{username}
+	var err error
 	p := principalFrom(r.Context())
 	if auth.SamePerson(p.Name, u.Username) {
 		writeError(w, http.StatusForbidden, "nobody issues a rescue for their own second factor: ask another administrator")
@@ -161,6 +206,12 @@ func (s *Server) rescueSignIn(w http.ResponseWriter, r *http.Request, principal 
 		return false
 	}
 	name := auth.CanonicalName(principal.Name)
+	// A locked or deactivated person gets no session, so their code is not
+	// spent and their factors are not removed for nothing (audit of
+	// 2026-12-10: the lock was read only after both).
+	if reason, err := s.identityStopped(r.Context(), name); err != nil || reason != "" {
+		return false
+	}
 	ok, err := s.store.ConsumeMFARescue(r.Context(), name, hashHex(otp), time.Now())
 	if err != nil || !ok {
 		return false
@@ -176,6 +227,8 @@ func (s *Server) rescueSignIn(w http.ResponseWriter, r *http.Request, principal 
 			_ = s.store.DeleteWebAuthnCredential(ctx, c.ID, name)
 		}
 	}
+	// Whoever holds a browser remembered for the old factor skips nothing now.
+	_, _ = s.store.ForgetMFA(ctx, name)
 	_ = s.rescueAlert(ctx, r, "mfa.rescue_used", "user:"+auditField(name, 128)+" factors:removed scope:enroll")
 	token, _, err := s.issueSession(ctx, principal, auth.SessionScopeEnroll)
 	if err != nil {

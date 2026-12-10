@@ -544,6 +544,14 @@ func (s *Server) RunGC(ctx context.Context) {
 			} else if n > 0 {
 				s.log.Debug("login session GC swept expired sessions", "deleted", n)
 			}
+			// What sign-in depth leaves behind (audit of 2026-12-10: nothing
+			// swept it): remembered browsers past their window, and rescues
+			// and personal tokens a month expired.
+			if n, err := s.store.DeleteExpiredSignInState(sysCtx, time.Now(), signInStateKept); err != nil {
+				s.log.Warn("sign-in state GC failed", "err", err)
+			} else if n > 0 {
+				s.log.Debug("sign-in state GC swept expired rows", "deleted", n)
+			}
 		}
 	}
 }

@@ -347,6 +347,25 @@ func (s *Server) ssoNameRefused(ctx context.Context, source, issuer, subject, na
 var errIdentityLocked = errors.New("identity is locked")
 
 // issueSession mints a session token (scope "" = full, "enroll" = MFA setup only).
+// identityStopped says why the person named gets no session ("locked",
+// "deactivated"), or "" when nothing stops them. A directory's person with no
+// row is not lockable and passes.
+func (s *Server) identityStopped(ctx context.Context, name string) (string, error) {
+	rows, err := s.store.ListUsersNamed(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	for i := range rows {
+		switch {
+		case rows[i].LockedAt(time.Now()):
+			return "locked", nil
+		case !rows[i].Active:
+			return "deactivated", nil
+		}
+	}
+	return "", nil
+}
+
 func (s *Server) issueSession(ctx context.Context, p *auth.Principal, scope string) (string, store.Session, error) {
 	return s.issueSessionTTL(ctx, p, scope, s.loginLifetime())
 }
@@ -369,22 +388,13 @@ func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope
 	// named in lower case and a row keeps the capitals it was created with. A
 	// deactivated row refuses here too, for the same reason a locked one does:
 	// the resolver would refuse the token on its first use.
-	rows, uerr := s.store.ListUsersNamed(ctx, p.Name)
+	reason, uerr := s.identityStopped(ctx, p.Name)
 	if uerr != nil {
 		return "", store.Session{}, uerr
 	}
-	for i := range rows {
-		reason := ""
-		switch {
-		case rows[i].LockedAt(time.Now()):
-			reason = "locked"
-		case !rows[i].Active:
-			reason = "deactivated"
-		}
-		if reason != "" {
-			s.auditAs(ctx, p.Name, "login.failed", "reason:"+reason)
-			return "", store.Session{}, errIdentityLocked
-		}
+	if reason != "" {
+		s.auditAs(ctx, p.Name, "login.failed", "reason:"+reason)
+		return "", store.Session{}, errIdentityLocked
 	}
 	token, err := generateToken()
 	if err != nil {

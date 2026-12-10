@@ -422,6 +422,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/users/{id}/token", s.authz(auth.CapManageUsers, s.rotateUserToken))
 	// Administrator-assisted second-factor recovery (PAMv2's Phase 12).
 	s.mux.Handle("POST /api/users/{id}/mfa/rescue", s.authz(auth.CapManageUsers, s.issueMFARescue))
+	s.mux.Handle("POST /api/mfa-rescues", s.authz(auth.CapManageUsers, s.issueMFARescueByName))
 	s.mux.Handle("POST /api/mfa-rescues/{id}/approve", s.authz(auth.CapManageUsers, s.approveMFARescue))
 	s.mux.Handle("GET /api/mfa-rescues", s.authz(auth.CapManageUsers, s.listMFARescues))
 	// Password/SSO login sessions (never their token hashes), so an admin can
