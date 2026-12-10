@@ -7,11 +7,21 @@
 > lists the known boundaries, which are not repeated here. The server keeps
 > [its own](SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 ## Open findings
 
-None. All 80 findings, G1 to G80, are closed, each with a test that fails without its fix.
+None of its own. All 80 findings, G1 to G80, are closed, each with a test that fails without its
+fix.
+
+**The merge, reviewed (2026-12-10, PAMv2's Phase 10).** The seams between the agent broker and the
+server in `pam-server` were reviewed as one, and the findings are kept in the server's
+[self-audit](SECURITY-GAPS.md#the-merge-reviewed-2026-12-10-pamv2s-phase-10), with what was read.
+Two touch this half and are fixed: a stop of a target placed while a call was on its way to the
+server's door now holds there (DK), and `db_query` now holds a statement to the server's command
+allow-list as well as the deny list (DL). Two are open: the bootstrap key's mode differs between
+this half's doors and the server's (DM), and a KEK rotation takes `-rotate-kek` and this half's
+`-rewrap` both (DN, failing closed).
 
 ## Residual risks
 
@@ -198,4 +208,5 @@ the predecessor's record is [PAMvMCP's roadmap](history/PAMvMCP-ROADMAP.md).
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 10: the merge reviewed, with the server; DK and DL fixed here, DM and DN open. |
 | 2026-12-07 | Rewritten for PAMv2: open findings (none), the residual risks in full, and every closed finding as one line of an index. The full text of each is in git history. |

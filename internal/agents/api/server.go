@@ -77,6 +77,11 @@ type Options struct {
 	// Guard is the command deny list consulted before any command reaches a
 	// target; nil blocks nothing.
 	Guard *cmdguard.Guard
+	// AllowGuard, when set, is the command allow-list (the server's
+	// PAM_COMMAND_ALLOW_FILE, PAMv2's Phase 10): a command it does not hold is
+	// refused after the deny list, by cmdguard.Check, as on the server's
+	// proxies. Nil leaves every path deny-only.
+	AllowGuard *cmdguard.Guard
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
 	// DB configures the db_query connector (timeout, row cap, sslmode).

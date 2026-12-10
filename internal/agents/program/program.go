@@ -134,6 +134,12 @@ type Options struct {
 	// (PAMv2's Phase 6, step 4b), which pam-server runs: this program runs no
 	// exporter of its own, and GET /api/siem/status answers from this one.
 	SIEM *auditfwd.Exporter
+	// CommandAllow, when set, is the server's command allow-list
+	// (PAM_COMMAND_ALLOW_FILE): a discrete command this program runs itself,
+	// db_query's statement, must be on it as on the server's proxies (PAMv2's
+	// Phase 10, finding DL); ssh_exec and winrm_exec pass the server's door,
+	// which applies it.
+	CommandAllow *cmdguard.Guard
 	// Mount, when set, takes this program's console and administration API
 	// (PAMv2's Phase 7): pam-server serves them under /agents/ on its own
 	// listener, and this program's listener serves the agents' door, /mcp,
@@ -225,7 +231,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, AllowGuard: o.CommandAllow, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {

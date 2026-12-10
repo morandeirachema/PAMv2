@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 ## The core stance
 
@@ -170,7 +170,8 @@ the server's own tools for an agent with every gate it applies to one:
 | An agent learns what exists | A target it may not reach is not told apart from one that does not exist; `Targets` (for `list_targets`) lists only granted ones |
 | An agent skips an access request or a typed reason | Refused unless a person approved that very call in the agent broker, which arrives as the approval mark (`withApprovedByAPerson`) |
 | An agent uses a credential it was not scoped to | Credential-scoped grants hold: a grant to one credential never logs in as another |
-| An agent runs a forbidden command | The command deny list (`cmdguard`) refuses it before anything is dialled, audited as `command.blocked` |
+| An agent runs a forbidden command | The command deny list (`cmdguard`) refuses it before anything is dialled, audited as `command.blocked`; with the server's allow-list (`PAM_COMMAND_ALLOW_FILE`) a command must also be on it, at the door and, since Phase 10, in the agent broker's own `db_query` (DL) |
+| A person stops a target while a call is on its way | The agent broker reads the stop before it asks the door, and since Phase 10 the door reads it again before it runs (DK): a stopped target answers as one the agent may not reach |
 | An agent's session goes unwatched | The session is supervised live and recorded, as an operator's |
 | An agent obtains a secret | The door has no tool that returns one: it runs a command and returns its output. A double-locked secret is used server-side, never delivered |
 | An agent's grant takes a target from people | A grant only an agent can hold gates no person (`TargetGrant.ForAgents`): granting an agent a target people reach openly leaves it open to them |
@@ -181,7 +182,10 @@ the server's own tools for an agent with every gate it applies to one:
 ## Known gaps
 
 The self-audit of 2026-10-19 is recorded in [AGENT-BROKER-SECURITY-GAPS.md](AGENT-BROKER-SECURITY-GAPS.md). Every finding of
-every review is closed; the residual risks kept on purpose are stated there.
+every review of this half is closed; the residual risks kept on purpose are stated there. The
+review of the merge (2026-12-10, PAMv2's Phase 10) left two open across the halves, in the
+server's [self-audit](SECURITY-GAPS.md): the bootstrap key's mode differs between the two doors
+(DM), and a KEK rotation takes two commands (DN, failing closed).
 
 Open, and planned (the review of 2026-12-01 replayed the 2026 incidents):
 - **An agent that is not bound to a key holds a bearer** (AML.T0083, ASI03): binding to a
@@ -268,6 +272,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 10: the door holds a stop (DK) and the agent broker's `db_query` the server's allow-list (DL); DM and DN open across the halves. |
 | 2026-12-07 | PAMv2's Phase 7, step 5: one threat model for agents. The server's agent door, which had a page of its own (`docs/AGENT-THREAT-MODEL.md` until then), is a section here, and its change log rows are below, marked "door". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

@@ -11,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 // dbQueryTool runs one SQL statement on a granted postgres or mssql target
@@ -60,10 +61,15 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	}
 	// The same deny list that guards ssh commands guards SQL: one policy for
 	// every discrete command path.
-	if pattern, blocked := t.s.Guard().Blocked(sql); blocked {
+	// With the server's allow-list (PAMv2's Phase 10, finding DL) a statement
+	// must also be on it, as on the server's database proxies.
+	if pattern, blocked := cmdguard.Check(t.s.Guard(), t.s.opts.AllowGuard, sql); blocked {
 		t.s.audit(ctx, p.Name, store.ActionCommandBlocked, fmt.Sprintf("target:%s tool:db_query pattern:%s command:%s",
 			broker.Field(target.Name, 64), broker.Field(pattern, 80), broker.Field(sql, 160)))
 		t.s.alert(ctx, store.ActionCommandBlocked, p.Name, fmt.Sprintf("agent %s on %s: %s", p.Name, target.Name, sql))
+		if pattern == cmdguard.NotAllowed {
+			return broker.Result{}, errors.New("statement not on the allow list")
+		}
 		return broker.Result{}, errors.New("statement blocked by the deny list")
 	}
 	cred, err := t.pickCredential(ctx, p.Name, target, username)
