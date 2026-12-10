@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 9: one name per person (2026-12-10)
+
+One person is one name, whichever door they sign in through, and the server's self-audit has no
+open finding. A deployment changes as
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-9-one-name-per-person) says.
+
+- **Every sign-in source names a person in one spelling**, lower case without surrounding
+  spaces: OIDC, SAML and an Entra token's own name now do, as the directory and RADIUS did.
+- **Everything kept per person is stored and found in it**: users, second factors, sessions,
+  grants and safe memberships naming a user, rules, collection members, an agent's owner. A
+  grant written for `Alice` admits the directory user `alice`, and a factor enrolled through
+  one door is asked for through the other.
+- **Migration 0083 renames what was stored before**, and refuses to start while two rows would
+  become one; `pam-server -one-name` lists them and `-keep <spelling>` chooses. History keeps
+  the names it was written with.
+- **CX is closed** ([self-audit](docs/SECURITY-GAPS.md)).
+
 ### Phase 8: one of each (2026-12-10)
 
 No two packages do one job. Of each pair the two trees shared, the stronger was kept and the

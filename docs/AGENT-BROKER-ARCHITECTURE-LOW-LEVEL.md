@@ -148,7 +148,10 @@ directory); and the server's own broker's agent keys join this program's `agent_
 name held twice or a key with no owner stops the move, naming it; a key stopped there, quarantined
 or with a budget of zero, moves disabled, its `purpose` saying why; then the server's table goes);
 migration `0056` makes a server grant of subject type `user` that names one of this program's agents
-the agent's (subject type `agent`), unless a person of the server holds the name;
+the agent's (subject type `agent`), unless a person of the server holds the name; migration `0057`
+(PAMv2's Phase 9, one name per person) renames agents' owners into the one spelling the server's
+`0083` gives every person, and a new person or owner is stored and looked up so
+(`auth.CanonicalName`);
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: on a phase keeps a number whether or not it
@@ -3145,6 +3148,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 9: migration `0057` (agents' owners in the one spelling); people and owners stored and looked up canonical. |
 | 2026-12-10 | PAMv2's Phase 8: `auth`, `alert`, `cmdguard`, `evidence`, `k8s`, `logging` and `ratelimit` are the root's; §2.3 is the server's resolver with its door options (`api.NewResolver`, `store.People`, `ParseHumanRole`, `ReservedName`). |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `cmd/pam-broker` is retired; `program.Run` runs only in `pam-server` and refuses to start without its door, inventory, trail and listener; layout, vault, `-verify-export` and CI say so. |
 | 2026-12-07 | PAMv2's Phase 7, step 3: `program.Options.Mount`; in `pam-server` the console and API are mounted under `/agents/` and this program's listener serves `MCPHandler` alone. |
