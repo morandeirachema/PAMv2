@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -593,6 +594,53 @@ var adminTools = []adminTool{
 				return nil, fmt.Errorf("audit log unavailable; no score")
 			}
 			return reps, nil
+		},
+	},
+	// The server's findings and who holds the most privilege (PAMv2's Phase
+	// 13), read-only, as GET /api/analytics/risk and GET /api/access/ranking
+	// answer them: the one engine scores people and agents, and one ranking
+	// lists both.
+	{
+		name:        adminToolPrefix + "findings",
+		description: "The one risk engine's findings, people's and agents', highest score first, with their review standing; filtered by actor, signal, theme, ATT&CK technique or tactic, NIST control, review standing and minimum level. Same as GET /api/analytics/risk on the server.",
+		schema: argsOf(map[string]any{
+			"actor":     map[string]any{"type": "string", "description": "one actor"},
+			"signal":    map[string]any{"type": "string", "description": "a signal name, e.g. vault_sweep"},
+			"theme":     map[string]any{"type": "string", "description": "risky_behavior, indicator_of_attack or indicator_of_compromise"},
+			"technique": map[string]any{"type": "string", "description": "a MITRE ATT&CK technique id, e.g. T1078"},
+			"tactic":    map[string]any{"type": "string", "description": "a MITRE ATT&CK tactic id, e.g. TA0006"},
+			"nist":      map[string]any{"type": "string", "description": "a NIST SP 800-53 control, e.g. AC-2"},
+			"review":    map[string]any{"type": "string", "description": "expected, investigating, confirmed or none"},
+			"min_level": map[string]any{"type": "string", "description": "medium, high or critical"},
+		}),
+		cap: auth.CapReadAudit,
+		run: func(ctx context.Context, s *Server, _ *auth.Principal, args map[string]any) (any, error) {
+			if s.opts.ServerInsights == nil {
+				return nil, fmt.Errorf("the server's findings are read in pam-server")
+			}
+			q := url.Values{}
+			for _, k := range []string{"actor", "signal", "theme", "technique", "tactic", "nist", "review", "min_level"} {
+				if v := argString(args, k); v != "" {
+					q.Set(k, v)
+				}
+			}
+			return s.opts.ServerInsights.Findings(ctx, q)
+		},
+	},
+	{
+		name:        adminToolPrefix + "privilege_ranking",
+		description: "Who holds the most privilege, people and AI agents ranked together: administrative capabilities, critical targets, secrets they could take out, targets, standing and just-in-time reach, each traced to the grant, membership or bypass behind it. Same as GET /api/access/ranking on the server.",
+		schema:      argsOf(map[string]any{"limit": map[string]any{"type": "integer", "description": "how many, 1 to 500; default 50"}}),
+		cap:         auth.CapReadAudit,
+		run: func(ctx context.Context, s *Server, _ *auth.Principal, args map[string]any) (any, error) {
+			if s.opts.ServerInsights == nil {
+				return nil, fmt.Errorf("who holds the most privilege is read in pam-server")
+			}
+			limit := 0
+			if n, ok := args["limit"].(float64); ok {
+				limit = int(n)
+			}
+			return s.opts.ServerInsights.Ranking(ctx, limit)
 		},
 	},
 	{

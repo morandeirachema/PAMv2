@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,11 @@ type Options struct {
 	// on: in pam-server the one trail. Nil reads this program's own trail and
 	// chain (its tests).
 	RiskEvents func(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error)
+	// ServerInsights is what the administration MCP reads of the server
+	// (PAMv2's Phase 13): the one engine's findings and who holds the most
+	// privilege, read-only. pam-server gives it; nil, the two tools answer
+	// that they are pam-server's.
+	ServerInsights ServerInsights
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
 	// DB configures the db_query connector (timeout, row cap, sslmode).
@@ -687,4 +693,11 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ServerInsights is the server's answer to the administration MCP's findings
+// and privilege_ranking tools (PAMv2's Phase 13): internal/api's Insights.
+type ServerInsights interface {
+	Findings(ctx context.Context, q url.Values) (any, error)
+	Ranking(ctx context.Context, limit int) (any, error)
 }
