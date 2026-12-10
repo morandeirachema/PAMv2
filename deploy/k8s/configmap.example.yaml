@@ -390,6 +390,14 @@ data:
   # PAM_DOUBLELOCK_MIN_LENGTH: "0"                # 0 = the built-in floor of 16; can raise it, never lower
   # PAM_USER_TOKEN_TTL_HOURS: "0"
   # PAM_EXTENSION_TOKEN_TTL_HOURS: "24"
+  # PAM_PERSONAL_TOKEN_MAX_DAYS: "90"              # longest life of a token a person makes for themselves (1-3650)
+  # PAM_AGENT_KEY_MAX_DAYS: "0"                    # ceiling on an agent key's life (0 = none, up to 3650)
+  # PAM_LOGIN_TTL_HOURS: "12"                      # how long a portal login lasts (1-720)
+  # PAM_LOGIN_IDLE_MIN: "0"                        # how long it may go unused (0 = no limit, else 5-1440), at /agents/ too
+  # PAM_MFA_REMEMBER_MIN: "0"                      # a browser that proved the second factor is not asked again for this long (0 = always asked)
+  # PAM_MFA_RESCUE_FOUR_EYES: "false"              # a rescue of a lost second factor needs a second administrator
+  # PAM_PROXY_PUBLICKEY_LOGIN: "false"             # the SSH proxy takes a person's registered SSH or FIDO2 (sk-) key
+  # PAM_ALERT_WEBHOOK_SECRET belongs in the Secret, not here: it signs every alert webhook delivery.
   # PAM_SESSION_SHARE_INVITE_TTL_SEC: "900"
   # PAM_SESSION_SHARE_GUEST_TTL_MIN: "240"
 
