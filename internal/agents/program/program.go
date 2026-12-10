@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
 	"github.com/morandeirachema/pamv2/internal/agents/store/trail"
+	"github.com/morandeirachema/pamv2/internal/analytics"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	"log/slog"
 	"net/http"
@@ -140,6 +141,11 @@ type Options struct {
 	// Phase 10, finding DL); ssh_exec and winrm_exec pass the server's door,
 	// which applies it.
 	CommandAllow *cmdguard.Guard
+	// RiskEngine and RiskEvents are pam-server's one risk engine and the
+	// one trail it reads (PAMv2's Phase 13): an agent is scored as a person
+	// is.
+	RiskEngine *analytics.Engine
+	RiskEvents func(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error)
 	// Mount, when set, takes this program's console and administration API
 	// (PAMv2's Phase 7): pam-server serves them under /agents/ on its own
 	// listener, and this program's listener serves the agents' door, /mcp,
@@ -231,7 +237,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, AllowGuard: o.CommandAllow, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {

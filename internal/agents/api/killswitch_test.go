@@ -238,7 +238,7 @@ func TestKillSwitchIsNotAgentRisk(t *testing.T) {
 	rec := alert.NewRecorder()
 	h := newMCPHarnessWith(t, killPolicy, func(o *api.Options) {
 		o.Alerts = rec
-		o.RiskSuspendAt = 4 // two denials would suspend
+		o.RiskSuspendAt = 50 // two denials would suspend (25 each, the one engine)
 	})
 	var bob struct {
 		Token string `json:"token"`

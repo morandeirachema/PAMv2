@@ -17,7 +17,7 @@ rules:
     tool: list_targets
     effect: allow
 `
-	h := newMCPHarnessWith(t, pol, func(o *api.Options) { o.RiskSuspendAt = 4 })
+	h := newMCPHarnessWith(t, pol, func(o *api.Options) { o.RiskSuspendAt = 50 })
 	var agents []map[string]any
 	h.want(h.do("GET", "/api/agents", adminKey, nil, &agents), 200)
 	var botID int
@@ -35,23 +35,23 @@ rules:
 	}
 	sid := h.initialize(h.botKey)
 	denied(sid)
-	denied(sid) // score 4: suspended
+	denied(sid) // score 50: suspended
 	resp, _ := h.rpc(h.botKey, sid, "2025-06-18", "ping", nil)
 	h.want(resp, 401)
 
 	h.want(h.do("POST", fmt.Sprintf("/api/agents/%d/enable", botID), adminKey, nil, nil), 200)
 	sid = h.initialize(h.botKey)
-	denied(sid) // score 2 since the re-enable: still active
+	denied(sid) // score 25 since the re-enable: still active
 	resp, _ = h.rpc(h.botKey, sid, "2025-06-18", "ping", nil)
 	h.want(resp, 200)
 	var rep struct {
 		Score int `json:"score"`
 	}
 	h.want(h.do("GET", fmt.Sprintf("/api/agents/%d/risk", botID), adminKey, nil, &rep), 200)
-	if rep.Score != 2 {
-		t.Fatalf("score since the re-enable = %d, want 2", rep.Score)
+	if rep.Score != 25 {
+		t.Fatalf("score since the re-enable = %d, want 25", rep.Score)
 	}
-	denied(sid) // score 4 again, from new behaviour: suspended
+	denied(sid) // score 50 again, from new behaviour: suspended
 	resp, _ = h.rpc(h.botKey, sid, "2025-06-18", "ping", nil)
 	h.want(resp, 401)
 }

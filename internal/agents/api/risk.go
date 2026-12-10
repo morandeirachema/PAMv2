@@ -9,20 +9,37 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
-	"github.com/morandeirachema/pamv2/internal/agents/risk"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/analytics"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )
 
-// Phase 24 — risk signals. The score is read from the record (risk.Score), so
-// an operator can always see it; turning it into a suspension is the
-// operator's choice (PAM_RISK_SUSPEND_AT). The check runs where a signal is
-// written — after a denied or failed outcome, a rate or budget refusal, a
-// redaction — never on an executed call and never for a human.
+// Phase 24 — risk signals, scored since PAMv2's Phase 13 by the one engine
+// (internal/analytics, the server's), which the agent broker's own scorer
+// (internal/agents/risk) gave way to: the same signals, catalog, themes,
+// ATT&CK techniques and levels for people and agents. In pam-server the
+// engine reads the one trail (Options.RiskEvents); the score is read from
+// the record, so an operator can always see it; turning it into a
+// suspension is the operator's choice (PAM_RISK_SUSPEND_AT), on the
+// response score, which leaves out what a stranger can pin on a name. The
+// check runs where a signal is written — after a denied or failed outcome, a
+// rate or budget refusal, a redaction — never on an executed call and never
+// for a human.
 
 // ActionAgentSuspended is the trail row an automatic suspension writes, under
 // actor `system`: nobody clicked, the record did.
 const ActionAgentSuspended = store.ActionAgentSuspended
+
+// RiskReport is an agent's score over its window by the one engine.
+type RiskReport struct {
+	Agent         string             `json:"agent"`
+	Level         string             `json:"level"`
+	Score         int                `json:"score"`
+	ResponseScore int                `json:"response_score"`
+	Since         time.Time          `json:"since"`
+	Signals       []analytics.Signal `json:"signals"`
+}
 
 func (s *Server) riskRoutes(m *http.ServeMux) {
 	m.Handle("GET /api/risk", s.authz(auth.CapReadAudit, s.listRisk))
@@ -37,13 +54,73 @@ func (s *Server) riskWindow() time.Duration {
 	return s.opts.RiskWindow
 }
 
+// riskEngine is the one engine: pam-server's, configured as the server's
+// analytics is, or its defaults.
+func (s *Server) riskEngine() *analytics.Engine {
+	if s.opts.RiskEngine != nil {
+		return s.opts.RiskEngine
+	}
+	return analytics.New(analytics.DefaultConfig())
+}
+
+// riskEvents is the record from since on: pam-server's one trail
+// (Options.RiskEvents), or, where this program runs alone (its tests), its
+// own primary trail and chain.
+func (s *Server) riskEvents(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error) {
+	if s.opts.RiskEvents != nil {
+		return s.opts.RiskEvents(ctx, since)
+	}
+	var out []serverstore.AuditEvent
+	for after := int64(0); ; {
+		page, err := s.store.ListAuditAfter(ctx, after, store.MaxAuditPage)
+		if err != nil {
+			return nil, err
+		}
+		for _, ev := range page {
+			if !ev.TS.Before(since) {
+				out = append(out, serverstore.AuditEvent{ID: ev.ID, TS: ev.TS, Actor: ev.Actor, Action: ev.Action, Detail: ev.Detail})
+			}
+			after = ev.ID
+		}
+		if len(page) < store.MaxAuditPage {
+			break
+		}
+	}
+	for after := int64(0); ; {
+		page, err := s.store.ListChainAfter(ctx, after, store.MaxAuditPage)
+		if err != nil {
+			return nil, err
+		}
+		for _, ev := range page {
+			if !ev.TS.Before(since) {
+				out = append(out, serverstore.AuditEvent{ID: ev.ID, TS: ev.TS, Actor: ev.Actor, Action: ev.Action, Detail: ev.Detail})
+			}
+			after = ev.ID
+		}
+		if len(page) < store.MaxAuditPage {
+			break
+		}
+	}
+	return out, nil
+}
+
 // riskReport scores one agent over the configured window.
-func (s *Server) riskReport(ctx context.Context, agent string) (risk.Report, error) {
+func (s *Server) riskReport(ctx context.Context, agent string) (RiskReport, error) {
 	since, err := s.riskSince(ctx, agent)
 	if err != nil {
-		return risk.Report{}, err
+		return RiskReport{}, err
 	}
-	return risk.Score(ctx, s.store, agent, since)
+	events, err := s.riskEvents(ctx, since)
+	if err != nil {
+		return RiskReport{}, fmt.Errorf("risk: reading the record for %s: %w", agent, err)
+	}
+	rep := RiskReport{Agent: agent, Level: analytics.LevelLow, Since: since.UTC(), Signals: []analytics.Signal{}}
+	for _, f := range s.riskEngine().Score(events) {
+		if f.Actor == agent {
+			rep.Level, rep.Score, rep.ResponseScore, rep.Signals = f.Level, f.Score, f.ResponseScore, f.Signals
+		}
+	}
+	return rep, nil
 }
 
 // riskFloorKey names the setting that holds when an administrator last
@@ -71,12 +148,12 @@ func (s *Server) riskSince(ctx context.Context, agent string) (time.Time, error)
 
 // riskReports scores every agent, highest score first, then by name. One
 // report is a handful of counts, so the cost is bounded by the registry.
-func (s *Server) riskReports(ctx context.Context) ([]risk.Report, error) {
+func (s *Server) riskReports(ctx context.Context) ([]RiskReport, error) {
 	keys, err := s.store.ListAgentKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
-	reps := make([]risk.Report, 0, len(keys))
+	reps := make([]RiskReport, 0, len(keys))
 	for _, k := range keys {
 		rep, err := s.riskReport(ctx, k.Name)
 		if err != nil {
@@ -147,7 +224,7 @@ func (s *Server) riskCheck(ctx context.Context, agent string) {
 		s.log.Error("risk score unavailable; no suspension decided", "agent", agent, "err", err)
 		return
 	}
-	if rep.Score < s.opts.RiskSuspendAt {
+	if rep.ResponseScore < s.opts.RiskSuspendAt {
 		return
 	}
 	k, err := s.store.GetAgentKeyByName(ctx, agent)

@@ -35,12 +35,14 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/web"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/analytics"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -85,6 +87,13 @@ type Options struct {
 	// AgentKeyMaxDays is the ceiling on an agent key's life
 	// (PAM_AGENT_KEY_MAX_DAYS, PAMv2's Phase 11); 0 sets none.
 	AgentKeyMaxDays int
+	// RiskEngine is the one risk engine (PAMv2's Phase 13): pam-server's
+	// analytics, configured as the server's; nil is its defaults.
+	RiskEngine *analytics.Engine
+	// RiskEvents reads the record an agent's risk is scored from, from since
+	// on: in pam-server the one trail. Nil reads this program's own trail and
+	// chain (its tests).
+	RiskEvents func(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error)
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
 	// DB configures the db_query connector (timeout, row cap, sslmode).

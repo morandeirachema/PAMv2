@@ -31,15 +31,17 @@ rules:
     effect: allow
 `
 
+// riskReport is the one engine's report on an agent (PAMv2's Phase 13).
 type riskReport struct {
 	Agent   string `json:"agent"`
 	Level   string `json:"level"`
 	Score   int    `json:"score"`
 	Signals []struct {
-		Action string `json:"action"`
-		Weight int    `json:"weight"`
+		Name   string `json:"name"`
 		Count  int    `json:"count"`
 		Points int    `json:"points"`
+		Theme  string `json:"theme"`
+		Attack string `json:"attack"`
 	} `json:"signals"`
 }
 
@@ -72,16 +74,18 @@ func waitAlert(t *testing.T, rec *alert.Recorder, typ string) alert.Event {
 	}
 }
 
-// The score is read from the record and the threshold suspends: six policy
-// denials (×2) and three blocked commands (×5, each also a failed outcome ×1)
-// reach exactly 30 on the sixth denial, which is where the agent is suspended.
+// The score is read from the record by the one engine (PAMv2's Phase 13) and
+// the threshold suspends: a policy denial and a blocked command are each a
+// command_blocked (25), the blocked command's failed outcome a tool_failed
+// (5); two denials and a blocked command make 80, the threshold, on the third
+// refusal, which is where the agent is suspended.
 func TestRiskSignalsAndSuspension(t *testing.T) {
 	rec := alert.NewRecorder()
 	guard, _ := cmdguard.New(cmdguard.ParseDeny(`\brm\s+-rf\b`))
 	h := newMCPHarnessWith(t, riskPolicy, func(o *api.Options) {
 		o.Alerts = rec
 		o.Guard = guard
-		o.RiskSuspendAt = 30
+		o.RiskSuspendAt = 80
 	})
 	h.broker.WithApproval(h.st, h.vault, time.Hour)
 	botID := agentID(t, h, "bot")
@@ -107,40 +111,36 @@ func TestRiskSignalsAndSuspension(t *testing.T) {
 	}
 	token := parked["resume_token"].(string)
 
-	for i := 0; i < 5; i++ {
-		if r := call("db_query", map[string]any{"target": "db-01", "sql": "select 1"}); r["status"] != "denied" {
-			t.Fatalf("denial %d: %v", i, r)
-		}
+	if r := call("db_query", map[string]any{"target": "db-01", "sql": "select 1"}); r["status"] != "denied" {
+		t.Fatalf("a denial: %v", r)
 	}
-	if rep := risk(botID); rep.Level != "elevated" || rep.Score != 10 || len(rep.Signals) != 1 || rep.Signals[0].Action != "broker.tool_call.denied" || rep.Signals[0].Count != 5 {
-		t.Fatalf("after five denials: %+v", rep)
+	if rep := risk(botID); rep.Level != "medium" || rep.Score != 25 || len(rep.Signals) != 1 || rep.Signals[0].Name != "command_blocked" || rep.Signals[0].Count != 1 || rep.Signals[0].Attack == "" {
+		t.Fatalf("after a denial: %+v", rep)
 	}
-	for i := 0; i < 3; i++ {
-		if r := call("ssh_exec", map[string]any{"target": "web-01", "command": "rm -rf /"}); r["status"] != "failed" || !strings.Contains(r["reason"].(string), "blocked") {
-			t.Fatalf("blocked %d: %v", i, r)
-		}
+	if r := call("ssh_exec", map[string]any{"target": "web-01", "command": "rm -rf /"}); r["status"] != "failed" || !strings.Contains(r["reason"].(string), "blocked") {
+		t.Fatalf("blocked: %v", r)
 	}
-	// 10 + 3×(5 blocked + 1 failed) = 28: still elevated, still active.
+	// 2×25 command_blocked + 5 tool_failed = 55: high, still active.
 	rep := risk(botID)
-	if rep.Level != "elevated" || rep.Score != 28 || len(rep.Signals) != 3 || rep.Signals[0].Action != "command.blocked" || rep.Signals[0].Points != 15 {
-		t.Fatalf("after three blocked commands: %+v", rep)
+	if rep.Level != "high" || rep.Score != 55 || len(rep.Signals) != 2 || rep.Signals[0].Name != "command_blocked" || rep.Signals[0].Points != 50 {
+		t.Fatalf("after a blocked command: %+v", rep)
 	}
 	if r := call("list_targets", nil); r["status"] != "executed" {
-		t.Fatalf("still active at 28: %v", r)
+		t.Fatalf("still active at 55: %v", r)
 	}
 
-	// The sixth denial reaches 30: the response is the denial, and the agent is gone.
+	// The next denial reaches 80: the response is the denial, and the agent is gone.
 	if r := call("db_query", map[string]any{"target": "db-01", "sql": "select 1"}); r["status"] != "denied" {
 		t.Fatalf("sixth denial: %v", r)
 	}
 	if resp, _ := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_targets"}); resp.StatusCode != 401 {
 		t.Fatalf("suspended agent answered %d", resp.StatusCode)
 	}
-	if rep := risk(botID); rep.Level != "high" || rep.Score != 30 {
+	if rep := risk(botID); rep.Level != "critical" || rep.Score != 80 {
 		t.Fatalf("after suspension: %+v", rep)
 	}
 	ev := waitAlert(t, rec, "agent.suspended")
-	if ev.Actor != "bot" || !strings.Contains(ev.Detail, "score 30") {
+	if ev.Actor != "bot" || !strings.Contains(ev.Detail, "score 80") {
 		t.Fatalf("alert: %+v", ev)
 	}
 	var trail []map[string]any
@@ -149,7 +149,7 @@ func TestRiskSignalsAndSuspension(t *testing.T) {
 	for _, e := range trail {
 		if e["action"] == "agent.suspended" {
 			d := e["detail"].(string)
-			if e["actor"] != "system" || !strings.Contains(d, "agent:bot") || !strings.Contains(d, "reason:risk") || !strings.Contains(d, "score:30") || !strings.Contains(d, "level:high") || !strings.Contains(d, "parked:1") {
+			if e["actor"] != "system" || !strings.Contains(d, "agent:bot") || !strings.Contains(d, "reason:risk") || !strings.Contains(d, "score:80") || !strings.Contains(d, "level:critical") || !strings.Contains(d, "parked:1") {
 				t.Fatalf("suspension row: %v", e)
 			}
 			found = true
@@ -172,7 +172,7 @@ func TestRiskSignalsAndSuspension(t *testing.T) {
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "aud", "role": "auditor"}, &aud), 201)
 	var all []riskReport
 	h.want(h.do("GET", "/api/risk", aud.Token, nil, &all), 200)
-	if len(all) != 2 || all[0].Agent != "bot" || all[0].Score != 30 || all[1].Agent != "rogue" || all[1].Score != 0 {
+	if len(all) != 2 || all[0].Agent != "bot" || all[0].Score != 80 || all[1].Agent != "rogue" || all[1].Score != 0 {
 		t.Fatalf("list: %+v", all)
 	}
 	h.want(h.do("GET", "/api/agents/999/risk", aud.Token, nil, nil), 404)
@@ -206,7 +206,8 @@ func TestRiskThresholdOff(t *testing.T) {
 	}
 	var rep riskReport
 	h.want(h.do("GET", "/api/agents/"+strconv.Itoa(agentID(t, h, "bot"))+"/risk", adminKey, nil, &rep), 200)
-	if rep.Level != "high" || rep.Score != 40 {
+	// 20 denials, at 25 each, reach the per-signal cap: 100, critical.
+	if rep.Level != "critical" || rep.Score != 100 {
 		t.Fatalf("%+v", rep)
 	}
 	_, out := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_targets"})

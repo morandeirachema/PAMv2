@@ -247,8 +247,9 @@ func TestDisableTarget(t *testing.T) {
 	}
 	// rogue made three calls: on a target it holds no grant on and for a target
 	// that does not exist, which are its own, and one the stop refused.
-	if got := riskScore(a, r.carol, "rogue"); got != 2 {
-		t.Fatalf("rogue's risk is %d, want 2", got)
+	// Two failed calls at 5 each (tool_failed, the one engine, PAMv2's Phase 13).
+	if got := riskScore(a, r.carol, "rogue"); got != 10 {
+		t.Fatalf("rogue's risk is %d, want 10", got)
 	}
 
 	// The call parked before the stop is refused when it would execute. The

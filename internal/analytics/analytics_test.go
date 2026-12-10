@@ -329,12 +329,18 @@ func TestResponseScoreExcludesAuthFailures(t *testing.T) {
 // records it (Phase 161): an outcome-bearing action name, and a detail carrying
 // `tool:<name> status:<s> call:<id>` plus `target:<name>` when the call's
 // arguments named a target. Pass target "" for a call that names none.
+// brokerCalls numbers the synthetic calls evBroker writes.
+var brokerCalls int
+
 func evBroker(actor, action, target string, ts time.Time) store.AuditEvent {
 	status := action
 	if i := strings.LastIndex(action, "."); i >= 0 {
 		status = action[i+1:]
 	}
-	detail := "tool:ssh_exec status:" + status + " call:c-1"
+	// Each row is its own call: the engine counts a call's outcome once
+	// (PAMv2's Phase 13), so rows sharing an id would be one call.
+	brokerCalls++
+	detail := "tool:ssh_exec status:" + status + " call:c-" + strconv.Itoa(brokerCalls)
 	if target != "" {
 		detail += " target:" + target
 	}
@@ -969,5 +975,46 @@ func TestVaultSweepCountsOneTimeCodes(t *testing.T) {
 	// Seven distinct, limit five: two past it.
 	if sig, ok := signalOf(f[0], "vault_sweep"); !ok || sig.Count != 2 {
 		t.Fatalf("vault_sweep = %+v, want count 2", sig)
+	}
+}
+
+// TestABrokeredCallCountsOnce is PAMv2's Phase 13: the agent broker writes
+// a call's outcome into its chain and into its primary trail, both rows of
+// the one trail in pam-server, under the same call id; the engine counts it
+// once, and the agent broker's own signals (a limit hit, a redaction, a
+// first use, a failure) are scored with their catalog entries.
+func TestABrokeredCallCountsOnce(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	ev := func(action, detail string) store.AuditEvent {
+		return store.AuditEvent{TS: now, Actor: "bot", Action: action, Detail: detail}
+	}
+	events := []store.AuditEvent{
+		ev("broker.tool_call.denied", "call:abc tool:db_query"),
+		ev("broker.tool_call.denied", "tool:\"db_query\" call:abc status:denied via:mcp"),
+		ev("agent.rate_limited", "agent:bot"),
+		ev("broker.result.redacted", "call:def redactions:1"),
+		ev("agent.first_use", "agent:bot tool:ssh_exec target:web-01"),
+		ev("broker.tool_call.failed", "call:ghi"),
+		ev("broker.tool_call.failed", "call:ghi via:mcp"),
+	}
+	f := New(DefaultConfig()).Score(events)
+	if len(f) != 1 {
+		t.Fatalf("findings: %+v", f)
+	}
+	got := map[string]int{}
+	for _, s := range f[0].Signals {
+		got[s.Name] = s.Count
+		if s.Attack == "" || s.Theme == "" {
+			t.Errorf("%s carries no classification", s.Name)
+		}
+	}
+	want := map[string]int{"command_blocked": 1, "agent_limits": 1, "result_redacted": 1, "first_use": 1, "tool_failed": 1}
+	for name, n := range want {
+		if got[name] != n {
+			t.Errorf("%s counted %d, want %d (all: %v)", name, got[name], n, got)
+		}
+	}
+	if f[0].Score != 25+15+20+6+5 {
+		t.Fatalf("score %d", f[0].Score)
 	}
 }

@@ -320,7 +320,8 @@ func TestHTTPCall(t *testing.T) {
 	h.want(h.do("GET", "/api/agents", adminKey, nil, &agents), 200)
 	var risk map[string]any
 	h.want(h.do("GET", fmt.Sprintf("/api/agents/%d/risk", int(agents[0]["id"].(float64))), adminKey, nil, &risk), 200)
-	if !strings.Contains(fmt.Sprint(risk["signals"]), "http.blocked") {
+	// An http.blocked is a command_blocked of the one engine (PAMv2's Phase 13).
+	if !strings.Contains(fmt.Sprint(risk["signals"]), "command_blocked") {
 		t.Fatalf("risk: %v", risk)
 	}
 }
