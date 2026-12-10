@@ -66,9 +66,9 @@ func (s *Server) riskEngine() *analytics.Engine {
 // riskEvents is the record from since on: pam-server's one trail
 // (Options.RiskEvents), or, where this program runs alone (its tests), its
 // own primary trail and chain.
-func (s *Server) riskEvents(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error) {
+func (s *Server) riskEvents(ctx context.Context, agent string, since time.Time) ([]serverstore.AuditEvent, error) {
 	if s.opts.RiskEvents != nil {
-		return s.opts.RiskEvents(ctx, since)
+		return s.opts.RiskEvents(ctx, agent, since)
 	}
 	var out []serverstore.AuditEvent
 	for after := int64(0); ; {
@@ -77,7 +77,7 @@ func (s *Server) riskEvents(ctx context.Context, since time.Time) ([]serverstore
 			return nil, err
 		}
 		for _, ev := range page {
-			if !ev.TS.Before(since) {
+			if ev.Actor == agent && !ev.TS.Before(since) {
 				out = append(out, serverstore.AuditEvent{ID: ev.ID, TS: ev.TS, Actor: ev.Actor, Action: ev.Action, Detail: ev.Detail})
 			}
 			after = ev.ID
@@ -92,7 +92,7 @@ func (s *Server) riskEvents(ctx context.Context, since time.Time) ([]serverstore
 			return nil, err
 		}
 		for _, ev := range page {
-			if !ev.TS.Before(since) {
+			if ev.Actor == agent && !ev.TS.Before(since) {
 				out = append(out, serverstore.AuditEvent{ID: ev.ID, TS: ev.TS, Actor: ev.Actor, Action: ev.Action, Detail: ev.Detail})
 			}
 			after = ev.ID
@@ -110,15 +110,34 @@ func (s *Server) riskReport(ctx context.Context, agent string) (RiskReport, erro
 	if err != nil {
 		return RiskReport{}, err
 	}
-	events, err := s.riskEvents(ctx, since)
+	// The agent's own rows since its window began (a re-enable moves it):
+	// one read by actor, not the whole window (audit of 2026-12-10).
+	events, err := s.riskEvents(ctx, agent, since)
 	if err != nil {
 		return RiskReport{}, fmt.Errorf("risk: reading the record for %s: %w", agent, err)
 	}
+	engine := s.riskEngine()
 	rep := RiskReport{Agent: agent, Level: analytics.LevelLow, Since: since.UTC(), Signals: []analytics.Signal{}}
-	for _, f := range s.riskEngine().Score(events) {
-		if f.Actor == agent {
-			rep.Level, rep.Score, rep.ResponseScore, rep.Signals = f.Level, f.Score, f.ResponseScore, f.Signals
+	for _, f := range engine.Score(events) {
+		if f.Actor != agent {
+			continue
 		}
+		// What was refused the agent and what it tripped, not how much it
+		// did: volume is bounded by its rate and budget, and the engine's
+		// velocity limit was set for a short window, so a busy agent that
+		// did nothing wrong would otherwise read critical (audit of
+		// 2026-12-10).
+		for _, sig := range f.Signals {
+			if analytics.VolumeSignals[sig.Name] {
+				continue
+			}
+			rep.Signals = append(rep.Signals, sig)
+			rep.Score += sig.Points
+			if analytics.ResponseEligible(sig.Name) {
+				rep.ResponseScore += sig.Points
+			}
+		}
+		rep.Level = engine.LevelOf(rep.Score)
 	}
 	return rep, nil
 }

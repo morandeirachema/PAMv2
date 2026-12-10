@@ -1619,10 +1619,8 @@ func run() error {
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
 				Trail: trailSigners, SIEM: stream, Mount: agents.set, CommandAllow: cmdAllowGuard,
 				// One engine scores people and agents (PAMv2's Phase 13).
-				RiskEngine: analyticsEngine,
-				RiskEvents: func(ctx context.Context, since time.Time) ([]store.AuditEvent, error) {
-					return st.ExportAudit(ctx, since, time.Time{})
-				},
+				RiskEngine:     analyticsEngine,
+				RiskEvents:     st.ExportAuditActor,
 				ServerInsights: handler.Insights(),
 			})
 		}, agentBrokerDone, errc, log)

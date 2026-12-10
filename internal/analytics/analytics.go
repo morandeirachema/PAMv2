@@ -538,7 +538,7 @@ func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline
 		}
 		if strings.HasPrefix(ev.Action, "broker.") {
 			if call := callOf(ev.Detail); call != "" {
-				key := ev.Action + "/" + call
+				key := ev.Actor + "/" + ev.Action + "/" + call
 				if seenCalls[key] {
 					continue
 				}
@@ -750,6 +750,18 @@ func (e *Engine) finding(actor string, pa *perActor) Finding {
 	sort.SliceStable(f.Signals, func(i, j int) bool { return f.Signals[i].Points > f.Signals[j].Points })
 	return f
 }
+
+// VolumeSignals are the signals about how MUCH an actor did rather than what
+// was refused them. The agent broker leaves them out of an agent's score: its
+// window is a day, where high_velocity's limit was set for the server's short
+// one, and an agent's volume is bounded by its rate and budget (agent_limits).
+var VolumeSignals = map[string]bool{"high_velocity": true, "peer_outlier": true, "off_hours": true, "new_target": true}
+
+// LevelOf maps a score to its level by this engine's thresholds.
+func (e *Engine) LevelOf(score int) string { return e.level(score) }
+
+// ResponseEligible reports whether a signal may drive an automated response.
+func ResponseEligible(signal string) bool { return !responseExcludedSignals[signal] }
 
 // level maps a total score to a risk level via the configured thresholds.
 func (e *Engine) level(score int) string {

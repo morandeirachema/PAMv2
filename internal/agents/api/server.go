@@ -91,10 +91,10 @@ type Options struct {
 	// RiskEngine is the one risk engine (PAMv2's Phase 13): pam-server's
 	// analytics, configured as the server's; nil is its defaults.
 	RiskEngine *analytics.Engine
-	// RiskEvents reads the record an agent's risk is scored from, from since
-	// on: in pam-server the one trail. Nil reads this program's own trail and
-	// chain (its tests).
-	RiskEvents func(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error)
+	// RiskEvents reads the record one agent's risk is scored from, its own
+	// rows from since on: in pam-server the one trail. Nil reads this
+	// program's own trail and chain (its tests).
+	RiskEvents func(ctx context.Context, agent string, since time.Time) ([]serverstore.AuditEvent, error)
 	// ServerInsights is what the administration MCP reads of the server
 	// (PAMv2's Phase 13): the one engine's findings and who holds the most
 	// privilege, read-only. pam-server gives it; nil, the two tools answer

@@ -76,6 +76,10 @@ func TestOneNamePerPersonFromBefore(t *testing.T) {
 	exec(`INSERT INTO target_grants (target_id, subject_type, subject) SELECT id, 'role', 'Auditor-Team' FROM targets WHERE name = 'web-01'`)
 	exec(`INSERT INTO mfa_enrollments (username, secret_enc, confirmed) VALUES ('Alice.Smith@Corp.example', 'v2:x', true)`)
 
+	// As where pam-server has run the agent broker: its migration 0055 moved
+	// the server's agent keys away and dropped the table. 0083 must not need it.
+	exec(`DROP TABLE agent_keys CASCADE`)
+
 	err = pgstore.Migrate(ctx, dsn)
 	if err == nil || !strings.Contains(err.Error(), "one name per person") || !strings.Contains(err.Error(), "users: Bob, bob") {
 		t.Fatalf("a clash did not refuse the migration: %v", err)

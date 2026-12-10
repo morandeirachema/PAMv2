@@ -145,7 +145,7 @@ type Options struct {
 	// one trail it reads (PAMv2's Phase 13): an agent is scored as a person
 	// is.
 	RiskEngine *analytics.Engine
-	RiskEvents func(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error)
+	RiskEvents func(ctx context.Context, agent string, since time.Time) ([]serverstore.AuditEvent, error)
 	// ServerInsights is the server's findings and privilege ranking, for the
 	// administration MCP (PAMv2's Phase 13).
 	ServerInsights api.ServerInsights

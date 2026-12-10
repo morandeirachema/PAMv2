@@ -42,5 +42,14 @@ UPDATE label_rules       SET subject = lower(btrim(subject)) WHERE subject_type 
 UPDATE restriction_rules SET subject = lower(btrim(subject)) WHERE subject_type = 'user' AND subject <> lower(btrim(subject));
 UPDATE campaign_items    SET subject = lower(btrim(subject)) WHERE subject_type = 'user' AND subject <> lower(btrim(subject));
 
--- An agent's owner is a person.
-UPDATE agent_keys SET owner = lower(btrim(owner)) WHERE owner <> lower(btrim(owner));
+-- An agent's owner is a person. The table is this server's own broker's, which
+-- the agent broker's migration 0055 moved into its schema and dropped (PAMv2's
+-- Phase 5): where pam-server has run the agent broker it is gone, and the agent
+-- broker's 0057 renames the owners there. Unconditional, this statement kept
+-- every such deployment from starting (found by the audit of 2026-12-10).
+DO $$
+BEGIN
+    IF to_regclass('agent_keys') IS NOT NULL THEN
+        UPDATE agent_keys SET owner = lower(btrim(owner)) WHERE owner <> lower(btrim(owner));
+    END IF;
+END $$;

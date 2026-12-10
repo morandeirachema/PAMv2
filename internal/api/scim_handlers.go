@@ -431,7 +431,11 @@ func (s *Server) replaceScimUser(w http.ResponseWriter, r *http.Request, key *st
 	if !s.scimInScope(r.Context(), w, u) {
 		return
 	}
-	if in.UserName != "" && in.UserName != u.Username {
+	// The provider sends the name in its own capitals; the row keeps the one
+	// spelling (PAMv2's Phase 9). Compared exactly, every update, a
+	// deactivation included, of such a person was refused as a rename (found
+	// by the audit of 2026-12-10).
+	if in.UserName != "" && !auth.SamePerson(in.UserName, u.Username) {
 		scimWriteError(w, http.StatusBadRequest, "userName is immutable in PAMv2; delete and re-create this user instead of renaming")
 		return
 	}

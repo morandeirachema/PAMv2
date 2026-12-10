@@ -215,3 +215,34 @@ func TestRiskThresholdOff(t *testing.T) {
 		t.Fatal("agent should still be active with the threshold off")
 	}
 }
+
+// A busy agent that did nothing wrong is not a risk (audit of 2026-12-10):
+// executed calls are volume, bounded by its rate and budget, and no part of
+// an agent's score; one refusal after forty of them is one refusal.
+func TestABusyAgentIsNotARisk(t *testing.T) {
+	h := newMCPHarnessWith(t, riskPolicy, func(o *api.Options) { o.RiskSuspendAt = 50 })
+	sid := h.initialize(h.botKey)
+	for i := 0; i < 40; i++ {
+		_, out := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_targets"})
+		if callResult(t, out)["status"] != "executed" {
+			t.Fatalf("call %d", i)
+		}
+	}
+	var rep riskReport
+	id := strconv.Itoa(agentID(t, h, "bot"))
+	h.want(h.do("GET", "/api/agents/"+id+"/risk", adminKey, nil, &rep), 200)
+	if rep.Score != 0 || rep.Level != "low" {
+		t.Fatalf("forty executed calls: %+v", rep)
+	}
+	_, out := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "db_query", "arguments": map[string]any{"target": "db-01", "sql": "select 1"}})
+	if callResult(t, out)["status"] != "denied" {
+		t.Fatal("want a denial")
+	}
+	h.want(h.do("GET", "/api/agents/"+id+"/risk", adminKey, nil, &rep), 200)
+	if rep.Score != 25 {
+		t.Fatalf("one denial after forty calls: %+v", rep)
+	}
+	if resp, _ := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_targets"}); resp.StatusCode != 200 {
+		t.Fatalf("one denial suspended a busy agent: %d", resp.StatusCode)
+	}
+}

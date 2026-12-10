@@ -2091,6 +2091,16 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if late, err := st.AuditActivityByActor(ctx, future, future.Add(time.Hour), nil); err != nil || len(late) != 0 {
 		t.Fatalf("AuditActivityByActor(window after every row) = %v, err %v", late, err)
 	}
+	// One actor's rows alone (the audit of 2026-12-10).
+	if err := st.AppendAudit(ctx, &store.AuditEvent{Actor: "export-actor-probe", Action: "probe.row", Detail: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if mine, err := st.ExportAuditActor(ctx, "export-actor-probe", time.Time{}); err != nil || len(mine) != 1 || mine[0].Action != "probe.row" {
+		t.Fatalf("ExportAuditActor: %+v %v", mine, err)
+	}
+	if none, err := st.ExportAuditActor(ctx, "export-actor-probe", future); err != nil || len(none) != 0 {
+		t.Fatalf("ExportAuditActor past the rows: %+v %v", none, err)
+	}
 	if evs, err := st.ExportAudit(ctx, time.Time{}, future); err != nil || len(evs) == 0 {
 		t.Fatalf("ExportAudit: %d err %v", len(evs), err)
 	}
