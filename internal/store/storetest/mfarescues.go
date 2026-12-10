@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -165,6 +166,10 @@ func sshLoginKeyContract(t *testing.T, st store.Store) {
 	}
 	if keys, err := st.ListSSHLoginKeys(ctx, who.Username); err != nil || len(keys) != 1 {
 		t.Fatalf("ListSSHLoginKeys: %+v %v", keys, err)
+	}
+	// Everyone's, for an administrator (audit of 2026-12-10).
+	if all, err := st.ListSSHLoginKeys(ctx, ""); err != nil || !slices.ContainsFunc(all, func(k store.SSHLoginKey) bool { return k.Username == who.Username }) {
+		t.Fatalf("ListSSHLoginKeys of everyone: %+v %v", all, err)
 	}
 	if err := st.DeleteSSHLoginKey(ctx, k.ID, "someone-else"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("another person deleted it: %v", err)

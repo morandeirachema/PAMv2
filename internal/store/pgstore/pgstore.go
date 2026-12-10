@@ -3753,7 +3753,7 @@ func (s *PGStore) GetSSHLoginKeyByFingerprint(ctx context.Context, fingerprint s
 
 // ListSSHLoginKeys returns one person's keys, oldest first.
 func (s *PGStore) ListSSHLoginKeys(ctx context.Context, username string) ([]store.SSHLoginKey, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+sshLoginKeyColumns+` FROM ssh_login_keys WHERE username = $1 ORDER BY id`, username)
+	rows, err := s.pool.Query(ctx, `SELECT `+sshLoginKeyColumns+` FROM ssh_login_keys WHERE $1 = '' OR username = $1 ORDER BY id`, username)
 	if err != nil {
 		return nil, err
 	}

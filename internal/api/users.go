@@ -129,7 +129,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "token generation failed")
 		return
 	}
-	u := store.User{Username: personName(in.Username), Role: in.Role, IPAllowlist: in.IPAllowlist, DeviceFingerprint: in.DeviceFingerprint, SlackUserID: in.SlackUserID, Manager: in.Manager, TokenHash: hashHex(token), TokenExpiresAt: s.tokenExpiry(in.TokenTTLHours)}
+	u := store.User{Username: personName(in.Username), Role: in.Role, IPAllowlist: in.IPAllowlist, DeviceFingerprint: in.DeviceFingerprint, SlackUserID: in.SlackUserID, Manager: personName(in.Manager), TokenHash: hashHex(token), TokenExpiresAt: s.tokenExpiry(in.TokenTTLHours)}
 	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		storeError(w, err)
 		return
@@ -415,6 +415,8 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		if !s.validManager(w, r, *in.Manager, u.Username) {
 			return
 		}
+		// A manager is a person, kept in the one spelling (Phase 9).
+		*in.Manager = personName(*in.Manager)
 		if err := s.store.UpdateUserManager(r.Context(), id, *in.Manager); err != nil {
 			storeError(w, err)
 			return
@@ -862,7 +864,7 @@ func (s *Server) validManager(w http.ResponseWriter, r *http.Request, manager, s
 		writeError(w, http.StatusUnprocessableEntity, "an identity cannot be its own manager")
 		return false
 	}
-	if _, err := s.store.GetUserByUsername(r.Context(), manager); err != nil {
+	if _, err := s.store.GetUserByUsername(r.Context(), personName(manager)); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "manager must name an existing local user")
 		return false
 	}

@@ -95,7 +95,7 @@ func (s *Server) createShareInvite(w http.ResponseWriter, r *http.Request) {
 		SessionID: sid,
 		Mode:      in.Mode,
 		Kind:      in.Kind,
-		Invitee:   in.Invitee,
+		Invitee:   personName(in.Invitee), // "" stays ""; a person has one spelling (Phase 9)
 		Email:     in.Email,
 		Status:    "pending",
 		Requester: actorFrom(r.Context()),

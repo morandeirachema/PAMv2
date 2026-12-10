@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -42,8 +44,15 @@ type rankedReach struct {
 
 // rankedSubject is one person or agent and what they hold.
 type rankedSubject struct {
-	Kind           string        `json:"kind"` // person | agent
-	Name           string        `json:"name"`
+	Kind string `json:"kind"` // person | agent
+	Name string `json:"name"`
+	// Directory marks a person of a directory with no local row, ranked by
+	// the roles of the sign-ins they hold now: signed out, they are not
+	// listed, because their roles are decided at sign-in and nowhere kept.
+	Directory bool `json:"directory,omitempty"`
+	// EveryAgent marks the row of what a grant to the agent role gives every
+	// agent, whether or not a grant names it.
+	EveryAgent     bool          `json:"every_agent,omitempty"`
 	Active         bool          `json:"active"`
 	Role           string        `json:"role,omitempty"`
 	Administrative bool          `json:"administrative"`
@@ -121,11 +130,72 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 		}
 		out = append(out, rs)
 	}
+	// A directory's people have no row, and their roles are decided when
+	// they sign in: the ones signed in now are ranked by the roles their
+	// sign-ins carry (audit of 2026-12-10: none was listed).
+	local := map[string]bool{}
+	for _, u := range users {
+		local[auth.CanonicalName(u.Username)] = true
+	}
+	sessions, err := s.store.ListSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type signedIn struct {
+		role  string
+		roles []auth.Role
+	}
+	directory := map[string]*signedIn{}
+	var directoryNames []string
+	now := time.Now()
+	for _, x := range sessions {
+		name := auth.CanonicalName(x.Username)
+		if x.Scope != "" || !now.Before(x.ExpiresAt) || local[name] {
+			continue
+		}
+		d := directory[name]
+		if d == nil {
+			d = &signedIn{role: x.Role}
+			directory[name] = d
+			directoryNames = append(directoryNames, name)
+		}
+		for _, r := range append(auth.SplitRoles(x.Roles), auth.Role(x.Role)) {
+			if r != "" && !slices.Contains(d.roles, r) {
+				d.roles = append(d.roles, r)
+			}
+		}
+	}
+	for _, name := range directoryNames {
+		d := directory[name]
+		p, err := s.resolver.PrincipalForRole(ctx, name, d.role)
+		if err != nil {
+			continue
+		}
+		if len(d.roles) > 1 {
+			p.Roles = d.roles
+		}
+		rs, err := s.rankOne(ctx, "person", p, true, s.rt().ungated, creds)
+		if err != nil {
+			return nil, err
+		}
+		rs.Directory = true
+		out = append(out, rs)
+	}
 	for name := range agents {
 		rs, err := s.rankOne(ctx, "agent", agentPrincipal(name), true, auth.UngatedDeny, creds)
 		if err != nil {
 			return nil, err
 		}
+		out = append(out, rs)
+	}
+	// What a grant to the agent role gives every agent: an agent no grant
+	// names reaches it too, and this server does not keep the agents (they
+	// are the agent broker's), so it is one row for all of them (audit of
+	// 2026-12-10: such an agent was absent).
+	if rs, err := s.rankOne(ctx, "agent", agentPrincipal(everyAgentName), true, auth.UngatedDeny, creds); err != nil {
+		return nil, err
+	} else if rs.Targets > 0 {
+		rs.EveryAgent = true
 		out = append(out, rs)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -148,6 +218,10 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 	})
 	return out, nil
 }
+
+// everyAgentName names the row of what every agent reaches by the agent
+// role; no agent can be named so (a name has no space or parenthesis).
+const everyAgentName = "(every agent)"
 
 // administrativeCaps are the capabilities that change who may do what.
 var administrativeCaps = []auth.Capability{auth.CapManageUsers, auth.CapManageTargets, auth.CapManageCredentials, auth.CapManageAgents}
@@ -191,7 +265,11 @@ func (s *Server) rankOne(ctx context.Context, kind string, p *auth.Principal, ac
 		} else {
 			rs.Standing++
 		}
-		if reveal {
+		// A secret is taken out with the capability and, through a grant or
+		// a safe, only where it confers "retrieve" (audit of 2026-12-10: a
+		// use-only grant counted).
+		granted := rc.Via == auth.ReachViaGrant || rc.Via == auth.ReachViaSafe
+		if reveal && (!granted || slices.Contains(rc.Permissions, store.SafePermRetrieve)) {
 			if len(rc.CredentialIDs) > 0 {
 				rs.Secrets += len(rc.CredentialIDs)
 			} else {
