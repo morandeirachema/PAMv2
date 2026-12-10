@@ -824,7 +824,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 258 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 259 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -839,6 +839,7 @@ The 258 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/access-requests/{id}/invites` | CapApprove |
 | POST | `/api/access-requests/{id}/slack-notify` | CapApprove |
 | POST | `/api/access-requests/{id}/stop-recurrence` | CapApprove |
+| GET | `/api/access/ranking` | CapReadAudit |
 | GET | `/api/access/reach` | CapReadAudit |
 | POST | `/api/analytics/reviews` | CapReadAudit |
 | GET | `/api/analytics/risk` | CapReadAudit |

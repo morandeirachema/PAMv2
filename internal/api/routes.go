@@ -237,6 +237,8 @@ func (s *Server) routes() {
 	// target-indexed, this one answers "what can this subject reach?". A review
 	// read, so CapReadAudit — the same gate as the audit trail it complements.
 	s.mux.Handle("GET /api/access/reach", s.authz(auth.CapReadAudit, s.subjectReach))
+	// People and agents ranked by privilege (PAMv2's Phase 13).
+	s.mux.Handle("GET /api/access/ranking", s.authz(auth.CapReadAudit, s.privilegeRanking))
 
 	s.mux.Handle("GET /api/sessions", s.authz(auth.CapReadAudit, s.listSessions))
 	s.mux.Handle("GET /api/sessions/{id}/stream", s.authz(auth.CapReadAudit, s.streamSession))
