@@ -55,6 +55,16 @@ type Weights struct {
 	// (Phase 308). It is the one signal about access that
 	// will still be there after the actor's own has been taken away.
 	AccessMinting int
+	// The agent broker's own signals (PAMv2's Phase 13, where its scorer,
+	// internal/agents/risk, gave way to this engine): AgentLimits for each
+	// rate or budget refusal, ResultRedacted for each tool result that held a
+	// secret-shaped value, FirstUse for each first use of a target or tool
+	// past an agent's learning period, ToolFailed for each brokered call that
+	// failed.
+	AgentLimits    int
+	ResultRedacted int
+	FirstUse       int
+	ToolFailed     int
 }
 
 // Config tunes the scorer: signal weights, per-signal caps, level thresholds,
@@ -126,6 +136,14 @@ func DefaultConfig() Config {
 			// morning trips it, and should be looked at once; SCIM
 			// provisioning does not (see mintingActions).
 			AccessMinting: 10,
+			// The agent broker's, on this engine's scale (its blocked
+			// command, 5 there, is 25 here). A limit hit is pressure, a
+			// redacted result a secret that reached a tool's answer, a first
+			// use drift (as new_target is), a failure mostly noise.
+			AgentLimits:    15,
+			ResultRedacted: 20,
+			FirstUse:       6,
+			ToolFailed:     5,
 		},
 		PerSignalCap:  100,
 		MediumScore:   25,
@@ -321,6 +339,20 @@ var (
 		"k8s.refused":          true,
 		"winrm.refused":        true,
 		"sftp.blocked":         true,
+		// The agent broker's own refusals of an authenticated agent (PAMv2's
+		// Phase 13): an http_call outside the target's allow list, and a
+		// k8s_* call outside the grant's namespaces.
+		"http.blocked": true,
+		"k8s.blocked":  true,
+	}
+	// The agent broker's other signals (PAMv2's Phase 13), each counted by
+	// itself: limits hit, results redacted, first uses, failed calls.
+	agentSignalActions = map[string]string{
+		"agent.rate_limited":      "agent_limits",
+		"agent.budget_exhausted":  "agent_limits",
+		"broker.result.redacted":  "result_redacted",
+		"agent.first_use":         "first_use",
+		"broker.tool_call.failed": "tool_failed",
 	}
 	// Deliberately NOT in the map above: `broker.approval.four_eyes_unverified`
 	// (Phase 176). Nothing was blocked — the approval proceeded — so counting it
@@ -493,9 +525,25 @@ func (e *Engine) Score(events []store.AuditEvent) []Finding {
 // first run and an alert storm on the day it is switched on.
 func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline) []Finding {
 	byActor := map[string]*perActor{}
+	// A brokered call's outcome is written twice, by the same call id: into
+	// the agent broker's chain and into its primary trail, which in pam-server
+	// are both rows of the one trail. Counted twice, every agent's denials,
+	// failures and executed calls weighed double (found by PAMv2's Phase 13,
+	// when the agent broker's scorer, which read the chain alone, gave way to
+	// this one). Each (action, call) is counted once.
+	seenCalls := map[string]bool{}
 	for _, ev := range events {
 		if ev.Actor == "" {
 			continue
+		}
+		if strings.HasPrefix(ev.Action, "broker.") {
+			if call := callOf(ev.Detail); call != "" {
+				key := ev.Action + "/" + call
+				if seenCalls[key] {
+					continue
+				}
+				seenCalls[key] = true
+			}
 		}
 		pa := byActor[ev.Actor]
 		if pa == nil {
@@ -518,6 +566,8 @@ func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline
 			pa.counts["auth_failure"]++
 		case decryptActions[ev.Action]:
 			pa.counts["decrypt_failure"]++
+		case agentSignalActions[ev.Action] != "":
+			pa.counts[agentSignalActions[ev.Action]]++
 		}
 		if secretDeliveryActions[ev.Action] {
 			// A delivery whose detail names no credential cannot be attributed
@@ -679,6 +729,11 @@ func (e *Engine) finding(actor string, pa *perActor) Finding {
 	// same reason: each of these rows is written after the actor authenticated
 	// and passed the route's capability check.
 	add("access_minting", pa.counts["access_minting"], w.AccessMinting)
+	// The agent broker's (PAMv2's Phase 13).
+	add("agent_limits", pa.counts["agent_limits"], w.AgentLimits)
+	add("result_redacted", pa.counts["result_redacted"], w.ResultRedacted)
+	add("first_use", pa.counts["first_use"], w.FirstUse)
+	add("tool_failed", pa.counts["tool_failed"], w.ToolFailed)
 	f.Level = e.level(f.Score)
 	// The response-eligibility score drops the signals a stranger can attribute
 	// to this actor's name (see responseExcludedSignals). Everything left is
@@ -795,4 +850,14 @@ func leadingName(detail string) string {
 		return detail[:i]
 	}
 	return detail
+}
+
+// callOf is the call id a brokered call's row names (`call:<id>`), or "".
+func callOf(detail string) string {
+	for _, f := range strings.Fields(detail) {
+		if v, ok := strings.CutPrefix(f, "call:"); ok {
+			return strings.Trim(v, `"`)
+		}
+	}
+	return ""
 }

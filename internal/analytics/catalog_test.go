@@ -105,6 +105,13 @@ func TestRemediationCitesOnlyMenusAndSettingsThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One pam-server reads both halves' settings (PAMv2's Phase 7); the agent
+	// broker's signals (Phase 13) cite its own.
+	agentConfig, err := os.ReadFile("../agents/config/config.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config = append(config, agentConfig...)
 	menu := regexp.MustCompile(`\bmenu (\d{1,2})\b`)
 	env := regexp.MustCompile(`PAM_[A-Z0-9_]+\*?`)
 	cited := 0

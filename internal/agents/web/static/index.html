@@ -504,7 +504,7 @@ ${rows}
   risk: {
     async load() { try { S.data.rows = await api('GET', '/api/risk'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const top = r => (r.signals || []).slice(0, 3).map(s => `${s.action.split('.').pop()}×${s.count}`).join('  ') || '—';
+      const top = r => (r.signals || []).slice(0, 3).map(s => `${s.name}×${s.count}`).join('  ') || '—';
       const cls = l => l === 'high' ? 'red' : l === 'elevated' ? 'amber' : '';
       const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.agent)}</td><td class="${cls(r.level)}">${esc(r.level)}</td><td>${esc(r.score)}</td><td>${esc(top(r))}</td></tr>`).join('');
       return header('Display Agent Risk') + `
@@ -516,7 +516,7 @@ ${rows}
     enter() {
       const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
       const r = S.data.rows[o.i];
-      const signals = (r.signals || []).map(s => `${s.action} ×${s.count} (weight ${s.weight}) = ${s.points}`).join('; ') || 'none';
+      const signals = (r.signals || []).map(s => `${s.name} ×${s.count} = ${s.points} (${s.theme}, ATT&CK ${s.attack})`).join('; ') || 'none';
       go('display', { title: `Display Agent Risk — ${r.agent}`, obj: { agent: r.agent, level: r.level, score: r.score, since: r.since, signals } });
     }
   },

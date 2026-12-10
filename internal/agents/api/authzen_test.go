@@ -294,7 +294,7 @@ func TestArgumentsToTheDecisionPoint(t *testing.T) {
 // counts it, and an outage of the decision point suspends nobody; the
 // decision point's own denials still count, as policy's do.
 func TestAnOutageIsNotTheAgentsRisk(t *testing.T) {
-	r := &pdpRig{signinRig: newSigninRigOf(t, phonePolicy, &jwtid.SignIn{}, func(o *api.Options) { o.RiskSuspendAt = 4 }), pdp: authzentest.Start(t, "")}
+	r := &pdpRig{signinRig: newSigninRigOf(t, phonePolicy, &jwtid.SignIn{}, func(o *api.Options) { o.RiskSuspendAt = 50 }), pdp: authzentest.Start(t, "")}
 	c, err := authzen.New(authzen.Config{URL: r.pdp.URL})
 	if err != nil {
 		t.Fatal(err)

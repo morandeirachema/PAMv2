@@ -92,6 +92,9 @@ var (
 	techRemoteServices = technique("T1021", "Remote Services", "TA0008", "Lateral Movement")
 	techPasswordStores = technique("T1555", "Credentials from Password Stores", "TA0006", "Credential Access")
 	techCreateAccount  = technique("T1136", "Create Account", "TA0003", "Persistence")
+	techEndpointDoS    = technique("T1499", "Endpoint Denial of Service", "TA0040", "Impact")
+	techUnsecuredCreds = technique("T1552", "Unsecured Credentials", "TA0006", "Credential Access")
+	techDiscovery      = technique("T1046", "Network Service Discovery", "TA0007", "Discovery")
 )
 
 // catalog is in the order the engine adds signals to a finding.
@@ -218,6 +221,52 @@ var catalog = []SignalInfo{
 			"Revoke whatever has none: users (menu 8), AI-agent keys (the agent broker's console, menu 43), applications (menu 15), SCIM keys (menu 29), endpoint agents (menu 28, option 4), vendor logins (menu 22, option 4).",
 			"If the actor's own session is in doubt, revoke their logins (menu 25) and rotate their token (menu 8, option 8) AFTER the list is made — the identities they minted do not go with them.",
 			"Verify: every identity created in the window is either accounted for or gone, and the next window has no `access_minting`.",
+		},
+		ResponseEligible: true,
+	},
+	// The agent broker's signals (PAMv2's Phase 13), raised for an AI agent.
+	{
+		Name: "agent_limits", Title: "An AI agent ran into its rate or budget", Theme: ThemeRiskyBehavior,
+		Attack: techEndpointDoS, NIST: []string{"SC-5", "SI-4"},
+		Meaning: "The agent was refused for calling faster than its rate (`agent.rate_limited`) or past its daily budget (`agent.budget_exhausted`). A runaway loop or a task larger than planned looks the same as an agent being driven to do as much as it can.",
+		Remediation: []string{
+			"See what the agent was doing: its runs in the agent broker's console (menu 43, then Display Agent Runs).",
+			"If the volume was the task's, raise the agent's limits deliberately (`PAM_AGENT_RATE_PER_MIN`, `PAM_AGENT_BUDGET_PER_DAY`); if it was not, suspend the agent there and ask its owner.",
+			"Verify: the next window has no `agent_limits` for the agent.",
+		},
+		ResponseEligible: true,
+	},
+	{
+		Name: "result_redacted", Title: "A secret reached an AI agent's tool result", Theme: ThemeIndicatorOfCompromise,
+		Attack: techUnsecuredCreds, NIST: []string{"SC-28", "SI-4", "AC-4"},
+		Meaning: "A tool's answer to the agent held a value shaped like a secret (a private key, a password assignment, a token), which the agent broker removed before the agent saw it (`broker.result.redacted`). A query that reads a configuration file does this innocently; an agent that keeps asking for such files is looking for credentials.",
+		Remediation: []string{
+			"Find the calls: the agent broker's audit trail (menu 43, then Display Audit Trail) filtered to the agent and `broker.result.redacted`.",
+			"Rotate any credential the redacted values could have been (menu 6): it sat where a tool could read it.",
+			"Narrow the agent's grants or the policy rule that allowed the call.",
+			"Verify: the next window has no `result_redacted` for the agent.",
+		},
+		ResponseEligible: true,
+	},
+	{
+		Name: "first_use", Title: "An AI agent used a target or tool for the first time", Theme: ThemeRiskyBehavior,
+		Attack: techDiscovery, NIST: []string{"AC-6", "SI-4"},
+		Meaning: "Past its learning period, the agent called a tool on a target it had never used it on (`agent.first_use`). Drift, not misbehaviour: a new task does this. An agent widening its reach call by call is how a compromised one explores.",
+		Remediation: []string{
+			"Check the first uses against what the agent is for: its purpose and its runs in the agent broker's console (menu 43).",
+			"Take away the grants a task no longer needs, so drift cannot reach them.",
+			"Verify: the next window has no unexpected `first_use` for the agent.",
+		},
+		ResponseEligible: true,
+	},
+	{
+		Name: "tool_failed", Title: "An AI agent's calls failed", Theme: ThemeRiskyBehavior,
+		Attack: techCommandInterp, NIST: []string{"SI-4", "AU-6"},
+		Meaning: "Brokered calls the agent made failed (`broker.tool_call.failed`): the target refused, the command exited badly, the connection broke. Mostly noise; many in a short time are an agent trying things until one works.",
+		Remediation: []string{
+			"Look at the failures: the agent's runs in the agent broker's console (menu 43, then Display Agent Runs).",
+			"Fix what is broken on the target side, or tell the agent's owner its task is failing.",
+			"Verify: the next window has no `tool_failed` for the agent.",
 		},
 		ResponseEligible: true,
 	},

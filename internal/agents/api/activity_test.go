@@ -278,7 +278,7 @@ func TestFirstUse(t *testing.T) {
 	var risk []map[string]any
 	learned.want(learned.do("GET", "/api/risk", adminKey, nil, &risk), 200)
 	for _, rep := range risk {
-		if rep["agent"] == "bot" && fmt.Sprint(rep["score"]) != "4" {
+		if rep["agent"] == "bot" && fmt.Sprint(rep["score"]) != "12" { // 2 first uses × 6 (the one engine)
 			t.Fatalf("bot's risk after two first uses: %v", rep)
 		}
 	}
