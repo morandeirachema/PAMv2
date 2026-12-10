@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/logging"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // Event is one alert. Approval is set only on a parked call's alert when the

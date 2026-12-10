@@ -29,7 +29,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/httpexec"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/k8s"
-	"github.com/morandeirachema/pamv2/internal/agents/logging"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/netguard"
@@ -42,6 +41,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	serverauth "github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )

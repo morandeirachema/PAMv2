@@ -37,7 +37,6 @@ internal/agents/program/siem.go      # the SIEM exporter and its sink from PAM_S
 internal/agents/program/rewrap.go    # -rewrap and the start-up check that every token opens
 internal/agents/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
-  logging/     # slog setup + per-service loggers                                   ✅
     store/       # Store interface + domain types + CredentialAAD                     ✅
     memstore/  # in-memory impl (tests, demo)                                       ✅
     pgstore/   # PostgreSQL impl + embedded versioned migrations                    ✅
