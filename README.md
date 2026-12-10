@@ -43,10 +43,10 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 9 of 13 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 10 of 13 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
-  program, one package for each job, and one name per person. Phases 10 to 13 are planned: a
-  review of the merged whole, keys, sign-in and one view of risk. The
+  program, one package for each job, one name per person, and a review of the merged whole.
+  Phases 11 to 13 are planned: keys, sign-in and one view of risk. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -277,7 +277,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 7 | **One program.** One console, one configuration, one binary; `agentbroker/` is gone | ✅ |
 | 8 | **One of each.** No two packages do one job; the agent broker's `api`, `store`, `config` and `web` stay as its half | ✅ |
 | 9 | **One name per person.** Every sign-in source names people one way; grants and second factors follow (closes CX) | ✅ |
-| 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | Planned |
+| 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | ✅ |
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | Planned |
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | Planned |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | Planned |

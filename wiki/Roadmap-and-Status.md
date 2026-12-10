@@ -6,8 +6,8 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 9 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
-release v0.1.1; Phases 8 and 9 are on `main`, not yet released. Phases 10 to 13 are planned.
+**Phase 10 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1; Phases 8 to 10 are on `main`, not yet released. Phases 11 to 13 are planned.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -44,7 +44,7 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | 7 | **One program.** One console, one configuration, one binary | ✅ Shipped |
 | 8 | **One of each.** No two packages do one job; the agent broker's `api`, `store`, `config` and `web` stay as its half | ✅ Shipped |
 | 9 | **One name per person.** Every sign-in source names people one way; grants and second factors follow | ✅ Shipped |
-| 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | Planned |
+| 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | ✅ Shipped |
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | Planned |
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | Planned |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | Planned |
@@ -60,7 +60,7 @@ flowchart LR
     p6 --> p7["7 · One program<br/>✅ v0.1.1"]:::done
     p7 --> p8["8 · One of each<br/>✅ shipped"]:::done
     p8 --> p9["9 · One name<br/>per person<br/>✅ shipped"]:::done
-    p9 --> p10["10 · The merge<br/>reviewed"]
+    p9 --> p10["10 · The merge<br/>reviewed<br/>✅ shipped"]:::done
     p10 --> p11["11 · Keys that say<br/>what they are"]
     p11 --> p12["12 · Sign-in depth"]
     p12 --> p13["13 · One view of risk"]
@@ -98,6 +98,8 @@ what the merge made one: the keys people and agents hold, sign-in, and risk.
   moves by dump and restore; the procedure is in the
   [Docker deployment notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
 - No finding of the December 2026 review of the server is open: Phase 9 closed CX, the last.
+  The review of the merge (Phase 10) left two open across the halves: the bootstrap key's mode
+  differs between the two doors (DM), and a KEK rotation takes two commands (DN, failing closed).
   For SAML, people must still not be able to choose or change the attribute they are named by
   (a requirement on the provider, in the admin guide).
 - The server's own backlog: feature rows not yet built in its comparison with commercial
