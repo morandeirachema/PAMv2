@@ -38,6 +38,10 @@ type loginIn struct {
 	// `radius_state`: the RADIUS server asked for a further value and OTP is
 	// the user's answer to it.
 	RADIUSState string `json:"radius_state"`
+	// MFARemember is the token a previous sign-in that proved a second
+	// factor handed this browser (PAMv2's Phase 12, PAM_MFA_REMEMBER_MIN):
+	// within the window it stands in for the TOTP or WebAuthn step.
+	MFARemember string `json:"mfa_remember"`
 }
 
 // login verifies a username + password against the configured identity source
@@ -127,6 +131,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if in.OTP != "" && !(rt.radius != nil && rt.radiusSecondFactor) && s.rescueSignIn(w, r, principal, in.OTP) {
 		return
 	}
+	// Within the deployment's window, a browser that proved this person's
+	// factor is not asked for it again (PAMv2's Phase 12).
+	hasFactor := (mfaErr == nil && enr.Confirmed) || len(webauthnCreds) > 0
+	remembered := hasFactor && s.mfaRemembered(r.Context(), principal, in.MFARemember)
+	proved := false
 	switch {
 	case rt.radius != nil && rt.radiusSecondFactor:
 		// RADIUS as the second factor (Phase 269): the directory (or the
@@ -153,6 +162,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "invalid one-time code")
 			return
 		}
+	case remembered:
+		// Proved from this browser within the window: no factor asked.
 	case mfaErr == nil && enr.Confirmed:
 		// User has MFA — require a valid code (or a single-use recovery code).
 		if in.OTP == "" {
@@ -167,6 +178,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "invalid multi-factor code")
 			return
 		}
+		proved = true
 	case len(webauthnCreds) > 0:
 		// Password verified; this user's second factor is WebAuthn, which
 		// cannot fit in one request — BeginLogin needs to build a challenge
@@ -213,14 +225,50 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setActor(r.Context(), principal.Name)
-	s.audit(withPrincipal(r.Context(), principal), "login",
-		fmt.Sprintf("user:%s role:%s", principal.Name, principal.Role))
-	writeJSON(w, http.StatusCreated, map[string]any{
+	detail := fmt.Sprintf("user:%s role:%s", principal.Name, principal.Role)
+	if remembered {
+		detail += " mfa:remembered"
+	}
+	s.audit(withPrincipal(r.Context(), principal), "login", detail)
+	out := map[string]any{
 		"token":      token,
 		"username":   principal.Name,
 		"role":       principal.Role,
 		"expires_at": sess.ExpiresAt,
-	})
+	}
+	if proved {
+		s.rememberMFA(r.Context(), principal, out)
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// mfaRemembered reports whether token is a remembered browser of principal's,
+// within the deployment's window (PAMv2's Phase 12); false when the window is
+// off, the token is empty or unknown, or the store cannot say.
+func (s *Server) mfaRemembered(ctx context.Context, principal *auth.Principal, token string) bool {
+	if s.mfaRememberWindow <= 0 || token == "" {
+		return false
+	}
+	ok, err := s.store.MFARemembered(ctx, auth.CanonicalName(principal.Name), hashHex(token), time.Now())
+	return err == nil && ok
+}
+
+// rememberMFA hands the browser that just proved principal's factor a token
+// that skips it within the window, when the window is on and the person has a
+// local row; out gains it and when it expires.
+func (s *Server) rememberMFA(ctx context.Context, principal *auth.Principal, out map[string]any) {
+	if s.mfaRememberWindow <= 0 {
+		return
+	}
+	token, err := generateToken()
+	if err != nil {
+		return
+	}
+	until := time.Now().UTC().Add(s.mfaRememberWindow)
+	if s.store.RememberMFA(ctx, auth.CanonicalName(principal.Name), hashHex(token), until) != nil {
+		return
+	}
+	out["mfa_remember"], out["mfa_remember_expires_at"] = token, until
 }
 
 // signInNameRefused reports whether the name a sign-in source handed over is

@@ -392,6 +392,10 @@ type Config struct {
 	// rescue code before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's
 	// Phase 12; default false).
 	MFARescueFourEyes bool
+	// MFARememberMin is how long a browser that proved a second factor is
+	// not asked for it again at sign-in (PAM_MFA_REMEMBER_MIN, PAMv2's Phase
+	// 12; 0, the default, asks every time; at most 43200, thirty days).
+	MFARememberMin int
 	// CheckoutMaxExtend (Phase 120, PAM_CHECKOUT_MAX_EXTEND_MIN, default 240)
 	// is the longest a checkout lease may run in total, measured from
 	// CheckedOutAt — the ceiling POST /api/checkouts/{id}/extend enforces, so
@@ -958,6 +962,7 @@ func Load() (*Config, error) {
 		LoginTTLHours:        integer("PAM_LOGIN_TTL_HOURS", 12),
 		LoginIdleMin:         integer("PAM_LOGIN_IDLE_MIN", 0),
 		MFARescueFourEyes:    boolean("PAM_MFA_RESCUE_FOUR_EYES", false),
+		MFARememberMin:       integer("PAM_MFA_REMEMBER_MIN", 0),
 		CheckoutMaxExtend:    time.Duration(integer("PAM_CHECKOUT_MAX_EXTEND_MIN", 240)) * time.Minute,
 		ShareInviteTTL:       time.Duration(integer("PAM_SESSION_SHARE_INVITE_TTL_SEC", 900)) * time.Second,
 		ApprovalInviteTTL:    time.Duration(integer("PAM_APPROVAL_INVITE_TTL_MIN", 1440)) * time.Minute,
@@ -1469,6 +1474,9 @@ func validate(cfg *Config) []string {
 	}
 	if cfg.MaxSessionsPerUser < 0 || cfg.MaxSessionsTotal < 0 || cfg.MaxRecordingMB < 0 {
 		errs = append(errs, "PAM_MAX_SESSIONS_PER_USER / PAM_MAX_SESSIONS_TOTAL / PAM_MAX_RECORDING_MB must be >= 0 (0 disables)")
+	}
+	if cfg.MFARememberMin < 0 || cfg.MFARememberMin > 43200 {
+		errs = append(errs, "PAM_MFA_REMEMBER_MIN must be 0 (ask every time) to 43200 (thirty days)")
 	}
 	if cfg.LoginTTLHours < 1 || cfg.LoginTTLHours > 720 {
 		errs = append(errs, "PAM_LOGIN_TTL_HOURS must be 1 to 720")

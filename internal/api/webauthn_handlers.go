@@ -295,10 +295,12 @@ func (s *Server) webauthnLoginFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	setActor(r.Context(), p.Name)
 	s.audit(withPrincipal(r.Context(), p), "login", fmt.Sprintf("user:%s role:%s factor:webauthn", p.Name, p.Role))
-	writeJSON(w, http.StatusCreated, map[string]any{
+	out := map[string]any{
 		"token":      token,
 		"username":   p.Name,
 		"role":       p.Role,
 		"expires_at": fullSess.ExpiresAt,
-	})
+	}
+	s.rememberMFA(r.Context(), p, out) // PAMv2's Phase 12
+	writeJSON(w, http.StatusCreated, out)
 }

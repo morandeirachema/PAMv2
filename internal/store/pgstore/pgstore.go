@@ -3697,3 +3697,22 @@ func (s *PGStore) ConsumeMFARescue(ctx context.Context, username, codeHash strin
 	}
 	return tag.RowsAffected() == 1, nil
 }
+
+// RememberMFA records a browser that proved username's factor (PAMv2's Phase 12).
+func (s *PGStore) RememberMFA(ctx context.Context, username, tokenHash string, expiresAt time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO mfa_remembers (token_hash, username, expires_at) VALUES ($1, $2, $3)`, tokenHash, username, expiresAt.UTC())
+	switch pgCode(err) {
+	case pgUniqueViolation:
+		return store.ErrConflict
+	case "23503":
+		return store.ErrNotFound
+	}
+	return err
+}
+
+// MFARemembered reports whether a remembered browser is username's and current.
+func (s *PGStore) MFARemembered(ctx context.Context, username, tokenHash string, now time.Time) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mfa_remembers WHERE token_hash = $1 AND username = $2 AND expires_at > $3)`, tokenHash, username, now.UTC()).Scan(&ok)
+	return ok, err
+}

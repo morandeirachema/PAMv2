@@ -81,6 +81,7 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	agentInventoryContract(t, st)
 	personalTokenContract(t, st)
 	mfaRescueContract(t, st)
+	mfaRememberContract(t, st)
 
 	// --- key material (Phase 42): the claim must be atomic, because the whole
 	// point is that racing replicas converge on ONE key instead of each keeping
