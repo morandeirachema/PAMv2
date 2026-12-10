@@ -2797,6 +2797,37 @@ type SSOSubject struct {
 	LastSeen  time.Time `json:"last_seen"`
 }
 
+// PersonalToken is an API token a person made for themselves (PAMv2's Phase
+// 11). It acts as its owner, with exactly their rights and never more, while
+// its owner's row is active and unlocked and until it expires; it always
+// expires. Only its hash is kept.
+type PersonalToken struct {
+	ID         int64      `json:"id"`
+	Username   string     `json:"username"` // its owner, a users row, canonical
+	Name       string     `json:"name"`     // the owner's label for it
+	TokenHash  string     `json:"-"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+}
+
+// PersonalTokenStore keeps people's own tokens.
+type PersonalTokenStore interface {
+	// CreatePersonalToken inserts t, assigning ID and CreatedAt; a name the
+	// owner already gave a token is ErrConflict.
+	CreatePersonalToken(ctx context.Context, t *PersonalToken) error
+	// GetPersonalTokenByHash returns the token with that hash, expired or
+	// not, or ErrNotFound.
+	GetPersonalTokenByHash(ctx context.Context, tokenHashHex string) (*PersonalToken, error)
+	// ListPersonalTokens returns username's tokens, or everyone's when it is
+	// empty, oldest first.
+	ListPersonalTokens(ctx context.Context, username string) ([]PersonalToken, error)
+	// DeletePersonalToken removes one, or ErrNotFound.
+	DeletePersonalToken(ctx context.Context, id int64) error
+	// TouchPersonalToken stamps LastUsedAt; best-effort for callers.
+	TouchPersonalToken(ctx context.Context, id int64, at time.Time) error
+}
+
 // SSOSubjectStore keeps which single-sign-on subject holds which name.
 type SSOSubjectStore interface {
 	// BindSSOSubject records that b.Username is (b.Source, b.Issuer,
@@ -2992,6 +3023,7 @@ type Store interface {
 	ShareInviteStore
 	ApprovalInviteStore
 	SSOSubjectStore
+	PersonalTokenStore
 	SSHCertStore
 	KeyMaterialStore
 	SettingStore

@@ -224,3 +224,26 @@ func TestResolverIsTheServers(t *testing.T) {
 		t.Fatalf("bootstrap key: %+v %v", p, err)
 	}
 }
+
+// TestAPersonalTokenActsHereToo is PAMv2's Phase 11 at this program's doors:
+// over the server's people, a token a person made for themselves resolves to
+// them, with their rights, until it expires.
+func TestAPersonalTokenActsHereToo(t *testing.T) {
+	ctx := context.Background()
+	srv := servermem.New()
+	if err := srv.CreateUser(ctx, &serverstore.User{Username: "pia", Role: "approver", Active: true, TokenHash: auth.TokenHash("pia-token")}); err != nil {
+		t.Fatal(err)
+	}
+	for name, exp := range map[string]time.Time{"live": time.Now().Add(time.Hour), "gone": time.Now().Add(-time.Hour)} {
+		if err := srv.CreatePersonalToken(ctx, &serverstore.PersonalToken{Username: "pia", Name: name, TokenHash: auth.TokenHash("pamt_" + name), ExpiresAt: exp}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := api.NewResolver("", nil).Over(srv, srv)
+	if p, err := r.Resolve(ctx, "pamt_live"); err != nil || p.Name != "pia" || !p.Can(auth.CapApprove) || p.PersonalToken == 0 {
+		t.Fatalf("a personal token here: %+v %v", p, err)
+	}
+	if p, err := r.Resolve(ctx, "pamt_gone"); err == nil {
+		t.Fatalf("an expired personal token resolved: %+v", p)
+	}
+}

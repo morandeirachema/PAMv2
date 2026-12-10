@@ -133,6 +133,9 @@ const screens = {
       if (S.me && (S.me.signin_issuers || []).length) it.push(['14', 'Prove Sign-in', 'prove']);
       // Phase 53: the logins of one's own, for an account one proved.
       if (S.me && (S.me.subjects || []).some(b => b.made === 'proven')) it.push(['15', 'Work with My Logins', 'mylogins']);
+      // PAMv2's Phase 11: the API tokens a person makes for themselves, the
+      // server's (one sign-in, one table of people); the bootstrap key has none.
+      if (S.me && !S.me.bootstrap) it.push(['17', 'Work with My API Tokens', 'mytokens']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -627,6 +630,44 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
   // Emergency Stop (Phase 22): one cluster-wide switch. STOP refuses every
   // agent call, collection, withdrawal and decision on every replica within a
   // second; RELEASE is a second, audited act. Both need a reason on record.
+  // PAMv2's Phase 11: tokens a person makes for themselves. They are the
+  // server's (pam-server serves this console under /agents/, so its API is one
+  // level up) and act as their owner, with exactly their rights, here and at
+  // the server's doors, until they expire.
+  mytokens: {
+    async load() { try { S.data.rows = await api('GET', '../api/me/tokens'); render(); } catch (e) { S.data.rows = []; say(e.message, true); } },
+    render() {
+      const made = S.data.made ? `\n <span class="green">Token ${esc(S.data.made.name)} made. Copy it now: it is not shown again.</span>\n <span class="white">${esc(S.data.made.token)}</span>\n` : '';
+      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.created_at)}</td><td>${esc(t.expires_at)}</td><td>${esc(t.last_used_at || 'never')}</td></tr>`).join('');
+      return header('Work with My API Tokens') + `
+ A token acts as you, with exactly your rights, until it expires or you revoke it.${made}
+ Name . . . <input id="f-tname" size="24" maxlength="128" autocomplete="off">   Days . . <input id="f-tdays" size="4" value="30" autocomplete="off">   (Enter with a name makes one)
+ Type options, press Enter.
+   4=Revoke
+<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Made</th><th>Expires</th><th>Last used</th></tr>${rows || '<tr><td colspan="6" class="dim">No tokens.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    async enter() {
+      const name = (document.getElementById('f-tname') || {}).value || '';
+      try {
+        if (name.trim()) {
+          const days = parseInt((document.getElementById('f-tdays') || {}).value, 10) || 0;
+          const r = await api('POST', '../api/me/tokens', { name: name.trim(), expires_in_days: days });
+          S.data.made = { name: r.personal_token.name, token: r.token };
+          return this.load();
+        }
+        const o = opts(); if (!o) return;
+        const t = S.data.rows[o.i];
+        if (o.v !== '4') return say('Invalid option', true);
+        if (!confirm(`Revoke the token ${t.name}? Whatever uses it stops at once.`)) return;
+        await api('DELETE', `../api/me/tokens/${t.id}`);
+        S.data.made = null;
+        say('Revoked');
+        return this.load();
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
   mylogins: {
     async load() {
       try {
