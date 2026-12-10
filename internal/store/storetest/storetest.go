@@ -2898,8 +2898,19 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if err := st.CreateSession(ctx, sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	if s, err := st.GetSessionByTokenHash(ctx, "sesshash"); err != nil || s.Username != "u1" {
+	if s, err := st.GetSessionByTokenHash(ctx, "sesshash"); err != nil || s.Username != "u1" || s.LastUsedAt != nil {
 		t.Fatalf("GetSessionByTokenHash: %+v err %v", s, err)
+	}
+	// A session records its last use (PAMv2's Phase 12).
+	used := time.Now().UTC().Truncate(time.Second)
+	if err := st.TouchSession(ctx, sess.ID, used); err != nil {
+		t.Fatalf("TouchSession: %v", err)
+	}
+	if s, err := st.GetSessionByTokenHash(ctx, "sesshash"); err != nil || s.LastUsedAt == nil || !s.LastUsedAt.Equal(used) {
+		t.Fatalf("after TouchSession: %+v %v", s, err)
+	}
+	if err := st.TouchSession(ctx, 999999, used); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("TouchSession of no session: %v", err)
 	}
 	if err := st.CreateSession(ctx, &store.Session{Username: "u1", Role: "admin", TokenHash: "expired", ExpiresAt: now.Add(-time.Hour)}); err != nil {
 		t.Fatalf("CreateSession(expired): %v", err)

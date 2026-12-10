@@ -404,6 +404,9 @@ type Options struct {
 	// themselves may live (PAM_PERSONAL_TOKEN_MAX_DAYS, PAMv2's Phase 11);
 	// 0 is the default, 90.
 	PersonalTokenMaxDays int
+	// LoginTTL is a portal login's lifetime (PAM_LOGIN_TTL_HOURS, PAMv2's
+	// Phase 12); 0 is the default, 12 h.
+	LoginTTL time.Duration
 	// AirGap disables all outbound network calls (alert webhooks) for isolated
 	// OT/air-gapped deployments.
 	AirGap bool
@@ -595,6 +598,7 @@ type Server struct {
 	slackSigningSecret string
 	userTokenTTL       time.Duration
 	personalTokenDays  int
+	loginTTL           time.Duration
 	sessionMFA         bool
 	shareSMTPAddr      string
 	shareSMTPFrom      string
@@ -892,6 +896,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		slackSigningSecret:  opts.SlackSigningSecret,
 		userTokenTTL:        opts.UserTokenTTL,
 		personalTokenDays:   opts.PersonalTokenMaxDays,
+		loginTTL:            opts.LoginTTL,
 		sessionMFA:          opts.SessionMFA,
 		shareGuestTTL:       opts.ShareGuestSessionTTL,
 		shareSMTPAddr:       opts.ShareSMTPAddr,

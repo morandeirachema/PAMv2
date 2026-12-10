@@ -152,3 +152,47 @@ func TestAccountableAndCapsOf(t *testing.T) {
 		t.Fatalf("a profile's capabilities: %v %v", caps, err)
 	}
 }
+
+// TestALoginIdleTooLongStops is PAMv2's Phase 12: with an idle timeout a
+// full portal login unused for it is refused, one in use is stamped and goes
+// on, and a narrow token and every login without the setting are as before.
+func TestALoginIdleTooLongStops(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	now := time.Now()
+	for _, s := range []*store.Session{
+		{Username: "root", Role: "admin", TokenHash: TokenHash("busy"), ExpiresAt: now.Add(time.Hour)},
+		{Username: "root", Role: "admin", Scope: SessionScopeWatch, TokenHash: TokenHash("watch"), ExpiresAt: now.Add(time.Hour)},
+	} {
+		if err := st.CreateSession(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := now
+	r, _ := NewResolver(st, "", "")
+	r.WithLoginIdle(10 * time.Minute).WithClock(func() time.Time { return clock })
+	// In use every few minutes: never idle, and stamped as used.
+	for i := 0; i < 5; i++ {
+		clock = clock.Add(4 * time.Minute)
+		if _, err := r.Resolve(ctx, "busy"); err != nil {
+			t.Fatalf("a login in use, at +%v: %v", clock.Sub(now), err)
+		}
+	}
+	// Left alone past the timeout: refused.
+	clock = clock.Add(11 * time.Minute)
+	if p, err := r.Resolve(ctx, "busy"); err == nil {
+		t.Fatalf("an idle login resolved: %+v", p)
+	}
+	// A narrow token keeps its own lifetime.
+	if _, err := r.Resolve(ctx, "watch"); err != nil {
+		t.Fatalf("a watch token under the idle timeout: %v", err)
+	}
+	// Without the setting, as before.
+	plain, _ := NewResolver(st, "", "")
+	if err := st.CreateSession(ctx, &store.Session{Username: "root", Role: "admin", TokenHash: TokenHash("old"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Resolve(ctx, "old"); err != nil {
+		t.Fatalf("a login with no idle timeout: %v", err)
+	}
+}

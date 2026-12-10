@@ -12,7 +12,17 @@ import (
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
+// sessionTTL is a portal login's lifetime when the deployment sets none
+// (PAM_LOGIN_TTL_HOURS, PAMv2's Phase 12).
 const sessionTTL = 12 * time.Hour
+
+// loginLifetime is a portal login's lifetime: the deployment's, or 12 h.
+func (s *Server) loginLifetime() time.Duration {
+	if s.loginTTL > 0 {
+		return s.loginTTL
+	}
+	return sessionTTL
+}
 
 // mfaPendingTTL bounds how long a password-verified, WebAuthn-pending login
 // has to complete the ceremony — generous enough for a user to be prompted by
@@ -284,7 +294,7 @@ var errIdentityLocked = errors.New("identity is locked")
 
 // issueSession mints a session token (scope "" = full, "enroll" = MFA setup only).
 func (s *Server) issueSession(ctx context.Context, p *auth.Principal, scope string) (string, store.Session, error) {
-	return s.issueSessionTTL(ctx, p, scope, sessionTTL)
+	return s.issueSessionTTL(ctx, p, scope, s.loginLifetime())
 }
 
 // issueSessionTTL mints a session token with an explicit lifetime (break-glass

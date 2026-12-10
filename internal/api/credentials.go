@@ -681,5 +681,3 @@ func sanitizeName(s string) string {
 }
 
 // --- login sessions (Active Directory / password identities) ---
-
-// sessionTTL is how long a login session token is valid.

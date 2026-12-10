@@ -1518,6 +1518,10 @@ type Session struct {
 	// makes it. Both are empty on a row created before the columns existed.
 	Remote    string `json:"remote,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
+	// LastUsedAt is when the session was last used (PAMv2's Phase 12),
+	// stamped at most once a minute; nil when unused since it was made. A
+	// portal login idle past PAM_LOGIN_IDLE_MIN is refused.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
 // MFAEnrollment is a user's TOTP second factor. SecretEnc is the vault-encrypted
@@ -2356,6 +2360,9 @@ type LoginSessionStore interface {
 	// directory user disabled upstream, or a compromised account), returning how
 	// many were removed. It is idempotent — zero is not an error.
 	DeleteSessionsByUsername(ctx context.Context, username string) (int, error)
+	// TouchSession stamps a session's LastUsedAt (PAMv2's Phase 12);
+	// ErrNotFound when it is gone. Best-effort for callers.
+	TouchSession(ctx context.Context, id int64, at time.Time) error
 	// DeleteExpiredSessions removes login sessions whose expiry has passed,
 	// returning how many were deleted.
 	//

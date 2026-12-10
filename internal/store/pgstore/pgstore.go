@@ -3454,14 +3454,14 @@ func scanProbeRule(row pgx.CollectableRow) (store.ProbeRule, error) {
 // scanSession maps one result row into a store.Session.
 func scanSession(row pgx.CollectableRow) (store.Session, error) {
 	var s store.Session
-	err := row.Scan(&s.ID, &s.Username, &s.Role, &s.Roles, &s.Scope, &s.TokenHash, &s.CreatedAt, &s.ExpiresAt, &s.TargetID, &s.Remote, &s.UserAgent)
+	err := row.Scan(&s.ID, &s.Username, &s.Role, &s.Roles, &s.Scope, &s.TokenHash, &s.CreatedAt, &s.ExpiresAt, &s.TargetID, &s.Remote, &s.UserAgent, &s.LastUsedAt)
 	return s, err
 }
 
 // sessionCols is the column list scanSession reads, in its order. One
 // definition, so a column added to the table cannot be selected in one query
 // and forgotten in another (Phase 294 added the last two).
-const sessionCols = `id, username, role, roles, scope, token_hash, created_at, expires_at, target_id, remote, user_agent`
+const sessionCols = `id, username, role, roles, scope, token_hash, created_at, expires_at, target_id, remote, user_agent, last_used_at`
 
 // scanSetting maps one result row into a store.Setting.
 func scanSetting(row pgx.CollectableRow) (store.Setting, error) {
@@ -3622,4 +3622,9 @@ func (s *PGStore) DeletePersonalToken(ctx context.Context, id int64) error {
 // TouchPersonalToken stamps LastUsedAt.
 func (s *PGStore) TouchPersonalToken(ctx context.Context, id int64, at time.Time) error {
 	return execExpectingRow(ctx, s.pool, `UPDATE personal_tokens SET last_used_at = $2 WHERE id = $1`, id, at.UTC())
+}
+
+// TouchSession stamps a session's LastUsedAt (PAMv2's Phase 12).
+func (s *PGStore) TouchSession(ctx context.Context, id int64, at time.Time) error {
+	return execExpectingRow(ctx, s.pool, `UPDATE sessions SET last_used_at = $2 WHERE id = $1`, id, at.UTC())
 }
