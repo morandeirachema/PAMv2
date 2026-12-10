@@ -62,6 +62,10 @@ each one.
 The other direction, PAMv2 as the *source* of a workload's secret, is
 [`k8s/eso/`](k8s/eso/README.md).
 
+A key that leaks is found by its shape: [`secret-scanning/gitleaks.toml`](secret-scanning/gitleaks.toml)
+holds rules for PAMv2's bearer prefixes (`pamt_` a person's token, `pama_` an agent's key,
+`pamd_` a delegation), to add to the scanner your repositories and pipelines already run.
+
 ## What is checked on every change
 
 CI runs these against the files in this directory, so a broken manifest fails

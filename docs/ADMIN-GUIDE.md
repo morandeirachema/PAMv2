@@ -422,6 +422,12 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_CHECKOUT_TTL_MIN` | | `30` | Credential checkout lease lifetime (minutes). |
 | `PAM_USER_TOKEN_TTL_HOURS` | | `0` (never) | Default lifetime of a per-user access token minted by `POST /api/users` or rotated by `POST /api/users/{id}/token`; `token_ttl_hours` in the request overrides it. Existing tokens are untouched. |
 | `PAM_PERSONAL_TOKEN_MAX_DAYS` | | `90` | Longest life, 1 to 3650 days, of a token a person makes for themselves (menu 44, `POST /api/me/tokens`). Each such token acts as its owner with exactly their rights, stops with their row, and always expires. |
+| `PAM_AGENT_KEY_MAX_DAYS` | | `0` (none) | Ceiling, up to 3650 days, on the life of an agent key (`pama_`): a key asked for beyond it, or with no end, is cut to it when it is made or rotated. |
+| `PAM_LOGIN_TTL_HOURS` | | `12` | How long a portal login lasts, 1 to 720 hours. |
+| `PAM_LOGIN_IDLE_MIN` | | `0` (no limit) | How long a portal login may go unused, 5 to 1440 minutes, before it is refused; held at the agent broker's console (`/agents/`) too. |
+| `PAM_MFA_REMEMBER_MIN` | | `0` (always asked) | For this long, up to 43200 minutes, a browser that proved a person's second factor is not asked for it again. Forgotten when the factor is removed, rescued, or the person's sign-ins are revoked. |
+| `PAM_MFA_RESCUE_FOUR_EYES` | | `false` | A rescue code for a lost second factor (menu 46) needs a second administrator's approval before it exists. |
+| `PAM_PROXY_PUBLICKEY_LOGIN` | | `false` | The SSH proxy takes a person's registered SSH or FIDO2 (`sk-`) key (menu 47) beside the token as a password. Throttled as passwords are; an `ssh-rsa` (SHA-1) signature is refused. |
 | `PAM_VENDOR_ATTEST_URL` | | (off) | Employment-attestation webhook consulted when a vendor contract grant is approved: PAMv2 `POST`s `{"vendor":…,"org":…}` and the vendor-management system answers `2xx` for a currently-employed technician, so access is refused the moment their own employer offboards them. See §7. |
 | `PAM_POSTURE_ATTEST_URL` | | (off) | Live device-posture webhook, checked on every connect and every authenticated call, not just once at approval. See §7. |
 | `PAM_ONCALL_ATTEST_URL` | | (off) | On-call scheduler webhook, checked on every connect and every authenticated call, the same shape as `PAM_POSTURE_ATTEST_URL` above. Human operators only. See §7. |
@@ -6189,6 +6195,7 @@ entitlement.
 |---|---|
 | 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |
 | 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |
+| 2026-12-10 | The audit of Phases 8 to 13: §4 lists the six settings of Phases 11 and 12 it lacked; a rescue is issued by name for a directory's person; revoking sign-ins ends personal tokens and remembered browsers; an administrator sees and removes anyone's SSH sign-in key (menu 45). |
 | 2026-12-10 | Phase 11: tokens a person makes for themselves (menus 44, 45; `/api/me/tokens`, `/api/tokens`; `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes and the gitleaks rules. |
 | 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |
 | 2026-12-10 | Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the alert webhook, whose deliveries queue for one worker. |
