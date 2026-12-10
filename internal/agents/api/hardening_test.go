@@ -11,7 +11,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
-	"github.com/morandeirachema/pamv2/internal/agents/ratelimit"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
 )
 
 func TestVolumeControlsAndAlerts(t *testing.T) {
@@ -154,7 +154,7 @@ func TestChainVerificationEndpoints(t *testing.T) {
 // for the configured hops.
 func TestFailedAuthThrottled(t *testing.T) {
 	h := newMCPHarnessWith(t, inventoryPolicy, func(o *api.Options) {
-		o.AuthFailures = ratelimit.New(3, time.Minute)
+		o.AuthFailures = ratelimit.New(3)
 		o.TrustedProxyHops = 1
 	})
 	bad := func(path, header, val, xff string) int {

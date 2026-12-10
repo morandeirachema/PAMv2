@@ -63,7 +63,7 @@ internal/
   auditfwd/    # the one audit→SIEM engine (PAMv2's Phase 6): lease, at-least-once batches; syslog (OCSF / RFC 5424 / CEF / LEEF over TLS, TCP, UDP) and HTTPS sinks; pam-server's one stream (oneStream)
   auditfmt/    # formats untrusted values for `key:value` audit details (truncate, quote, escape) so input cannot forge fields
     ocsf/        # maps both programs' audit trails to OCSF (PAMv2's Phase 6: one mapping): API Activity 6003, Detection Finding 2004
-  ratelimit/   # shared per-key fixed-window limiter (API auth, proxies, broker)
+  ratelimit/   # shared per-key fixed-window limiter (API auth, proxies, the agent broker since Phase 8)
   conjur/      # CyberArk Conjur bootstrap-secret sourcing at startup
   ticket/      # ITSM/ticketing gate — regex + webhook ticket validation
   vendor/      # third-party vendor access: live employment attestation before a contract grant is approved

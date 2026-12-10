@@ -35,7 +35,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/netguard"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthcc"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthlogin"
-	"github.com/morandeirachema/pamv2/internal/agents/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
@@ -43,6 +42,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	serverauth "github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
