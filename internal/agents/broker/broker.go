@@ -25,11 +25,11 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/auth"
-	"github.com/morandeirachema/pamv2/internal/agents/logging"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/redact"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // Status is a tool-call outcome. Callers key on this, never on an HTTP status.

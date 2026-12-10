@@ -1,8 +1,10 @@
-// Package logging configures PAMv1's structured operational logs. Every
+// Package logging configures pam-server's structured operational logs. Every
 // component logs to stdout via slog tagged with a "service" attribute
-// (server, api, proxy, store, vault, auth) so logs can be filtered per
-// service and shipped to a SIEM. These operational logs are separate from the
-// security audit trail, which is stored in the database.
+// (server, api, proxy, store, vault, auth, and the agent broker's) so logs can
+// be filtered per service and shipped to a SIEM. These operational logs are
+// separate from the security audit trail, which is stored in the database;
+// secrets never appear in either. The agent broker had a copy of its own
+// (internal/agents/logging) until PAMv2's Phase 8.
 package logging
 
 import (

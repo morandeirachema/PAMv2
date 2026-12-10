@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
-	"github.com/morandeirachema/pamv2/internal/agents/logging"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auditfwd"
+	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/ocsf"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )

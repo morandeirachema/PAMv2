@@ -33,7 +33,7 @@ internal/
   endpointagent/ # the agent's client library: dial out, pin host key, hold the reverse tunnel, pipe streams to ONE local address
   probe/       # the session probe: JSON-lines protocol, rule matching, the agent-side loop, the server-side Hub; platform_windows.go is the only OS-specific file
   config/      # env (PAM_*) -> Config
-  logging/     # slog setup (json/text, level) + per-service loggers
+  logging/     # slog setup (json/text, level) + per-service loggers, both halves' since Phase 8
     vault/       # AES-256-GCM encrypt/decrypt, key gen
     vaulttest/ # test-only: seals the agent broker's v1: tokens
   sshca/       # Zero Standing Privilege SSH certificate authority (mints short-lived user certs)
