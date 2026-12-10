@@ -430,6 +430,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		// webhook for the events a human should hear about now.
 		opts.RatePerMin = cfg.AgentRatePerMin
 		opts.BudgetPerDay = cfg.AgentBudgetPerDay
+		opts.AgentKeyMaxDays = cfg.AgentKeyMaxDays
 		// A human's own assistant may read through /admin/mcp (Phase 30).
 		opts.AdminMCP = cfg.AdminMCP
 		opts.AllowedOrigins = cfg.MCPAllowedOrigins // Phase 55: the Origin check

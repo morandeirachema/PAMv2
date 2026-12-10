@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -836,14 +834,9 @@ func (s *Server) validManager(w http.ResponseWriter, r *http.Request, manager, s
 	return true
 }
 
-// generateToken returns a new random access token with the "pamt_" prefix.
-func generateToken() (string, error) {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return "pamt_" + hex.EncodeToString(b), nil
-}
+// generateToken returns a new random access token with the "pamt_" prefix
+// (auth.NewPersonToken, the one format both halves mint).
+func generateToken() (string, error) { return auth.NewPersonToken() }
 
 // --- live sessions (listing + kill-switch) ---
 

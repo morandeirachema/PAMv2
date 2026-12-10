@@ -335,6 +335,14 @@ func (s *Store) SetAgentKeyToken(ctx context.Context, id int64, tokenHash string
 	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET token_hash = $2 WHERE id = $1`, id, tokenHash))
 }
 
+func (s *Store) SetAgentKeyExpiry(ctx context.Context, id int64, expiresAt *time.Time) error {
+	if expiresAt != nil {
+		at := expiresAt.UTC()
+		expiresAt = &at
+	}
+	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET expires_at = $2 WHERE id = $1`, id, expiresAt))
+}
+
 func (s *Store) TouchAgentKey(ctx context.Context, id int64, at time.Time) error {
 	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET last_used_at = $2 WHERE id = $1`, id, at.UTC()))
 }

@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -60,14 +58,16 @@ const maxAgentKeyDays = 3650
 // usernameRE is the shape of a human username.
 var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
-// newToken returns a fresh opaque bearer: 32 random bytes, raw-urlsafe-base64.
-func newToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
+// newToken returns a fresh person's token, in the server's format
+// (auth.NewPersonToken, `pamt_`; PAMv2's Phase 11). Tokens issued before are
+// 43 characters of URL-safe base64 and still work: a token is looked up by
+// its hash.
+func newToken() (string, error) { return auth.NewPersonToken() }
+
+// newAgentKey returns a fresh agent key (auth.NewAgentKey, `pama_`; PAMv2's
+// Phase 11), which a secret scanner can recognise. Keys issued before keep
+// working, for the same reason.
+func newAgentKey() (string, error) { return auth.NewAgentKey() }
 
 // --- targets ---
 
@@ -902,6 +902,11 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	if in.ExpiresInDays < 0 || in.ExpiresInDays > maxAgentKeyDays {
 		return nil, "", http.StatusBadRequest, fmt.Sprintf("expires_in_days must be 0 (never) to %d", maxAgentKeyDays)
 	}
+	// The deployment's ceiling on a key's life (PAMv2's Phase 11). A bound
+	// agent holds no key, and its tokens' life is its issuer's.
+	if ceiling := s.opts.AgentKeyMaxDays; ceiling > 0 && in.Identity == nil && (in.ExpiresInDays == 0 || in.ExpiresInDays > ceiling) {
+		return nil, "", http.StatusBadRequest, fmt.Sprintf("expires_in_days must be 1 to %d: this deployment's agent keys live at most %d days (PAM_AGENT_KEY_MAX_DAYS)", ceiling, ceiling)
+	}
 	// The owner is stored as the user's canonical username (gap G34): policy
 	// compares caller.on_behalf_of and not_agents exactly, while four-eyes and
 	// offboarding compare case-insensitively, and both must name the same person.
@@ -957,7 +962,7 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 		k.Issuer, k.Subject, k.ActorIssuer = iss, sub, actorIss
 	} else {
 		var err error
-		if token, err = newToken(); err != nil {
+		if token, err = newAgentKey(); err != nil {
 			return nil, "", http.StatusInternalServerError, "rng error"
 		}
 		k.TokenHash = auth.TokenHash(token)
@@ -1055,17 +1060,35 @@ func (s *Server) rotateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "bound identity has no key to rotate; rotate the issuer's signing key instead")
 		return
 	}
-	token, err := newToken()
+	token, err := newAgentKey()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "rng error")
 		return
+	}
+	// Under a ceiling on a key's life (PAMv2's Phase 11), a key issued before
+	// it keeps its own expiry until it is rotated; the rotated key lives no
+	// longer than the ceiling allows. The expiry is set before the new key
+	// exists, so no new key ever outlives the ceiling.
+	if ceiling := s.opts.AgentKeyMaxDays; ceiling > 0 {
+		limit := time.Now().UTC().Add(time.Duration(ceiling) * 24 * time.Hour)
+		if k.ExpiresAt == nil || k.ExpiresAt.After(limit) {
+			if err := s.store.SetAgentKeyExpiry(r.Context(), id, &limit); err != nil {
+				writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot rotate agent key"))
+				return
+			}
+			k.ExpiresAt = &limit
+		}
 	}
 	if err := s.store.SetAgentKeyToken(r.Context(), id, auth.TokenHash(token)); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot rotate agent key"))
 		return
 	}
 	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, "agent.rotate", fmt.Sprintf("agent:%s id:%d", k.Name, id)); err != nil {
+	detail := fmt.Sprintf("agent:%s id:%d", k.Name, id)
+	if k.ExpiresAt != nil {
+		detail += " expires:" + k.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	if err := s.mustAudit(r.Context(), p.Name, "agent.rotate", detail); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the key was rotated but not recorded — rotate again")
 		return
 	}

@@ -1,0 +1,32 @@
+# Rules that recognise the bearers PAMv2 mints (PAMv2's Phase 11), for gitleaks
+# (`gitleaks detect --config deploy/secret-scanning/gitleaks.toml`) or any
+# scanner that takes a regular expression: GitHub's custom patterns, trufflehog,
+# a pre-commit hook. They extend gitleaks' own rules.
+#
+# A test (internal/agents/api, TestTheScanningRulesRecogniseEveryBearer) holds
+# each rule to a bearer minted through the API. Agent keys issued before
+# Phase 11 carry no prefix (43 characters of URL-safe base64) and only a
+# generic high-entropy rule finds them: rotate them to get the prefix.
+
+title = "PAMv2 bearers"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "pam-person-token"
+description = "PAMv2 person's API token or application key"
+regex = '''\bpamt_[0-9a-f]{48}\b'''
+keywords = ["pamt_"]
+
+[[rules]]
+id = "pam-agent-key"
+description = "PAMv2 AI agent key"
+regex = '''\bpama_[0-9a-f]{64}\b'''
+keywords = ["pama_"]
+
+[[rules]]
+id = "pam-delegation-token"
+description = "PAMv2 delegated agent bearer"
+regex = '''\bpamd_[0-9a-f]{64}\b'''
+keywords = ["pamd_"]

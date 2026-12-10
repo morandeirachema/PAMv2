@@ -1079,6 +1079,22 @@ func (m *Memstore) SweepResumeTokens(_ context.Context, now time.Time) (int, err
 	return n, nil
 }
 
+func (m *Memstore) SetAgentKeyExpiry(_ context.Context, id int64, expiresAt *time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.agentKeys[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if expiresAt != nil {
+		at := expiresAt.UTC()
+		expiresAt = &at
+	}
+	k.ExpiresAt = expiresAt
+	m.agentKeys[id] = k
+	return nil
+}
+
 func (m *Memstore) SetAgentKeyToken(_ context.Context, id int64, tokenHash string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

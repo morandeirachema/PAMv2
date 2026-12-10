@@ -470,6 +470,9 @@ type AgentKeyStore interface {
 	// SetAgentKeyToken replaces the key's token hash (rotation, G31); grants,
 	// owner and expiry are untouched.
 	SetAgentKeyToken(ctx context.Context, id int64, tokenHash string) error
+	// SetAgentKeyExpiry replaces when the key stops working (nil: never), as
+	// a rotation under a ceiling on a key's life does (PAMv2's Phase 11).
+	SetAgentKeyExpiry(ctx context.Context, id int64, expiresAt *time.Time) error
 	// TouchAgentKey stamps LastUsedAt; best-effort for callers.
 	TouchAgentKey(ctx context.Context, id int64, at time.Time) error
 	DeleteAgentKey(ctx context.Context, id int64) error

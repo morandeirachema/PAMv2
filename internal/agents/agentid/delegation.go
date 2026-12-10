@@ -28,7 +28,7 @@ const (
 	// DelegationTokenPrefix marks a delegated bearer. The rest is 32 random
 	// bytes in lowercase hex, which none of the built-in redaction patterns
 	// can match, so the minted bearer reaches the parent intact.
-	DelegationTokenPrefix = "pamd_"
+	DelegationTokenPrefix = auth.DelegationTokenPrefix
 	// DelegationSubjectPrefix is the Subject of a delegated identity.
 	DelegationSubjectPrefix = "delegation:"
 	// MaxDelegationDepth bounds a chain: at most three hops (a>b>c>d).

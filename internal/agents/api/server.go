@@ -82,6 +82,9 @@ type Options struct {
 	// refused after the deny list, by cmdguard.Check, as on the server's
 	// proxies. Nil leaves every path deny-only.
 	AllowGuard *cmdguard.Guard
+	// AgentKeyMaxDays is the ceiling on an agent key's life
+	// (PAM_AGENT_KEY_MAX_DAYS, PAMv2's Phase 11); 0 sets none.
+	AgentKeyMaxDays int
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
 	// DB configures the db_query connector (timeout, row cap, sslmode).

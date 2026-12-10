@@ -205,6 +205,17 @@ func testAgentKeys(t *testing.T, st store.Store) {
 		t.Fatalf("rotated key lost its row state: %+v %v", rot, err)
 	}
 	wantErr(t, st.SetAgentKeyToken(ctx, 9999, "x"), store.ErrNotFound)
+	// A key's expiry is replaced, and cleared (PAMv2's Phase 11).
+	until := time.Now().Add(48 * time.Hour).Truncate(time.Second)
+	must(t, st.SetAgentKeyExpiry(ctx, k.ID, &until))
+	if got, err := st.GetAgentKey(ctx, k.ID); err != nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(until) || got.TokenHash != "h-new" {
+		t.Fatalf("expiry set: %+v %v", got, err)
+	}
+	must(t, st.SetAgentKeyExpiry(ctx, k.ID, nil))
+	if got, _ := st.GetAgentKey(ctx, k.ID); got.ExpiresAt != nil {
+		t.Fatalf("expiry cleared: %v", got.ExpiresAt)
+	}
+	wantErr(t, st.SetAgentKeyExpiry(ctx, 9999, nil), store.ErrNotFound)
 	must(t, st.DeleteAgentKey(ctx, k.ID))
 	wantErr(t, st.DeleteAgentKey(ctx, k.ID), store.ErrNotFound)
 }

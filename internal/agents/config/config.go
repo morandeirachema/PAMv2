@@ -150,6 +150,11 @@ type Config struct {
 	// number an operator reads is the number the gate enforces. Denials and
 	// failures do not consume it.
 	AgentBudgetPerDay int
+	// AgentKeyMaxDays is the longest an agent key may live
+	// (PAM_AGENT_KEY_MAX_DAYS, PAMv2's Phase 11): a key asked for beyond it,
+	// or for ever, is refused, and a rotation brings a longer-lived key within
+	// it. 0 (the default) sets no ceiling.
+	AgentKeyMaxDays int
 	// RiskWindowH is the rolling window, in hours, the per-agent risk score is
 	// counted over (Phase 24; 1…720, default 24). RiskSuspendAt is the score at
 	// or above which an agent is suspended automatically (0 = off).
@@ -389,6 +394,7 @@ func Load() (*Config, error) {
 	cfg.ApprovalGrace = time.Duration(intEnv("PAM_APPROVAL_GRACE_MIN", 5, &errs)) * time.Minute
 	cfg.ConfigReload = time.Duration(intEnv("PAM_CONFIG_RELOAD_SEC", 30, &errs)) * time.Second
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
+	cfg.AgentKeyMaxDays = intEnv("PAM_AGENT_KEY_MAX_DAYS", 0, &errs)
 	cfg.RiskWindowH = intEnv("PAM_RISK_WINDOW_H", 24, &errs)
 	cfg.RiskSuspendAt = intEnv("PAM_RISK_SUSPEND_AT", 0, &errs)
 	cfg.ReviewIdleDays = intEnv("PAM_REVIEW_IDLE_DAYS", 30, &errs)
@@ -483,6 +489,9 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.ApprovalTTL <= 0 {
 		errs = append(errs, errors.New("PAM_APPROVAL_TTL_MIN must be positive"))
+	}
+	if cfg.AgentKeyMaxDays < 0 || cfg.AgentKeyMaxDays > 3650 {
+		errs = append(errs, errors.New("PAM_AGENT_KEY_MAX_DAYS must be 0 (no ceiling) to 3650 days"))
 	}
 	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 || cfg.ConfigReload < 0 {
 		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS, PAM_APPROVAL_GRACE_MIN and PAM_CONFIG_RELOAD_SEC must not be negative"))
