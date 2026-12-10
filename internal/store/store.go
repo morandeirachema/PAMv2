@@ -2850,6 +2850,32 @@ type MFARescue struct {
 	UsedAt      *time.Time `json:"used_at,omitempty"`
 }
 
+// SSHLoginKey is a public key a person registered to sign in to the SSH
+// proxy with (PAMv2's Phase 12): an OpenSSH key or a FIDO2 security key
+// (sk-). PublicKey is the authorized_keys line; Fingerprint its SHA256.
+type SSHLoginKey struct {
+	ID          int64     `json:"id"`
+	Username    string    `json:"username"`
+	Name        string    `json:"name"`
+	Fingerprint string    `json:"fingerprint"`
+	PublicKey   string    `json:"public_key"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// SSHLoginKeyStore keeps the keys people sign in to the proxy with.
+type SSHLoginKeyStore interface {
+	// CreateSSHLoginKey inserts k, assigning ID and CreatedAt: its owner must
+	// be a users row (ErrNotFound), and a fingerprint anyone registered, or a
+	// name its owner used, is ErrConflict.
+	CreateSSHLoginKey(ctx context.Context, k *SSHLoginKey) error
+	// GetSSHLoginKeyByFingerprint returns the key of that fingerprint, or ErrNotFound.
+	GetSSHLoginKeyByFingerprint(ctx context.Context, fingerprint string) (*SSHLoginKey, error)
+	// ListSSHLoginKeys returns username's keys, oldest first.
+	ListSSHLoginKeys(ctx context.Context, username string) ([]SSHLoginKey, error)
+	// DeleteSSHLoginKey removes username's key of that id, or ErrNotFound.
+	DeleteSSHLoginKey(ctx context.Context, id int64, username string) error
+}
+
 // MFARememberStore keeps the browsers that may skip a second factor for a
 // while (PAMv2's Phase 12, PAM_MFA_REMEMBER_MIN).
 type MFARememberStore interface {
@@ -3076,6 +3102,7 @@ type Store interface {
 	PersonalTokenStore
 	MFARescueStore
 	MFARememberStore
+	SSHLoginKeyStore
 	SSHCertStore
 	KeyMaterialStore
 	SettingStore

@@ -228,6 +228,10 @@ type Config struct {
 	// session probes — the same instance handed to api.Options. nil refuses
 	// the probe@pamv1 request; it is enabled together with EndpointAgents.
 	ProbeHub *probe.Hub
+	// PublicKeyLogin accepts a person's registered SSH public key, or FIDO2
+	// security key (sk-), as their sign-in (PAM_PROXY_PUBLICKEY_LOGIN,
+	// PAMv2's Phase 12); the token as a password works either way.
+	PublicKeyLogin bool
 }
 
 // SessionForensics describes one finished interactive session to the
@@ -469,6 +473,12 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		p.log.Info("SSH targets routed through a jump host", "jump", cfg.Jump.Addr)
 	}
 	p.sshCfg = &ssh.ServerConfig{PasswordCallback: p.authenticate}
+	if cfg.PublicKeyLogin {
+		// A person's registered SSH or FIDO2 (sk-) key (PAMv2's Phase 12),
+		// beside the token as a password, which keeps working.
+		p.sshCfg.PublicKeyCallback = p.authenticateKey
+		p.log.Info("SSH public-key and FIDO2 (sk-) login is on (PAM_PROXY_PUBLICKEY_LOGIN)")
+	}
 	if p.banners.Has(banner.Login) {
 		// The pre-authentication banner (RFC 4252 §5.4): shown by every SSH
 		// client before the password prompt, in the deployment's default
@@ -567,6 +577,47 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 	// after running the source gates against the browser's real address. A
 	// terminal token arriving from anywhere else is a copy lifted from a URL,
 	// and is refused exactly as a viewer token is.
+	return p.admitPrincipal(c, principal)
+}
+
+// authenticateKey signs a person in by a public key they registered
+// (PAMv2's Phase 12): an OpenSSH key, or a FIDO2 security key (sk-), whose
+// presence the key's own signature attests. The SSH library verifies the
+// signature after this answers; this finds whose key it is, reads that
+// person's row now (auth.Resolver.PersonNamed: a lock or a deactivation
+// stops it), and admits them exactly as a token's principal is admitted. A
+// key nobody registered is not recorded: a client offers every key it holds
+// before it tries a password.
+func (p *Proxy) authenticateKey(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	if _, ok := endpointAgentLogin(c.User()); ok {
+		return nil, fmt.Errorf("PAMv2: an endpoint agent signs in with its key as a password")
+	}
+	ctx := context.Background()
+	k, err := p.store.GetSSHLoginKeyByFingerprint(ctx, ssh.FingerprintSHA256(key))
+	if err != nil {
+		return nil, fmt.Errorf("PAMv2: unknown key")
+	}
+	principal, err := p.resolver.PersonNamed(ctx, k.Username)
+	if err != nil {
+		remote := c.RemoteAddr().String()
+		p.log.Warn("public-key login refused", "user", k.Username, "key", k.Fingerprint, "remote", remote)
+		p.audit(ctx, k.Username, "proxy.auth_failed", "method:publickey key:"+k.Fingerprint+" remote:"+remote)
+		return nil, fmt.Errorf("PAMv2: authentication failed")
+	}
+	perms, err := p.admitPrincipal(c, principal)
+	if perms != nil {
+		perms.Extensions["auth_method"] = "publickey"
+		perms.Extensions["auth_key"] = k.Fingerprint
+	}
+	return perms, err
+}
+
+// admitPrincipal is authentication's second half, for whoever the first
+// resolved: a password's principal (authenticate) or, since PAMv2's Phase 12,
+// the owner of a registered public key (authenticateKey). Everything from
+// here on is the same for both: the narrow-scope refusals, a session-share
+// join, the login's target and options, per-session MFA.
+func (p *Proxy) admitPrincipal(c ssh.ConnMetadata, principal *auth.Principal) (*ssh.Permissions, error) {
 	serving := auth.ScopeNone
 	if principal.TerminalOnly && isLoopbackAddr(c.RemoteAddr()) {
 		serving = auth.ScopeTerminal

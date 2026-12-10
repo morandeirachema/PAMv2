@@ -3716,3 +3716,51 @@ func (s *PGStore) MFARemembered(ctx context.Context, username, tokenHash string,
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mfa_remembers WHERE token_hash = $1 AND username = $2 AND expires_at > $3)`, tokenHash, username, now.UTC()).Scan(&ok)
 	return ok, err
 }
+
+const sshLoginKeyColumns = `id, username, name, fingerprint, public_key, created_at`
+
+func scanSSHLoginKey(row pgx.Row) (store.SSHLoginKey, error) {
+	var k store.SSHLoginKey
+	err := row.Scan(&k.ID, &k.Username, &k.Name, &k.Fingerprint, &k.PublicKey, &k.CreatedAt)
+	return k, err
+}
+
+// CreateSSHLoginKey registers a person's key (PAMv2's Phase 12).
+func (s *PGStore) CreateSSHLoginKey(ctx context.Context, k *store.SSHLoginKey) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO ssh_login_keys (username, name, fingerprint, public_key) VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
+		k.Username, k.Name, k.Fingerprint, k.PublicKey).Scan(&k.ID, &k.CreatedAt)
+	switch pgCode(err) {
+	case pgUniqueViolation:
+		return store.ErrConflict
+	case "23503":
+		return store.ErrNotFound
+	}
+	return err
+}
+
+// GetSSHLoginKeyByFingerprint returns the key of that fingerprint.
+func (s *PGStore) GetSSHLoginKeyByFingerprint(ctx context.Context, fingerprint string) (*store.SSHLoginKey, error) {
+	k, err := scanSSHLoginKey(s.pool.QueryRow(ctx, `SELECT `+sshLoginKeyColumns+` FROM ssh_login_keys WHERE fingerprint = $1`, fingerprint))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, store.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &k, nil
+}
+
+// ListSSHLoginKeys returns one person's keys, oldest first.
+func (s *PGStore) ListSSHLoginKeys(ctx context.Context, username string) ([]store.SSHLoginKey, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+sshLoginKeyColumns+` FROM ssh_login_keys WHERE username = $1 ORDER BY id`, username)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.SSHLoginKey, error) { return scanSSHLoginKey(r) })
+}
+
+// DeleteSSHLoginKey removes one of a person's keys.
+func (s *PGStore) DeleteSSHLoginKey(ctx context.Context, id int64, username string) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM ssh_login_keys WHERE id = $1 AND username = $2`, id, username)
+}

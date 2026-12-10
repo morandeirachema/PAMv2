@@ -596,6 +596,14 @@ erDiagram
     ptr_time_Time RevokedAt
     string RevokedBy
   }
+  SSHLoginKey {
+    int64 ID
+    string Username
+    string Name
+    string Fingerprint
+    string PublicKey
+    time_Time CreatedAt
+  }
   SSOSubject {
     int64 ID
     string Username
@@ -816,7 +824,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 255 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 258 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -923,6 +931,9 @@ The 255 routes registered on the API mux, with the capability or guard each enfo
 | DELETE | `/api/me/login-sessions/{id}` | authenticated |
 | GET | `/api/me/recording-collections` | authenticated |
 | GET | `/api/me/recording-collections/{id}/recordings/{name}` | authenticated |
+| GET | `/api/me/ssh-keys` | authenticated |
+| POST | `/api/me/ssh-keys` | authenticated |
+| DELETE | `/api/me/ssh-keys/{id}` | authenticated |
 | GET | `/api/me/tokens` | authenticated |
 | POST | `/api/me/tokens` | authenticated |
 | DELETE | `/api/me/tokens/{id}` | authenticated |

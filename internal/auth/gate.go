@@ -265,3 +265,29 @@ func (r *Resolver) loginActive(ctx context.Context, s *store.Session) bool {
 	}
 	return true
 }
+
+// PersonNamed is the principal of the person whose local row is named name
+// (PAMv2's Phase 12), for a sign-in that proved who they are without a key
+// this resolver reads, such as a registered SSH public key at the proxy. The
+// row is read now, so a lock, a deactivation or a deletion stops it at once;
+// the principal carries the row's role, IP allowlist and device binding.
+func (r *Resolver) PersonNamed(ctx context.Context, name string) (*Principal, error) {
+	if r.dir == nil {
+		return nil, ErrUnauthorized
+	}
+	rows, err := r.dir.ListUsersNamed(ctx, name)
+	if err != nil {
+		return nil, ErrUnauthorized
+	}
+	now := r.clock()
+	u := rowFor(rows, name)
+	if u == nil || u.Username != name || refusedByRow(rows, now) || !u.Active || u.LockedAt(now) {
+		return nil, ErrUnauthorized
+	}
+	p, err := r.principalFor(ctx, u.Username, u.Role, false)
+	if err != nil {
+		return nil, ErrUnauthorized
+	}
+	p.IPAllowlist, p.DeviceFingerprint, p.Groups = u.IPAllowlist, u.DeviceFingerprint, u.Groups
+	return p, nil
+}

@@ -104,3 +104,48 @@ func mfaRememberContract(t *testing.T, st store.Store) {
 		}
 	}
 }
+
+// sshLoginKeyContract: a key is its owner's, unique by fingerprint across
+// everyone, found by it, listed and deleted by its owner only, and gone with
+// its owner.
+func sshLoginKeyContract(t *testing.T, st store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	stamp := itoa(time.Now().UnixNano())
+	who := &store.User{Username: "keys-" + stamp, Role: "user", Active: true, TokenHash: "keys-user-" + stamp}
+	if err := st.CreateUser(ctx, who); err != nil {
+		t.Fatal(err)
+	}
+	k := &store.SSHLoginKey{Username: who.Username, Name: "laptop", Fingerprint: "SHA256:fp-" + stamp, PublicKey: "ssh-ed25519 AAAA… laptop"}
+	if err := st.CreateSSHLoginKey(ctx, k); err != nil || k.ID == 0 {
+		t.Fatalf("CreateSSHLoginKey: %+v %v", k, err)
+	}
+	if err := st.CreateSSHLoginKey(ctx, &store.SSHLoginKey{Username: who.Username, Name: "other", Fingerprint: k.Fingerprint, PublicKey: "x"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a fingerprint twice: %v", err)
+	}
+	if err := st.CreateSSHLoginKey(ctx, &store.SSHLoginKey{Username: "nobody-" + stamp, Name: "n", Fingerprint: "SHA256:none-" + stamp, PublicKey: "x"}); err == nil {
+		t.Fatal("a key for nobody")
+	}
+	if got, err := st.GetSSHLoginKeyByFingerprint(ctx, k.Fingerprint); err != nil || got.Username != who.Username || got.ID != k.ID {
+		t.Fatalf("GetSSHLoginKeyByFingerprint: %+v %v", got, err)
+	}
+	if keys, err := st.ListSSHLoginKeys(ctx, who.Username); err != nil || len(keys) != 1 {
+		t.Fatalf("ListSSHLoginKeys: %+v %v", keys, err)
+	}
+	if err := st.DeleteSSHLoginKey(ctx, k.ID, "someone-else"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("another person deleted it: %v", err)
+	}
+	second := &store.SSHLoginKey{Username: who.Username, Name: "yubikey", Fingerprint: "SHA256:sk-" + stamp, PublicKey: "sk-ssh-ed25519@openssh.com AAAA…"}
+	if err := st.CreateSSHLoginKey(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteSSHLoginKey(ctx, k.ID, who.Username); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteUser(ctx, who.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetSSHLoginKeyByFingerprint(ctx, second.Fingerprint); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a deleted person's key: %v", err)
+	}
+}
