@@ -632,3 +632,12 @@ they were written with.
   case; the rows written before keep theirs.
 - **Grants and safe memberships typed in capitals** are stored in lower case. The advice to type
   them so is gone.
+
+## Phase 10: the merge reviewed
+
+- **`PAM_COMMAND_ALLOW_FILE` now binds the agent broker's `db_query`** in `pam-server`, as it binds
+  the server's database proxies: a statement it does not hold is refused and recorded as
+  `command.blocked` with `pattern:"not-allowed"`. A deployment with an allow-list made for its
+  people's SQL should check that it holds what its agents run.
+- **A target stopped for agents** is refused by the server's door at the moment it runs, not only
+  when the agent broker first looks.

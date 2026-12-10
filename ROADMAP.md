@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–9 are shipped. Phases 10–13 are planned.**
+**Phases 0–10 are shipped. Phases 11–13 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -858,7 +858,7 @@ names it was written with. `pam-server -one-name` lists the clashes and `-keep <
 resolves them, in one transaction. `TestOneNamePerPersonFromBefore` reads a database written at
 0081. (2) These documents; CX is struck.
 
-## Phase 10 — The merge reviewed ⬜
+## Phase 10 — The merge reviewed ✅
 
 PAMv1 called itself beta only after its roadmap was complete and self-audited. The merge
 reopened the server's store, sign-in and audit trail, and no review has read the seams it made.
@@ -875,6 +875,17 @@ reopened the server's store, sign-in and audit trail, and no review has read the
 - **Done when** the review is in `docs/SECURITY-GAPS.md` and `docs/AGENT-BROKER-SECURITY-GAPS.md`,
   dated, and every finding has a status. Leaving alpha stays the maintainer's decision; this
   phase gives it something to stand on.
+
+**As built (2026-12-10).** The review read nine seams (the server's agent door, the command guard
+across the halves, the one sign-in, `/agents/` behind the server's listener, the shared settings,
+key rotation, the one inventory, the one trail, `-merge-people`) and found four things. Two are
+fixed with tests: a person's stop of a target now holds at the server's door itself (DK), and the
+agent broker's `db_query` holds a statement to the server's command allow-list (DL). Two are open,
+each with what closing it takes: the bootstrap key's mode differs between the two doors (DM, the
+maintainer's decision, since it changes what a deployment's key does), and a KEK rotation takes
+`-rotate-kek` and `-rewrap` both (DN, failing closed). The review is in
+[the server's self-audit](docs/SECURITY-GAPS.md#the-merge-reviewed-2026-12-10-pamv2s-phase-10),
+pointed to from the agent broker's; the agent threat model gains the two door paths.
 
 ## Phase 11 — Keys that say what they are ⬜
 
@@ -986,6 +997,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 10 shipped: the merge reviewed; DK and DL fixed, DM and DN open. |
 | 2026-12-10 | Phase 9 shipped: one name per person; CX closed, no finding of the server's self-audit open. |
 | 2026-12-10 | Phase 8 shipped: one of each. Nine steps, as built under the phase; two seams left for Phase 10. |
 | 2026-12-09 | **Phases 8–13 planned**: one of each package (the end of rule 3), one name per person (CX), the merge reviewed, keys that say what they are, sign-in depth, one view of risk. |

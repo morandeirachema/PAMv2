@@ -12,6 +12,20 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 10: the merge reviewed (2026-12-10)
+
+A dated review of the seams the merge made, in
+[the server's self-audit](docs/SECURITY-GAPS.md#the-merge-reviewed-2026-12-10-pamv2s-phase-10).
+
+- **Fixed: a stop holds at the server's door.** A person's stop of a target for agents, placed
+  while a call was on its way to the server's door, now holds there too (DK).
+- **Fixed: the allow-list binds `db_query`.** In `pam-server` the server's
+  `PAM_COMMAND_ALLOW_FILE` binds the agent broker's `db_query` as it binds the server's database
+  proxies (DL).
+- **Open: the bootstrap key's mode** differs between the server's doors and the agent broker's
+  (DM), and **a KEK rotation takes two commands** (DN, failing closed); each says what closing
+  it takes.
+
 ### Phase 9: one name per person (2026-12-10)
 
 One person is one name, whichever door they sign in through, and the server's self-audit has no
