@@ -28,7 +28,10 @@
 
 ## Open findings
 
-None. CX, the last, was closed by PAMv2's Phase 9 (below, under fixed findings).
+| # | Finding | Why it matters | Status |
+|---|---|---|---|
+| DM | **The bootstrap key means two things in `pam-server`.** `PAM_API_KEY` is a permanent administrator at the server's doors, while the agent broker's doors, under its default `PAM_API_KEY_MODE=bootstrap`, refuse it once an administrator exists (2026-12-10 review of the merge). | One key, read once (Phase 7), grants less at one door than at the other: an operator who relies on the agent broker's refusal to retire the bootstrap key still holds a permanent administrator key at the server's door. Nothing is reached that the key's holder could not reach before the merge. | **Open.** Closing it is one decision: the server reads `PAM_API_KEY_MODE` too, so the key stops at both doors once an administrator exists. That changes what an existing deployment's key does, so it ships with a note in deploy/UPGRADING.md and a release, and it is the maintainer's to take. Until then: create an administrator, and unset `PAM_API_KEY`. |
+| DN | **A KEK rotation in `pam-server` takes two commands.** The server's `-rotate-kek` re-seals its tables (the one inventory's credentials, the shared key material), and only the agent broker's `-rewrap` re-seals its stored call outcomes and retained results (2026-12-10 review of the merge). | Fails closed: after only one of them, the start refuses on the tokens the other did not move (both halves check every token at start), so nothing opens under the wrong key, but the operator must know to run both. deploy/UPGRADING.md (Phase 3) says so. | **Open.** Closing it: `-rotate-kek` runs the agent broker's walk in the same run, so one command moves every token. |
 
 ## Accepted trade-offs
 
@@ -105,6 +108,26 @@ host to build and verify honestly; where an item overlaps, that list owns the de
   credentials.
 
 ## What the last review read
+
+### The merge, reviewed (2026-12-10, PAMv2's Phase 10)
+
+A review of what the merge built, once its seams stopped moving: the places where one half
+now relies on the other. Four findings, two fixed and two open (DK to DN above).
+
+| Seam | Read | Found |
+|---|---|---|
+| The server's agent door (`internal/api/agent_door.go`): `Reaches`, `Admit`, `AdmitIDs`, `UsableIDs`, `Exec` and the gates behind them | In full | DK, fixed: a stop placed between the agent broker's check and the door's run was not held |
+| The command guard across the two halves: the agent broker's `ssh_exec`, `winrm_exec` and `db_query` | In full | DL, fixed: `db_query` read the deny list only. `ssh_exec` and `winrm_exec` pass the server's door, which applies both lists |
+| The one sign-in: the agent broker's resolver (`api.NewResolver`, the door options of `internal/auth/gate.go`) beside the server's | In full | DM, open: the bootstrap key's mode differs between the two doors |
+| `/agents/` behind the server's listener | In full | Nothing: the mount sits under the server's whole chain (access log, source allowlist, security headers) and the agent broker's own authorisation |
+| The shared settings (`config.SharedSettings`, `takeShared`) | In full | Nothing: each is read once by the server and handed over, held by `TestTheSharedSettingsMeanOneThing` |
+| Key rotation: `-rotate-kek` and `-rewrap` over one database | In full | DN, open: one rotation, two commands (fails closed) |
+| The one inventory (`inventory.Over`, `MoveInventory`): who reaches what through it | Sampled: reach goes through the server's door when `pam-server` runs the agent broker, the only way it now runs | Nothing new |
+| The one trail (`trail.Open`, the joining row, the intent before the action) | Sampled: the joining row's verification (`auditchain.Joins`) and its tests | Nothing new |
+| `-merge-people` | Sampled: the consent digest and the refusal on a shared name | Nothing new |
+
+Since Phase 9 every person's name is stored in one spelling, so CX does not return through any of
+these seams.
 
 The latest review (2026-12-04 to 2026-12-06) was driven by questions, not by a walk through
 every file, and the next reviewer should know where it stopped.
@@ -228,6 +251,8 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 | CW | One account, as many PAMv2 users as ways to spell its name | fixed |
 | CZ | A lock, a deactivation and a deny rule were looked up by the exact spelling of a name | fixed |
 | DA | Four-eyes compared two names as text | fixed |
+| DK | A person's stop of a target for agents was read before the server's agent door was asked, and not again by the door: a stop placed in between did not hold for that call | fixed (PAMv2's Phase 10: `AgentDoor.Exec` refuses a stopped target; `TestTheAgentDoorKeepsTheServersGates`) |
+| DL | The server's command allow-list (`PAM_COMMAND_ALLOW_FILE`) did not bind the agent broker's `db_query` in `pam-server`, as it binds the server's database proxies | fixed (PAMv2's Phase 10: `cmdguard.Check` with the server's allow-list; `TestDBQueryHoldsTheServersAllowList`) |
 | CX | One person could still be two names in two places: an allow matched by the exact spelling, a second factor and a session limit per spelling | fixed (PAMv2's Phase 9: every sign-in source and every stored name in one spelling, migration 0083, `-one-name`) |
 | DB | A join took a sign-in that was only half done | fixed |
 | DC | A join was held to neither source-address list | fixed |
@@ -442,6 +467,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 10: the merge reviewed. DK and DL fixed, DM and DN open. |
 | 2026-12-10 | CX fixed by PAMv2's Phase 9: no finding is open. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-06 | Rewritten for PAMv2: open findings, accepted trade-offs, deferred capabilities and the last review's coverage in full; every fixed finding as one line of an index. The full text of each fixed finding is in git history. |

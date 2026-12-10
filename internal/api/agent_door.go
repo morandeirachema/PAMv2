@@ -201,6 +201,15 @@ func (d *AgentDoor) Exec(ctx context.Context, tool, agent, approvedBy string, ar
 	} else if !ok {
 		return nil, false, fmt.Errorf("agent not authorized for target %q", name)
 	}
+	// And a person's stop of the target for agents (PAMv2's Phase 10, finding
+	// DK): the agent broker reads it before it calls this door, and a stop
+	// placed in between must hold for this call too. A stopped target answers
+	// as one the agent may not reach.
+	if t, err := d.s.findTarget(ctx, name); err != nil {
+		return nil, false, err
+	} else if t == nil || t.DisabledAt != nil {
+		return nil, false, fmt.Errorf("agent not authorized for target %q", name)
+	}
 	p := agentPrincipal(agent)
 	ctx = withPrincipal(ctx, p)
 	if approvedBy != "" {

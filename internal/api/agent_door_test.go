@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/auth"
@@ -98,6 +99,20 @@ func TestTheAgentDoorKeepsTheServersGates(t *testing.T) {
 	}
 	if fake.gotPass != "vaulted-pw" || !strings.Contains(fmt.Sprint(data), "contoso") || strings.Contains(fmt.Sprint(data), "vaulted-pw") {
 		t.Fatalf("the vaulted secret was not injected, or came back: pass %q, data %v", fake.gotPass, data)
+	}
+
+	// A person's stop of the target for agents holds at the door itself
+	// (PAMv2's Phase 10, finding DK): the agent broker read it before it
+	// asked, and a stop placed since is not passed.
+	if err := st.DisableTarget(ctx, tid, time.Now(), "alice", "incident 7"); err != nil {
+		t.Fatal(err)
+	}
+	fake.gotCmd = ""
+	if _, err := exec("win-door", ""); err == nil || fake.gotCmd != "" {
+		t.Fatalf("a tool ran on a stopped target: %v (ran %q)", err, fake.gotCmd)
+	}
+	if err := st.EnableTarget(ctx, tid); err != nil {
+		t.Fatal(err)
 	}
 
 	// A target behind an access request: refused unless a person approved

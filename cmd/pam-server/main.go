@@ -1611,7 +1611,7 @@ func run() error {
 			return program.Run(ctx, agentCfg, program.Options{
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
-				Trail: trailSigners, SIEM: stream, Mount: agents.set,
+				Trail: trailSigners, SIEM: stream, Mount: agents.set, CommandAllow: cmdAllowGuard,
 			})
 		}, agentBrokerDone, errc, log)
 	}
