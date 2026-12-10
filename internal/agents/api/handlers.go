@@ -892,7 +892,8 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	if in.Owner == "" {
 		return nil, "", http.StatusBadRequest, "owner (an existing user) is required"
 	}
-	owner, err := s.store.GetUserByName(ctx, in.Owner)
+	// People are named canonically (PAMv2's Phase 9): so is an owner looked up.
+	owner, err := s.store.GetUserByName(ctx, auth.CanonicalName(in.Owner))
 	if err != nil {
 		return nil, "", http.StatusBadRequest, "owner must be an existing user"
 	}
@@ -1206,7 +1207,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "rng error")
 		return
 	}
-	u := store.User{Username: in.Username, Role: string(role), Groups: in.Groups, TokenHash: auth.TokenHash(token), TokenExpiresAt: s.tokenExpiry()}
+	u := store.User{Username: auth.CanonicalName(in.Username), Role: string(role), Groups: in.Groups, TokenHash: auth.TokenHash(token), TokenExpiresAt: s.tokenExpiry()}
 	if err := s.store.CreateUser(r.Context(), &u); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create user"))
 		return

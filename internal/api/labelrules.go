@@ -91,7 +91,7 @@ func (s *Server) createLabelRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "an allow rule with no permissions would grant nothing")
 		return
 	}
-	rule := store.LabelRule{Selector: sel.String(), SubjectType: in.SubjectType, Subject: in.Subject,
+	rule := store.LabelRule{Selector: sel.String(), SubjectType: in.SubjectType, Subject: subjectName(in.SubjectType, in.Subject),
 		Effect: effect, Permissions: perms, ExpiresAt: in.ExpiresAt, TimeFrame: frame,
 		CreatedBy: actorFrom(r.Context())}
 	if err := s.store.CreateLabelRule(r.Context(), &rule); err != nil {

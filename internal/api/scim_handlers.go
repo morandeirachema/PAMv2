@@ -366,7 +366,7 @@ func (s *Server) createScimUser(w http.ResponseWriter, r *http.Request, key *sto
 		scimWriteError(w, http.StatusBadRequest, merr.Error())
 		return
 	}
-	u := store.User{Username: in.UserName, Role: string(auth.RoleUser), ExternalID: in.ExternalID, TokenHash: hashHex(token), Manager: mgr}
+	u := store.User{Username: personName(in.UserName), Role: string(auth.RoleUser), ExternalID: in.ExternalID, TokenHash: hashHex(token), Manager: mgr}
 	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		scimStoreError(w, err)
 		return

@@ -131,7 +131,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "token generation failed")
 		return
 	}
-	u := store.User{Username: in.Username, Role: in.Role, IPAllowlist: in.IPAllowlist, DeviceFingerprint: in.DeviceFingerprint, SlackUserID: in.SlackUserID, Manager: in.Manager, TokenHash: hashHex(token), TokenExpiresAt: s.tokenExpiry(in.TokenTTLHours)}
+	u := store.User{Username: personName(in.Username), Role: in.Role, IPAllowlist: in.IPAllowlist, DeviceFingerprint: in.DeviceFingerprint, SlackUserID: in.SlackUserID, Manager: in.Manager, TokenHash: hashHex(token), TokenExpiresAt: s.tokenExpiry(in.TokenTTLHours)}
 	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		storeError(w, err)
 		return
@@ -476,6 +476,8 @@ func (s *Server) revokeLoginSessions(w http.ResponseWriter, r *http.Request) {
 	if !checkName(w, "username", in.Username) {
 		return
 	}
+	// Sessions are a person's under the canonical name (Phase 9).
+	in.Username = personName(in.Username)
 	all, err := s.store.ListSessions(r.Context())
 	if err != nil {
 		storeError(w, err)

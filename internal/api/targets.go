@@ -472,7 +472,7 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "rights: "+err.Error())
 		return
 	}
-	g := store.TargetGrant{TargetID: id, CredentialID: in.CredentialID, SubjectType: in.SubjectType, Subject: in.Subject, CreatedBy: actorFrom(r.Context()), ExpiresAt: in.ExpiresAt, TimeFrame: frame, Rights: rights,
+	g := store.TargetGrant{TargetID: id, CredentialID: in.CredentialID, SubjectType: in.SubjectType, Subject: subjectName(in.SubjectType, in.Subject), CreatedBy: actorFrom(r.Context()), ExpiresAt: in.ExpiresAt, TimeFrame: frame, Rights: rights,
 		Justification: in.Justification, Namespaces: in.Namespaces}
 	if err := s.store.CreateTargetGrant(r.Context(), &g); err != nil {
 		storeError(w, err)
@@ -482,7 +482,7 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 	if rights != "" {
 		rightsDetail = " rights:" + rights
 	}
-	s.audit(r.Context(), "grant.create", fmt.Sprintf("target:%d %s:%s", id, in.SubjectType, in.Subject)+credDetail+lifetimeDetail(in.ExpiresAt, frame)+rightsDetail)
+	s.audit(r.Context(), "grant.create", fmt.Sprintf("target:%d %s:%s", id, g.SubjectType, g.Subject)+credDetail+lifetimeDetail(in.ExpiresAt, frame)+rightsDetail)
 	writeJSON(w, http.StatusCreated, g)
 }
 

@@ -83,11 +83,11 @@ func GrantSubjects(p *Principal) []store.GrantSubject {
 	out := make([]store.GrantSubject, 0, len(roles)+1)
 	// An agent is named by an "agent" subject, a person by a "user" one
 	// (SubjectMatches).
-	self := "user"
+	self, name := "user", CanonicalName(p.Name)
 	if p.IsAgent() {
-		self = store.GrantSubjectAgent
+		self, name = store.GrantSubjectAgent, p.Name
 	}
-	out = append(out, store.GrantSubject{Type: self, Name: p.Name})
+	out = append(out, store.GrantSubject{Type: self, Name: name})
 	for _, r := range roles {
 		out = append(out, store.GrantSubject{Type: "role", Name: string(r)})
 	}

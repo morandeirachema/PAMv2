@@ -49,13 +49,13 @@ func (c *ChainAuthenticator) Authenticate(ctx context.Context, username, passwor
 	return nil, ErrUnauthorized
 }
 
-// CanonicalName is the one spelling of a name a person typed at a password
-// sign-in: lower-case, without surrounding spaces. A source that authenticates
-// against a directory or a server which compares names more loosely than byte
-// for byte (case, surrounding spaces) names its Principal with this, so that
-// one account is one PAMv1 user however it was typed. What PAMv1 keeps per user
-// is keyed by the name exactly: a second factor enrolled as "alice" does not
-// exist for "Alice".
+// CanonicalName is the one spelling of a person's name: lower-case, without
+// surrounding spaces. Since PAMv2's Phase 9 (finding CX) every sign-in source
+// names its Principal with it (a password typed at a directory, RADIUS, Entra,
+// OIDC, SAML) and every person's name is stored in it (a user row, a grant or
+// safe membership naming a user, a second factor, a session), so one person is
+// one name however a source spells them, and what is kept per person is found
+// by it. Migration 0082 renamed the rows stored before.
 func CanonicalName(typed string) string {
 	return strings.ToLower(strings.TrimSpace(typed))
 }

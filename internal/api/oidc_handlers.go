@@ -108,10 +108,13 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectPortal(w, r, "pam_error=no_role")
 		return
 	}
+	// One name per person (Phase 9): the provider's capitals are not kept,
+	// so this sign-in and a directory one name the same person the same way.
 	name := claims.PreferredUsername
 	if name == "" {
 		name = claims.Subject
 	}
+	name = auth.CanonicalName(name)
 	if s.signInNameRefused(r.Context(), name, "oidc", r.RemoteAddr) {
 		s.redirectPortal(w, r, "pam_error=invalid_name")
 		return

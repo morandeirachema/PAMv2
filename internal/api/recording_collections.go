@@ -235,6 +235,7 @@ func (s *Server) addRecordingCollectionMember(w http.ResponseWriter, r *http.Req
 	if !checkName(w, "username", in.Username) {
 		return
 	}
+	in.Username = personName(in.Username) // one name per person (Phase 9)
 	if err := s.store.AddRecordingCollectionMember(r.Context(), c.ID, in.Username, actorFrom(r.Context())); err != nil {
 		storeError(w, err)
 		return
@@ -256,6 +257,7 @@ func (s *Server) removeRecordingCollectionMember(w http.ResponseWriter, r *http.
 	if !checkName(w, "username", username) {
 		return
 	}
+	username = personName(username) // as it was added (Phase 9)
 	if err := s.store.RemoveRecordingCollectionMember(r.Context(), c.ID, username); err != nil {
 		storeError(w, err)
 		return

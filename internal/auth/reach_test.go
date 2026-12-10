@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"strings"
 	"sync"
 	"testing"
 
@@ -231,6 +232,8 @@ func TestReachReasons(t *testing.T) {
 func TestGrantSubjectsMatchesSubjectMatches(t *testing.T) {
 	ps := []*Principal{
 		{Name: "alice", Role: RoleUser},
+		// A name in capitals (Phase 9): emitted and matched canonical.
+		{Name: " Carol ", Role: RoleUser},
 		{Name: "multi", Role: RoleUser, Roles: []Role{RoleUser, RoleAuditor, RoleApprover}},
 		{Name: "profiled", Role: Role("custodian"), Caps: CapSet{CapConnect: true}},
 	}
@@ -242,6 +245,7 @@ func TestGrantSubjectsMatchesSubjectMatches(t *testing.T) {
 		}
 		for _, bad := range []store.GrantSubject{
 			{Type: "user", Name: p.Name + "x"},
+			{Type: "user", Name: strings.ToUpper(p.Name) + "Q"},
 			{Type: "role", Name: "nosuchrole"},
 			{Type: "group", Name: p.Name},
 		} {

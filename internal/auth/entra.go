@@ -150,11 +150,14 @@ func (a *EntraAuthenticator) Authenticate(ctx context.Context, username, passwor
 	// scope, upn is an optional claim) leaves only what was typed, and Entra
 	// accepts a UPN in any case: that one is made canonical, or each spelling
 	// would be a different PAMv1 user for the same account.
+	// Canonical either way (PAMv2's Phase 9): the token's own name keeps the
+	// tenant's capitals, which single sign-on and a password sign-in would
+	// otherwise spell two ways.
 	name := firstNonEmpty(claims.PreferredUsername, claims.UPN)
 	if name == "" {
-		name = CanonicalName(username)
+		name = username
 	}
-	return &Principal{Name: name, Role: role, Roles: roles}, nil
+	return &Principal{Name: CanonicalName(name), Role: role, Roles: roles}, nil
 }
 
 // roleFor maps the combined app-role and group claims to the primary role and the

@@ -118,6 +118,21 @@ func validPersonName(s string) error {
 	return nil
 }
 
+// personName is the spelling a person's name is stored in (PAMv2's Phase 9,
+// finding CX): auth.CanonicalName, the one every sign-in source names its
+// principal with, so a row written here is found by whoever that person signs
+// in as. It is applied after the name has passed validPersonName.
+func personName(s string) string { return auth.CanonicalName(s) }
+
+// subjectName is personName for an authorization subject: a "user" is a
+// person and stored canonical; a role or an agent keeps its own name.
+func subjectName(subjectType, subject string) string {
+	if subjectType == "user" {
+		return personName(subject)
+	}
+	return subject
+}
+
 // checkPersonName is checkName for a person's name.
 func checkPersonName(w http.ResponseWriter, field, value string) bool {
 	if err := validPersonName(value); err != nil {
