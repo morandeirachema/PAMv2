@@ -1,0 +1,70 @@
+package storetest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/morandeirachema/pamv2/internal/store"
+)
+
+// mfaRescueContract holds both backends to one behavior for rescue codes
+// (PAMv2's Phase 12): one for a person who exists; a waiting one approved
+// once; spent once, by its person, while unexpired, and never while waiting.
+func mfaRescueContract(t *testing.T, st store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	stamp := itoa(time.Now().UnixNano())
+	who := &store.User{Username: "rescue-" + stamp, Role: "user", Active: true, TokenHash: "rescue-user-" + stamp}
+	if err := st.CreateUser(ctx, who); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := st.CreateMFARescue(ctx, &store.MFARescue{Username: "nobody-" + stamp, RequestedBy: "ann", ExpiresAt: now.Add(time.Hour)}); err == nil {
+		t.Fatal("a rescue for nobody was created")
+	}
+	// Four-eyes: waiting, no code.
+	waiting := &store.MFARescue{Username: who.Username, RequestedBy: "ann", ExpiresAt: now.Add(time.Hour)}
+	if err := st.CreateMFARescue(ctx, waiting); err != nil || waiting.ID == 0 {
+		t.Fatalf("CreateMFARescue: %+v %v", waiting, err)
+	}
+	if ok, err := st.ConsumeMFARescue(ctx, who.Username, "", now); err != nil || ok {
+		t.Fatalf("a waiting rescue was spent: %v %v", ok, err)
+	}
+	if err := st.ApproveMFARescue(ctx, waiting.ID, "bob", "rescue-code-"+stamp, now); err != nil {
+		t.Fatalf("ApproveMFARescue: %v", err)
+	}
+	if err := st.ApproveMFARescue(ctx, waiting.ID, "cy", "rescue-again-"+stamp, now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("approved twice: %v", err)
+	}
+	if err := st.ApproveMFARescue(ctx, 99999999, "cy", "x", now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("approving no rescue: %v", err)
+	}
+	if ok, err := st.ConsumeMFARescue(ctx, "someone-else", "rescue-code-"+stamp, now); err != nil || ok {
+		t.Fatalf("another person spent it: %v %v", ok, err)
+	}
+	if ok, err := st.ConsumeMFARescue(ctx, who.Username, "rescue-code-"+stamp, now); err != nil || !ok {
+		t.Fatalf("its person spent it: %v %v", ok, err)
+	}
+	if ok, _ := st.ConsumeMFARescue(ctx, who.Username, "rescue-code-"+stamp, now); ok {
+		t.Fatal("a rescue was spent twice")
+	}
+	// Issued at once (no four-eyes), and expired.
+	late := &store.MFARescue{Username: who.Username, CodeHash: "rescue-late-" + stamp, RequestedBy: "ann", ApprovedBy: "ann", ExpiresAt: now.Add(time.Minute)}
+	if err := st.CreateMFARescue(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := st.ConsumeMFARescue(ctx, who.Username, late.CodeHash, now.Add(2*time.Minute)); ok {
+		t.Fatal("an expired rescue was spent")
+	}
+	list, err := st.ListMFARescues(ctx)
+	if err != nil || len(list) < 2 || list[0].ID < list[len(list)-1].ID {
+		t.Fatalf("ListMFARescues (newest first): %+v %v", list, err)
+	}
+	for _, r := range list {
+		if r.ID == waiting.ID && (r.UsedAt == nil || r.ApprovedBy != "bob") {
+			t.Fatalf("the spent rescue reads %+v", r)
+		}
+	}
+}

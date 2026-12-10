@@ -69,6 +69,7 @@ type Memstore struct {
 	approvalInvites  map[int64]store.ApprovalInvite
 	ssoSubjects      map[int64]store.SSOSubject
 	personalTokens   map[int64]store.PersonalToken
+	mfaRescues       map[int64]store.MFARescue
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
 	credGroups       map[int64]store.CredentialGroup
@@ -131,6 +132,7 @@ func New() *Memstore {
 		approvalInvites:  make(map[int64]store.ApprovalInvite),
 		ssoSubjects:      make(map[int64]store.SSOSubject),
 		personalTokens:   make(map[int64]store.PersonalToken),
+		mfaRescues:       make(map[int64]store.MFARescue),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
 		secretVersions:   make(map[int64]store.CredentialSecretVersion),
 		credGroups:       make(map[int64]store.CredentialGroup),
@@ -3935,4 +3937,76 @@ func (m *Memstore) TouchSession(_ context.Context, id int64, at time.Time) error
 	sess.LastUsedAt = &at
 	m.sessions[id] = sess
 	return nil
+}
+
+// CreateMFARescue inserts an administrator's rescue (PAMv2's Phase 12).
+func (m *Memstore) CreateMFARescue(_ context.Context, r *store.MFARescue) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.userNamedLocked(r.Username); !ok {
+		return store.ErrNotFound
+	}
+	for _, ex := range m.mfaRescues {
+		if r.CodeHash != "" && ex.CodeHash == r.CodeHash {
+			return store.ErrConflict
+		}
+	}
+	r.ID = m.id()
+	r.CreatedAt = time.Now().UTC()
+	r.ExpiresAt = r.ExpiresAt.UTC()
+	m.mfaRescues[r.ID] = *r
+	return nil
+}
+
+// ListMFARescues returns every rescue whose person still exists, newest first.
+func (m *Memstore) ListMFARescues(_ context.Context) ([]store.MFARescue, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []store.MFARescue{}
+	for _, r := range m.mfaRescues {
+		if _, ok := m.userNamedLocked(r.Username); ok {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+// ApproveMFARescue approves a waiting rescue and sets its code.
+func (m *Memstore) ApproveMFARescue(_ context.Context, id int64, approver, codeHash string, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.mfaRescues[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if r.CodeHash != "" || r.UsedAt != nil || !now.Before(r.ExpiresAt) {
+		return store.ErrConflict
+	}
+	for _, ex := range m.mfaRescues {
+		if ex.CodeHash == codeHash {
+			return store.ErrConflict
+		}
+	}
+	r.ApprovedBy, r.CodeHash = approver, codeHash
+	m.mfaRescues[id] = r
+	return nil
+}
+
+// ConsumeMFARescue spends a rescue in one step.
+func (m *Memstore) ConsumeMFARescue(_ context.Context, username, codeHash string, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if codeHash == "" {
+		return false, nil
+	}
+	for id, r := range m.mfaRescues {
+		if r.Username == username && r.CodeHash == codeHash && r.ApprovedBy != "" && r.UsedAt == nil && now.Before(r.ExpiresAt) {
+			at := now.UTC()
+			r.UsedAt = &at
+			m.mfaRescues[id] = r
+			return true, nil
+		}
+	}
+	return false, nil
 }

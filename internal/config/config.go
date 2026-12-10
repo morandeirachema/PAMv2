@@ -388,6 +388,10 @@ type Config struct {
 	// default, is no idle timeout; else 5 to 1440).
 	LoginTTLHours int
 	LoginIdleMin  int
+	// MFARescueFourEyes has a second administrator approve a second-factor
+	// rescue code before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's
+	// Phase 12; default false).
+	MFARescueFourEyes bool
 	// CheckoutMaxExtend (Phase 120, PAM_CHECKOUT_MAX_EXTEND_MIN, default 240)
 	// is the longest a checkout lease may run in total, measured from
 	// CheckedOutAt — the ceiling POST /api/checkouts/{id}/extend enforces, so
@@ -953,6 +957,7 @@ func Load() (*Config, error) {
 		PersonalTokenMaxDays: integer("PAM_PERSONAL_TOKEN_MAX_DAYS", 90),
 		LoginTTLHours:        integer("PAM_LOGIN_TTL_HOURS", 12),
 		LoginIdleMin:         integer("PAM_LOGIN_IDLE_MIN", 0),
+		MFARescueFourEyes:    boolean("PAM_MFA_RESCUE_FOUR_EYES", false),
 		CheckoutMaxExtend:    time.Duration(integer("PAM_CHECKOUT_MAX_EXTEND_MIN", 240)) * time.Minute,
 		ShareInviteTTL:       time.Duration(integer("PAM_SESSION_SHARE_INVITE_TTL_SEC", 900)) * time.Second,
 		ApprovalInviteTTL:    time.Duration(integer("PAM_APPROVAL_INVITE_TTL_MIN", 1440)) * time.Minute,

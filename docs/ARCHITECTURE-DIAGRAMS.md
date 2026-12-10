@@ -517,6 +517,15 @@ erDiagram
     bool Confirmed
     time_Time CreatedAt
   }
+  MFARescue {
+    int64 ID
+    string Username
+    string RequestedBy
+    string ApprovedBy
+    time_Time CreatedAt
+    time_Time ExpiresAt
+    ptr_time_Time UsedAt
+  }
   PersonalToken {
     int64 ID
     string Username
@@ -636,6 +645,7 @@ erDiagram
     ptr_int64 TargetID
     string Remote
     string UserAgent
+    ptr_time_Time LastUsedAt
   }
   SessionShareInvite {
     int64 ID
@@ -806,7 +816,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 252 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 255 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -918,6 +928,8 @@ The 252 routes registered on the API mux, with the capability or guard each enfo
 | DELETE | `/api/me/tokens/{id}` | authenticated |
 | DELETE | `/api/mfa` | authenticated |
 | GET | `/api/mfa` | authenticated |
+| GET | `/api/mfa-rescues` | CapManageUsers |
+| POST | `/api/mfa-rescues/{id}/approve` | CapManageUsers |
 | POST | `/api/mfa/enroll` | authenticated |
 | POST | `/api/mfa/recovery-codes` | authenticated |
 | POST | `/api/mfa/verify` | authenticated (rate-limited) |
@@ -1014,6 +1026,7 @@ The 252 routes registered on the API mux, with the capability or guard each enfo
 | PUT | `/api/users/{id}` | CapManageUsers |
 | DELETE | `/api/users/{id}/lock` | CapManageUsers |
 | POST | `/api/users/{id}/lock` | CapManageUsers |
+| POST | `/api/users/{id}/mfa/rescue` | CapManageUsers |
 | POST | `/api/users/{id}/token` | CapManageUsers |
 | POST | `/api/vendor-grants/{gid}/approve` | CapApprove |
 | POST | `/api/vendor-grants/{gid}/revoke` | CapManageTargets |

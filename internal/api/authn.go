@@ -121,6 +121,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A rescue code an administrator issued (PAMv2's Phase 12) stands in for
+	// a lost local second factor, once; RADIUS as the second factor is its
+	// own server's to recover.
+	if in.OTP != "" && !(rt.radius != nil && rt.radiusSecondFactor) && s.rescueSignIn(w, r, principal, in.OTP) {
+		return
+	}
 	switch {
 	case rt.radius != nil && rt.radiusSecondFactor:
 		// RADIUS as the second factor (Phase 269): the directory (or the

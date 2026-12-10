@@ -121,9 +121,10 @@ import (
 // SwapSetting, the compare-and-swap the one SIEM stream's lease and cursor use.
 // Phase 11 added PersonalTokenStore (5): the tokens a person makes for
 // themselves. Phase 12 added LoginSessionStore.TouchSession (1): a login's
-// last use, for its idle timeout.
+// last use, for its idle timeout; and MFARescueStore (4): administrators'
+// rescue codes for a lost second factor.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 272
+	const want = 276
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

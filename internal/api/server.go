@@ -407,6 +407,9 @@ type Options struct {
 	// LoginTTL is a portal login's lifetime (PAM_LOGIN_TTL_HOURS, PAMv2's
 	// Phase 12); 0 is the default, 12 h.
 	LoginTTL time.Duration
+	// MFARescueFourEyes has a second administrator approve a rescue code
+	// before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's Phase 12).
+	MFARescueFourEyes bool
 	// AirGap disables all outbound network calls (alert webhooks) for isolated
 	// OT/air-gapped deployments.
 	AirGap bool
@@ -599,6 +602,7 @@ type Server struct {
 	userTokenTTL       time.Duration
 	personalTokenDays  int
 	loginTTL           time.Duration
+	mfaRescueFourEyes  bool
 	sessionMFA         bool
 	shareSMTPAddr      string
 	shareSMTPFrom      string
@@ -897,6 +901,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		userTokenTTL:        opts.UserTokenTTL,
 		personalTokenDays:   opts.PersonalTokenMaxDays,
 		loginTTL:            opts.LoginTTL,
+		mfaRescueFourEyes:   opts.MFARescueFourEyes,
 		sessionMFA:          opts.SessionMFA,
 		shareGuestTTL:       opts.ShareGuestSessionTTL,
 		shareSMTPAddr:       opts.ShareSMTPAddr,
