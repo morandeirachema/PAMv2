@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,7 @@ func TestOneNamePerPersonFromBefore(t *testing.T) {
 	var subjects []string
 	rows, _ := db.Query(ctx, `SELECT subject FROM target_grants ORDER BY subject`)
 	subjects, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	slices.Sort(subjects) // byte order, whatever the database's collation
 	if err != nil || len(subjects) != 2 || subjects[0] != "Auditor-Team" || subjects[1] != "alice.smith@corp.example" {
 		t.Fatalf("grants after: %v %v (a role's name is not a person's and keeps its own)", subjects, err)
 	}
