@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -51,31 +53,11 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	since := time.Now().Add(-window)
-	events, err := s.store.ExportAudit(r.Context(), since, time.Time{})
+	events, reviewed, err := s.findings(r.Context(), since, r.URL.Query().Get("min_level"), filter)
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	findings := s.analytics.Score(events)
-	if minLevel := r.URL.Query().Get("min_level"); minLevel != "" {
-		want := analytics.LevelRank(minLevel)
-		filtered := findings[:0:0]
-		for _, f := range findings {
-			if analytics.LevelRank(f.Level) >= want {
-				filtered = append(filtered, f)
-			}
-		}
-		findings = filtered
-	}
-	// Each finding carries the review standing for its actor, if any (Phase
-	// 307). A review is an annotation: it was not consulted above, so it
-	// filters nothing and changes no score.
-	reviews, err := s.riskReviews(r.Context(), time.Now())
-	if err != nil {
-		storeError(w, err)
-		return
-	}
-	reviewed := filter.apply(withReviews(findings, reviews))
 	if r.URL.Query().Get("format") == "csv" {
 		// An export leaves PAMv1 for whoever it is sent to, so it is on the
 		// trail — the same report.view row the connections CSV writes.
@@ -95,9 +77,80 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"window_minutes": int(window.Minutes()),
 		"since":          since,
-		"scored_events":  len(events),
+		"scored_events":  events,
 		"findings":       reviewed,
 	})
+}
+
+// findings is the one engine's findings from since on, at or above
+// minLevel, with their review standing, filtered (PAMv2's Phase 13): what GET
+// /api/analytics/risk answers, and the administration MCP's findings tool.
+func (s *Server) findings(ctx context.Context, since time.Time, minLevel string, filter findingFilter) (int, []reviewedFinding, error) {
+	events, err := s.store.ExportAudit(ctx, since, time.Time{})
+	if err != nil {
+		return 0, nil, err
+	}
+	findings := s.analytics.Score(events)
+	if minLevel != "" {
+		want := analytics.LevelRank(minLevel)
+		filtered := findings[:0:0]
+		for _, f := range findings {
+			if analytics.LevelRank(f.Level) >= want {
+				filtered = append(filtered, f)
+			}
+		}
+		findings = filtered
+	}
+	// Each finding carries the review standing for its actor, if any (Phase
+	// 307). A review is an annotation: it was not consulted above, so it
+	// filters nothing and changes no score.
+	reviews, err := s.riskReviews(ctx, time.Now())
+	if err != nil {
+		return 0, nil, err
+	}
+	return len(events), filter.apply(withReviews(findings, reviews)), nil
+}
+
+// Insights is what the administration MCP reads of the server (PAMv2's Phase
+// 13): the one engine's findings and who holds the most privilege, read-only.
+// pam-server hands it to the agent broker it runs.
+func (s *Server) Insights() *Insights { return &Insights{s: s} }
+
+// Insights answers the administration MCP's two server tools.
+type Insights struct{ s *Server }
+
+// Findings is the findings over the analytics window, filtered as GET
+// /api/analytics/risk filters them (q holds the same parameters).
+func (in *Insights) Findings(ctx context.Context, q url.Values) (any, error) {
+	if in.s.analytics == nil {
+		return nil, errors.New("threat analytics is not enabled")
+	}
+	filter, err := parseFindingFilter(q)
+	if err != nil {
+		return nil, err
+	}
+	since := time.Now().Add(-in.s.analyticsWindow)
+	scored, reviewed, err := in.s.findings(ctx, since, q.Get("min_level"), filter)
+	if err != nil {
+		return nil, errors.New("audit log unavailable")
+	}
+	return map[string]any{"since": since, "scored_events": scored, "findings": reviewed}, nil
+}
+
+// Ranking is who holds the most privilege, people and agents, the top limit.
+func (in *Insights) Ranking(ctx context.Context, limit int) (any, error) {
+	if limit < 1 || limit > maxRankingLimit {
+		limit = defaultRankingLimit
+	}
+	ranked, err := in.s.rankPrivilege(ctx)
+	if err != nil {
+		return nil, errors.New("store error")
+	}
+	total := len(ranked)
+	if len(ranked) > limit {
+		ranked = ranked[:limit]
+	}
+	return map[string]any{"total": total, "subjects": ranked}, nil
 }
 
 // analyticsSignals is GET /api/analytics/signals (Phase 305): the catalog of

@@ -1623,6 +1623,7 @@ func run() error {
 				RiskEvents: func(ctx context.Context, since time.Time) ([]store.AuditEvent, error) {
 					return st.ExportAudit(ctx, since, time.Time{})
 				},
+				ServerInsights: handler.Insights(),
 			})
 		}, agentBrokerDone, errc, log)
 	}

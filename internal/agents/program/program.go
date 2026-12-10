@@ -146,6 +146,9 @@ type Options struct {
 	// is.
 	RiskEngine *analytics.Engine
 	RiskEvents func(ctx context.Context, since time.Time) ([]serverstore.AuditEvent, error)
+	// ServerInsights is the server's findings and privilege ranking, for the
+	// administration MCP (PAMv2's Phase 13).
+	ServerInsights api.ServerInsights
 	// Mount, when set, takes this program's console and administration API
 	// (PAMv2's Phase 7): pam-server serves them under /agents/ on its own
 	// listener, and this program's listener serves the agents' door, /mcp,
@@ -237,7 +240,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {
