@@ -48,11 +48,11 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 12 de 13 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 13 de 13 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
-  revisión del conjunto, claves que dicen lo que son e inicio de sesión a fondo. La fase 13 está
-  planificada: una sola vista del riesgo. La última versión es la v0.1.1, el programa único, firmada y atestiguada
+  revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo y una sola vista
+  del riesgo. No hay ninguna fase planificada. La última versión es la v0.1.1, el programa único, firmada y atestiguada
   ([changelog](CHANGELOG.md)): lleva las fases 2 a 7. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
@@ -271,7 +271,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 10 | **La fusión revisada.** Una autoauditoría fechada de las costuras que dejó la fusión | ✅ |
 | 11 | **Claves que dicen lo que son.** Claves de agente con prefijo, un límite a su vida, tokens que cada persona crea para sí | ✅ |
 | 12 | **Inicio de sesión a fondo.** Duración e inactividad de la sesión, una ventana para el segundo factor, recuperación del factor, claves SSH en el proxy | ✅ |
-| 13 | **Una vista del riesgo.** Personas y agentes ordenados juntos por privilegio, hallazgos filtrados, un motor de puntuación | Planificada |
+| 13 | **Una vista del riesgo.** Personas y agentes ordenados juntos por privilegio, hallazgos filtrados, un motor de puntuación | ✅ |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.
 

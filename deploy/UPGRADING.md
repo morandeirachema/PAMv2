@@ -661,3 +661,18 @@ Migrations 0085 to 0088 add a session's last use and three tables (rescue codes,
 browsers, people's SSH keys). To turn each on: `PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`,
 `PAM_MFA_REMEMBER_MIN`, `PAM_MFA_RESCUE_FOUR_EYES` (rescues themselves need no setting) and
 `PAM_PROXY_PUBLICKEY_LOGIN`; docs/ADMIN-GUIDE.md §7.2 says what each does.
+
+## Phase 13: one view of risk
+
+- **The agent broker's risk score is the one engine's.** Its scale changed: a denied call is 25
+  points (it was 2), a blocked command 25 (5), a failed call 5 (1), a rate or budget refusal 15, a
+  redaction 20, a first use 6; each signal is capped at 100; the levels are `low`, `medium` (25),
+  `high` (50) and `critical` (80) where they were `low`, `elevated` (10) and `high` (30). A
+  `PAM_RISK_SUSPEND_AT` chosen on the old scale must be set again: multiply by about five (two
+  denials, 4 before, are 50 now). Suspension reads the response score, which leaves out failed
+  sign-ins anyone can put on a name. `GET /api/risk`'s signals are the engine's
+  (`name`, `count`, `points`, `theme`, `attack`), not `action` and `weight`.
+- **The server's findings of agents roughly halve.** A brokered call's outcome was counted twice,
+  once from the chain and once from the trail; it is counted once. A finding about an agent that
+  sat at `high` may now read `medium`.
+- **Nothing else changes**: the new filters and the ranking only read.

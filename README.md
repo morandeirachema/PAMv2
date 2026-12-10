@@ -43,10 +43,10 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 12 of 13 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 13 of 13 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
-  say what they are, and sign-in depth. Phase 13 is planned: one view of risk. The
+  say what they are, sign-in depth, and one view of risk. No phase is planned. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -280,7 +280,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | ✅ |
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | ✅ |
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | ✅ |
-| 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | Planned |
+| 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | ✅ |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

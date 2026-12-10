@@ -5957,6 +5957,20 @@ curl -sX POST https://pam.example/api/analytics/reviews -H "X-API-Key: $KEY" \
   finding at its own score. The list is checked whole first — if it names you,
   repeats an actor, or names one with no finding now, nothing is recorded.
 
+**Filtering findings** (PAMv2's Phase 13). `GET /api/analytics/risk` (and its CSV) takes
+`actor`, `signal`, `theme`, `technique` (an ATT&CK technique; a sub-technique matches its parent),
+`tactic`, `nist` (a NIST SP 800-53 control) and `review` (`expected`, `investigating`,
+`confirmed`, `none`) beside `min_level`; `GET /api/analytics/signals` takes the catalog's. A
+playbook asks for its own: `?technique=T1078&review=none`. People's and AI agents' findings are one
+list, from one engine, and the administration MCP (`PAM_ADMIN_MCP`) reads them read-only as
+`pam___findings`.
+
+**Who holds the most privilege** (PAMv2's Phase 13): menu 48, or `GET /api/access/ranking`
+(`read_audit`, `?limit=` up to 500). People with a local row and AI agents in one list, ranked by
+administrative capabilities, critical targets, secrets they could take out as data, targets, and
+standing reach; each entry traced, target by target, to the grant, membership or bypass behind it
+(option 5 opens the reach review). The administration MCP reads it as `pam___privilege_ranking`.
+
 **Exporting findings.** Risk Analytics → **F9**, or
 `GET /api/analytics/risk?format=csv` (same `window_min` / `min_level`), gives
 one row per finding and signal: score and levels, the signal's count and
@@ -6173,6 +6187,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |
 | 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |
 | 2026-12-10 | Phase 11: tokens a person makes for themselves (menus 44, 45; `/api/me/tokens`, `/api/tokens`; `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes and the gitleaks rules. |
 | 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |

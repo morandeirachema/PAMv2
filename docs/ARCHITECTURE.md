@@ -154,7 +154,7 @@ flowchart TB
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
 | **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-server`, with `PAM_POLICY_FILE` set (`pam-broker` until Phase 7) |
-| **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (29 packages) |
+| **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (28 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
@@ -242,7 +242,7 @@ flowchart LR
                 subgraph root["Repository root"]
             rc["cmd/pam-server · cmd/pam-agent · cmd/archgen"]
             ri["internal/ · 58 packages<br/>the shared core: one of each since Phase 8"]
-            ai["internal/agents/ · the agent broker's 29 packages<br/>its own, and four layers"]
+            ai["internal/agents/ · the agent broker's 28 packages<br/>its own, and four layers"]
         end
     end
     rc --> ri
@@ -268,7 +268,8 @@ flowchart LR
   `auditchain` and `ocsf` (Phase 6), the server's own broker's `agentid`, `broker`, `mcp` and
   `policy` (Phase 5, the agent broker's), and in Phase 8 `alert`, `cmdguard` and `k8s` (the
   agent broker's webhook and client, the server's matcher), `auth`, `evidence`, `logging` and
-  `ratelimit`. The four that stay:
+  `ratelimit`; and in Phase 13 the two risk engines, where the server's `analytics` scores agents
+  too and `internal/agents/risk` is gone. The four that stay:
   - `internal/agents/api` is the agent broker's HTTP surface: the MCP door, its tools, approvals
     and its console's API under `/agents/`. It uses the server's resolver (`internal/auth`), its
     limiter and its rule for a client's address (`internal/ratelimit`), and the server's door for
@@ -363,6 +364,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 13: one risk engine; 28 of the agent broker's packages. |
 | 2026-12-10 | Phase 8, step 8: four package names are shared, each a layer and said why; the import rule names what the agent broker now imports; 29 of its packages; eight CI jobs. |
 | 2026-12-07 | Phase 7 shipped, step 5: `agentbroker/` is gone; the agent broker's documents are `AGENT-BROKER-*` here and its examples `deploy/agent-broker/`. |
 | 2026-12-07 | Phase 7, step 4: one binary. `pam-broker` is retired; the at-a-glance table says what the two halves share, the code map has no `agentbroker/cmd/`. |

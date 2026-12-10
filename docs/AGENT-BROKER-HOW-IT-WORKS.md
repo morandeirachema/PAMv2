@@ -85,7 +85,7 @@ are written on the standard library.
 | `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret, or from a vaulted refresh token |
 | `oauthlogin` | finds an upstream's authorization server and registers the agent broker with it as an OAuth client |
 | `signin` | The agent broker as an OpenID Connect relying party: a provider's discovery document, the authorization request, the code exchange |
-| `risk`, `review`, `evidence`, `ocsf`, `siem`, `alert`, `ratelimit` | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
+| `review`, `ocsf`, `siem` (and the root's `analytics`, `evidence`, `alert`, `ratelimit`) | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
 | `web` | the console: one embedded page in the AS/400 green-screen idiom |
 | `repodocs` | no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code |
 
@@ -1230,24 +1230,28 @@ stop is nobody's risk signal; and since the grants are checked first, a call by 
 held none is still `failed`, its own. The human who approves a parked call the stop refuses
 reads the record's reason, not the agent's.
 
-**Risk** (`internal/agents/risk`). Not a model: a weighted count of what the record already attributes
-to the agent over a rolling window (24 hours), so every point traces to rows.
+**Risk** (the one engine, `internal/analytics`, since PAMv2's Phase 13; this program's own scorer,
+`internal/agents/risk`, gave way to it). Not a model: the server's behavioural engine, which scores
+people and agents alike over a rolling window (24 hours) from what the record attributes to them,
+in `pam-server` the one trail, so every point traces to rows. Each signal is in its catalog, with a
+theme, the MITRE ATT&CK technique it is evidence of and the NIST controls it supports
+(`GET /api/analytics/signals` on the server). What an agent most often raises:
 
-| Signal | Counted from | Weight |
+| Signal | From | Points |
 |---|---|---|
-| `broker.tool_call.denied` | chain | 2 |
-| `broker.tool_call.failed` | chain | 1 |
-| `command.blocked`, `http.blocked`, `k8s.blocked` | trail | 5 each |
-| `agent.rate_limited` | trail | 3 |
-| `agent.budget_exhausted` | trail | 5 |
-| `broker.result.redacted` | trail | 4 |
-| `agent.first_use` | trail | 2 |
+| `command_blocked` | `broker.tool_call.denied`, `command.blocked`, `http.blocked`, `k8s.blocked` | 25 each |
+| `agent_limits` | `agent.rate_limited`, `agent.budget_exhausted` | 15 each |
+| `result_redacted` | `broker.result.redacted` | 20 each |
+| `first_use` | `agent.first_use` | 6 each |
+| `tool_failed` | `broker.tool_call.failed` | 5 each |
 
-A score of 10 is `elevated`, 30 is `high`. The score is always readable (`GET /api/risk`).
-Acting on it is the operator's choice: with `PAM_RISK_SUSPEND_AT` set, an agent whose score
-reaches the threshold is suspended automatically, its parked calls withdrawn, its delegations
-revoked, recorded under the actor `system`. When an administrator re-enables it, the window
-restarts from that moment, so it is judged on what it does next.
+A brokered call counts once, though its outcome is written to the chain and to the primary trail.
+Each signal is capped at 100; 25 is `medium`, 50 `high`, 80 `critical`. The score is always readable
+(`GET /api/risk`). Acting on it is the operator's choice: with `PAM_RISK_SUSPEND_AT` set, an agent
+whose response score (the score without the signals a stranger can pin on a name) reaches the
+threshold is suspended automatically, its parked calls withdrawn, its delegations revoked,
+recorded under the actor `system`. When an administrator re-enables it, the window restarts from
+that moment, so it is judged on what it does next.
 
 ## 14. Lifecycle and governance
 

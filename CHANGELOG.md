@@ -12,6 +12,22 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 13: one view of risk (2026-12-10)
+
+- **One engine scores people and agents.** The server's analytics takes the agent broker's
+  signals (`agent_limits`, `result_redacted`, `first_use`, `tool_failed`; `http.blocked` and
+  `k8s.blocked` as `command_blocked`), and the agent broker's scorer is gone. The agent broker's
+  `PAM_RISK_SUSPEND_AT` is on the engine's scale now (a denial is 25); see
+  [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-13-one-view-of-risk).
+- **Fixed:** a brokered call's outcome is written to the agent broker's chain and its trail, both in
+  the one trail, and the engine counted every agent's denials, failures and executed calls twice
+  since Phase 6. It counts a call once.
+- **Findings filtered** by actor, signal, theme, ATT&CK technique or tactic, NIST control and review
+  standing (`GET /api/analytics/risk`, `GET /api/analytics/signals`).
+- **Who holds the most privilege**, people and agents ranked together and traced to their grants:
+  `GET /api/access/ranking`, menu 48.
+- **The administration MCP reads both**, read-only: `pam___findings`, `pam___privilege_ranking`.
+
 ### Phase 12: sign-in depth (2026-12-10)
 
 Each is off, or as before, unless a deployment sets it.
