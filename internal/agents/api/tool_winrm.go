@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // winrmExecTool runs one command on a granted winrm target (Phase 41), in

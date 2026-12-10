@@ -22,7 +22,6 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
@@ -40,7 +39,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/web"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
-	serverauth "github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/vault"
@@ -483,7 +482,7 @@ func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler 
 func (s *Server) passesSourceGates(w http.ResponseWriter, r *http.Request, p *auth.Principal, ip string) bool {
 	reason, msg := "", ""
 	switch {
-	case !serverauth.IPAllowed(p.IPAllowlist, ip):
+	case !auth.IPAllowed(p.IPAllowlist, ip):
 		reason, msg = "source-ip-not-allowed", "your account may not connect from this network"
 	case s.opts.DeviceHeader != "" && p.DeviceFingerprint != "" && r.Header.Get(s.opts.DeviceHeader) != p.DeviceFingerprint:
 		reason, msg = "device-not-trusted", "this device is not enrolled for your account"

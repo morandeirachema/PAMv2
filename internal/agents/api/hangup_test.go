@@ -14,13 +14,13 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -148,7 +148,7 @@ func stackOver(t *testing.T, st store.Store, policyYAML string) (*httptest.Serve
 		t.Fatal(err)
 	}
 	b := broker.New(eng, broker.NewRegistry(), chain).WithApproval(st, v, 15*time.Minute)
-	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st),
+	s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st),
 		Broker: b, SessionKey: []byte("0123456789abcdef0123456789abcdef"), BudgetPerDay: 1000})
 	if err != nil {
 		t.Fatal(err)

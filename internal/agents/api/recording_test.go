@@ -17,7 +17,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
@@ -351,7 +350,7 @@ func TestSessionRecordingPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st),
+	s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st),
 		Broker: broker.New(eng, broker.NewRegistry(), chain), SessionKey: []byte("0123456789abcdef0123456789abcdef"), ResultRetention: time.Hour})
 	if err != nil {
 		t.Fatal(err)

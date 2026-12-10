@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/redact"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 func mkAgent(t *testing.T, st *memstore.Memstore, name, owner string, exp *time.Time) *store.AgentKey {

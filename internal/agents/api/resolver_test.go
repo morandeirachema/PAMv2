@@ -1,46 +1,50 @@
-package auth
+package api_test
+
+// The agent broker's resolver (PAMv2's Phase 8): the server's, as
+// api.NewResolver sets it for this program's doors. These were the tests of
+// internal/agents/auth, the shim it replaced.
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
-	serverauth "github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	servermem "github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 func TestMatrix(t *testing.T) {
 	cases := []struct {
-		role Role
-		cap  Capability
+		role auth.Role
+		cap  auth.Capability
 		want bool
 	}{
-		{RoleAdmin, CapManageUsers, true},
-		{RoleAdmin, CapCallTool, false},
-		{RoleApprover, CapApprove, true},
-		{RoleApprover, CapManageTargets, false},
-		{RoleAuditor, CapReadAudit, true},
-		{RoleAuditor, CapApprove, false},
-		{RoleAgent, CapCallTool, true},
-		{RoleAgent, CapReadAudit, false},
-		{RoleAgent, CapApprove, false},
+		{auth.RoleAdmin, auth.CapManageUsers, true},
+		{auth.RoleAdmin, auth.CapCallTool, false},
+		{auth.RoleApprover, auth.CapApprove, true},
+		{auth.RoleApprover, auth.CapManageTargets, false},
+		{auth.RoleAuditor, auth.CapReadAudit, true},
+		{auth.RoleAuditor, auth.CapApprove, false},
+		{auth.RoleAgent, auth.CapCallTool, true},
+		{auth.RoleAgent, auth.CapReadAudit, false},
+		{auth.RoleAgent, auth.CapApprove, false},
 	}
 	for _, c := range cases {
 		if got := c.role.Can(c.cap); got != c.want {
 			t.Errorf("%s.Can(%s) = %v, want %v", c.role, c.cap, got, c.want)
 		}
 	}
-	if _, err := ParseRole("agent"); err == nil {
+	if _, err := store.ParseHumanRole("agent"); err == nil {
 		t.Fatal("agent must not be provisionable as a human role")
 	}
-	if _, err := ParseRole("user"); err == nil {
+	if _, err := store.ParseHumanRole("user"); err == nil {
 		t.Fatal("the server's user role connects to targets; it must not be provisionable here")
 	}
 }
@@ -50,17 +54,17 @@ func TestMatrix(t *testing.T) {
 // it uses holds exactly the capabilities it checks that its own matrix gave,
 // written out here as it was, under the names its console and /api/me used.
 func TestOneVocabularyChangesNoRight(t *testing.T) {
-	before := map[Role][]Capability{
-		RoleAdmin:    {CapReadInventory, CapManageTargets, CapManageCredentials, CapManageAgents, CapManageUsers, CapReadAudit, CapApprove},
-		RoleApprover: {CapReadInventory, CapReadAudit, CapApprove},
-		RoleAuditor:  {CapReadInventory, CapReadAudit},
-		RoleAgent:    {CapReadInventory, CapCallTool},
+	before := map[auth.Role][]auth.Capability{
+		auth.RoleAdmin:    {auth.CapReadInventory, auth.CapManageTargets, auth.CapManageCredentials, auth.CapManageAgents, auth.CapManageUsers, auth.CapReadAudit, auth.CapApprove},
+		auth.RoleApprover: {auth.CapReadInventory, auth.CapReadAudit, auth.CapApprove},
+		auth.RoleAuditor:  {auth.CapReadInventory, auth.CapReadAudit},
+		auth.RoleAgent:    {auth.CapReadInventory, auth.CapCallTool},
 	}
-	names := map[Capability]string{
-		CapReadInventory: "read_inventory", CapManageTargets: "manage_targets",
-		CapManageCredentials: "manage_credentials", CapManageAgents: "manage_agents",
-		CapManageUsers: "manage_users", CapReadAudit: "read_audit", CapApprove: "approve",
-		CapCallTool: "call_tool",
+	names := map[auth.Capability]string{
+		auth.CapReadInventory: "read_inventory", auth.CapManageTargets: "manage_targets",
+		auth.CapManageCredentials: "manage_credentials", auth.CapManageAgents: "manage_agents",
+		auth.CapManageUsers: "manage_users", auth.CapReadAudit: "read_audit", auth.CapApprove: "approve",
+		auth.CapCallTool: "call_tool",
 	}
 	for role, held := range before {
 		for c := range names {
@@ -75,9 +79,9 @@ func TestOneVocabularyChangesNoRight(t *testing.T) {
 		}
 	}
 	// The types are the server's, so a role here is a role there.
-	var _ serverauth.Role = RoleAdmin
-	var _ serverauth.Capability = CapManageAgents
-	if !serverauth.RoleAdmin.Can(serverauth.CapManageAgents) {
+	var _ auth.Role = auth.RoleAdmin
+	var _ auth.Capability = auth.CapManageAgents
+	if !auth.RoleAdmin.Can(auth.CapManageAgents) {
 		t.Fatal("the server's admin must manage the agent broker's agents")
 	}
 }
@@ -85,18 +89,18 @@ func TestOneVocabularyChangesNoRight(t *testing.T) {
 func TestResolver(t *testing.T) {
 	st := memstore.New()
 	ctx := context.Background()
-	u := &store.User{Username: "alice", Role: "approver", Groups: []string{"sre-oncall"}, TokenHash: TokenHash("alice-token")}
+	u := &store.User{Username: "alice", Role: "approver", Groups: []string{"sre-oncall"}, TokenHash: auth.TokenHash("alice-token")}
 	if err := st.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)
 	}
-	r := NewResolver("bootstrap-key-0123456789", st)
+	r := api.NewResolver("bootstrap-key-0123456789", st)
 
 	p, err := r.Resolve(ctx, "bootstrap-key-0123456789")
 	if err != nil || !p.IsAdmin() || !p.Bootstrap {
 		t.Fatalf("bootstrap key: %+v %v", p, err)
 	}
 	p, err = r.Resolve(ctx, "alice-token")
-	if err != nil || p.Role != RoleApprover || p.Name != "alice" {
+	if err != nil || p.Role != auth.RoleApprover || p.Name != "alice" {
 		t.Fatalf("user token: %+v %v", p, err)
 	}
 	// A rule's approvers: admits roles and groups, never a person's name
@@ -114,18 +118,16 @@ func TestResolver(t *testing.T) {
 }
 
 // TestResolverKeepsNoBootstrapKey proves the resolver holds the bootstrap
-// key's digest and not the key: nothing it retains contains the key's text,
+// key's digest and not the key (the server's resolver, whose own tests check
+// the digest): nothing it retains contains the key's text,
 // and a presented key is still recognised exactly. Comparing the keys
 // themselves took a different time for a guess of the right length than for
 // one of the wrong length; two digests are always the same length.
 func TestResolverKeepsNoBootstrapKey(t *testing.T) {
 	const key = "bootstrap-key-0123456789"
-	r := NewResolver(key, nil)
-	if held := fmt.Sprintf("%+v %s", r, r.apiKeyHash); strings.Contains(held, key) {
+	r := api.NewResolver(key, nil)
+	if held := fmt.Sprintf("%+v", r); strings.Contains(held, key) {
 		t.Fatalf("the resolver still holds the bootstrap key in the clear: %q", held)
-	}
-	if len(r.apiKeyHash) != sha256.Size {
-		t.Fatalf("the resolver holds %d bytes for the key, want a SHA-256 digest", len(r.apiKeyHash))
 	}
 	ctx := context.Background()
 	if p, err := r.Resolve(ctx, key); err != nil || !p.Bootstrap {
@@ -142,7 +144,7 @@ func TestResolverKeepsNoBootstrapKey(t *testing.T) {
 		}
 	}
 	// No key configured: nothing is the bootstrap key, the empty string least of all.
-	if p, err := NewResolver("", nil).Resolve(ctx, ""); err == nil {
+	if p, err := api.NewResolver("", nil).Resolve(ctx, ""); err == nil {
 		t.Fatalf("a resolver with no bootstrap key accepted the empty key: %+v", p)
 	}
 }
@@ -158,16 +160,16 @@ func TestResolverIsTheServers(t *testing.T) {
 
 	// This program's own people.
 	own := memstore.New()
-	if err := own.CreateUser(ctx, &store.User{Username: "ada", Role: "approver", Groups: []string{"sre"}, TokenHash: TokenHash("ada-token")}); err != nil {
+	if err := own.CreateUser(ctx, &store.User{Username: "ada", Role: "approver", Groups: []string{"sre"}, TokenHash: auth.TokenHash("ada-token")}); err != nil {
 		t.Fatal(err)
 	}
-	r := NewResolver("bootstrap-key-0123456789", own)
+	r := api.NewResolver("bootstrap-key-0123456789", own)
 	p, err := r.Resolve(ctx, "ada-token")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var _ *serverauth.Principal = p
-	if p.Role != RoleApprover || !p.Can(CapApprove) || p.Can(CapManageAgents) || !slices.Equal(p.ApproverGroups(), []string{"approver", "sre"}) {
+	var _ *auth.Principal = p
+	if p.Role != auth.RoleApprover || !p.Can(auth.CapApprove) || p.Can(auth.CapManageAgents) || !slices.Equal(p.ApproverGroups(), []string{"approver", "sre"}) {
 		t.Fatalf("own person: %+v, approver groups %v", p, p.ApproverGroups())
 	}
 
@@ -175,11 +177,11 @@ func TestResolverIsTheServers(t *testing.T) {
 	srv := servermem.New()
 	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 	for _, u := range []serverstore.User{
-		{Username: "sam", Role: "admin", Active: true, TokenHash: TokenHash("sam-token")},
-		{Username: "off", Role: "admin", TokenHash: TokenHash("off-token")},
-		{Username: "lou", Role: "admin", Active: true, LockedReason: "left", LockedUntil: &future, TokenHash: TokenHash("lou-token")},
-		{Username: "old", Role: "admin", Active: true, TokenExpiresAt: &past, TokenHash: TokenHash("old-token")},
-		{Username: "pat", Role: "agent-keeper", Active: true, TokenHash: TokenHash("pat-token")},
+		{Username: "sam", Role: "admin", Active: true, TokenHash: auth.TokenHash("sam-token")},
+		{Username: "off", Role: "admin", TokenHash: auth.TokenHash("off-token")},
+		{Username: "lou", Role: "admin", Active: true, LockedReason: "left", LockedUntil: &future, TokenHash: auth.TokenHash("lou-token")},
+		{Username: "old", Role: "admin", Active: true, TokenExpiresAt: &past, TokenHash: auth.TokenHash("old-token")},
+		{Username: "pat", Role: "agent-keeper", Active: true, TokenHash: auth.TokenHash("pat-token")},
 	} {
 		if err := srv.CreateUser(ctx, &u); err != nil {
 			t.Fatal(err)
@@ -194,22 +196,22 @@ func TestResolverIsTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for scope, token := range map[string]string{
-		"": "full", serverauth.SessionScopeMFAPending: "mfa", serverauth.SessionScopeEnroll: "enroll",
-		serverauth.SessionScopeExtension: "ext", serverauth.SessionScopeWatch: "watch",
-		serverauth.SessionScopeBreakGlass: "glass", serverauth.SessionScopeRDP: "rdp",
+		"": "full", auth.SessionScopeMFAPending: "mfa", auth.SessionScopeEnroll: "enroll",
+		auth.SessionScopeExtension: "ext", auth.SessionScopeWatch: "watch",
+		auth.SessionScopeBreakGlass: "glass", auth.SessionScopeRDP: "rdp",
 	} {
-		if err := srv.CreateSession(ctx, &serverstore.Session{Username: "sam", Role: "admin", Scope: scope, TokenHash: TokenHash(token), ExpiresAt: future}); err != nil {
+		if err := srv.CreateSession(ctx, &serverstore.Session{Username: "sam", Role: "admin", Scope: scope, TokenHash: auth.TokenHash(token), ExpiresAt: future}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	r = NewResolver("bootstrap-key-0123456789", own).Over(srv, srv)
-	if p, err := r.Resolve(ctx, "sam-token"); err != nil || !p.IsAdmin() || !p.Can(CapManageAgents) {
+	r = api.NewResolver("bootstrap-key-0123456789", own).Over(srv, srv)
+	if p, err := r.Resolve(ctx, "sam-token"); err != nil || !p.IsAdmin() || !p.Can(auth.CapManageAgents) {
 		t.Fatalf("a server admin's token: %+v %v", p, err)
 	}
 	if p, err := r.Resolve(ctx, "full"); err != nil || p.Name != "sam" || !p.IsAdmin() {
 		t.Fatalf("a full session of the server's sign-in: %+v %v", p, err)
 	}
-	if p, err := r.Resolve(ctx, "pat-token"); err != nil || !p.Can(CapManageAgents) || p.Can(CapManageUsers) || p.IsAdmin() {
+	if p, err := r.Resolve(ctx, "pat-token"); err != nil || !p.Can(auth.CapManageAgents) || p.Can(auth.CapManageUsers) || p.IsAdmin() {
 		t.Fatalf("a custom profile's capabilities: %+v %v", p, err)
 	}
 	for _, refused := range []string{"off-token", "lou-token", "old-token", "mfa", "enroll", "ext", "watch", "glass", "rdp", "ada-token"} {

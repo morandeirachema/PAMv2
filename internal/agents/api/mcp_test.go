@@ -12,12 +12,12 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -67,7 +67,7 @@ func newMCPHarnessStore(t *testing.T, policyYAML string, tweak func(*api.Options
 	st := memstore.New()
 	b := newBrokerOver(t, st, policyYAML)
 	verifier := newVerifier(st)
-	resolver := auth.NewResolver(adminKey, st)
+	resolver := api.NewResolver(adminKey, st)
 	opts := api.Options{Version: "test", Agents: verifier, Broker: b, SessionKey: []byte("0123456789abcdef0123456789abcdef")}
 	if tweak != nil {
 		tweak(&opts)

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Human-in-the-loop (Phase 4, made replica-safe in Phase 9). A require_approval

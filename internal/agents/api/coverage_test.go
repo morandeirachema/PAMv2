@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
@@ -82,7 +81,7 @@ func TestSplitListeners(t *testing.T) {
 	v, _ := vault.New(mk)
 	st := memstore.New()
 	b := newBrokerOver(t, st, inventoryPolicy)
-	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "t", Agents: newVerifier(st), Broker: b, SplitMCP: true, SessionKey: []byte("0123456789abcdef0123456789abcdef")})
+	s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "t", Agents: newVerifier(st), Broker: b, SplitMCP: true, SessionKey: []byte("0123456789abcdef0123456789abcdef")})
 	if err != nil {
 		t.Fatal(err)
 	}

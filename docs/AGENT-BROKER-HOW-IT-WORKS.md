@@ -1527,7 +1527,7 @@ In this order, about a dozen files carry the whole mechanism:
 | Approval | `internal/agents/broker/park.go` (`park`, `Decide`, `Resume`), `internal/agents/api/tool_parked.go` |
 | The stops | `internal/agents/api/killswitch.go`, `internal/agents/api/target_stop.go` |
 | Policy | `internal/agents/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
-| Identity | `internal/agents/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/agents/auth/auth.go`; a proof by sign-in: `internal/agents/api/signin.go`, `internal/agents/signin/signin.go` |
+| Identity | `internal/agents/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/gate.go` and `internal/agents/api/resolver.go`; a proof by sign-in: `internal/agents/api/signin.go`, `internal/agents/signin/signin.go` |
 | The vault | `internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `internal/agents/program/rewrap.go` |
 | The record | `internal/auditchain/auditchain.go`, `internal/agents/store/actions.go` |
 | One tool, start to finish | `internal/agents/api/tool_ssh.go`, then `internal/agents/sshexec/sshexec.go` |

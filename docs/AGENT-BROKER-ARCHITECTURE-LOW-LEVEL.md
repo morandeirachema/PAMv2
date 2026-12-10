@@ -41,7 +41,6 @@ internal/agents/
     memstore/  # in-memory impl (tests, demo)                                       ✅
     pgstore/   # PostgreSQL impl + embedded versioned migrations                    ✅
     storetest/ # shared conformance suite run against both                          ✅
-  auth/        # roles, capabilities, Principal, Resolver (humans)                  ✅
   api/         # admin REST handlers, authz middleware, MCP wiring, tools           ✅ (admin REST; MCP in 2–5)
   agentid/     # agent identity: static keys -> Identity                            ✅
   policy/      # decision engine over caller + tool + args                          ✅
@@ -289,9 +288,11 @@ suite only). **storetest** (`storetest.Run(t, open)`) is the contract both imple
 
 ### 2.3 `auth` ✅
 
-Roles and capabilities are the server's (`internal/agents/auth`) since PAMv2's Phase 4: `Role` and
-`Capability` are its types, and its matrix (`Role.Can`) is the one checked here. This program
-provisions `admin`, `approver` and `auditor` (humans; `ParseRole`, which refuses the server's
+There is no `internal/agents/auth` since PAMv2's Phase 8: roles, capabilities, principals and the
+resolver are the server's `internal/auth`, which this program imports. Since Phase 4 `Role` and
+`Capability` were its types and its matrix (`Role.Can`) the one checked here; Phase 8 deleted
+the shim that renamed them and took the server's resolver itself. This program provisions
+`admin`, `approver` and `auditor` (humans; `store.ParseHumanRole`, which refuses the server's
 `user`: nobody connects through the agent broker) and meets `agent` (non-human; assigned only
 by `agentid`). The capabilities it checks: `read_inventory`, `manage_targets`,
 `manage_credentials`, `manage_agents`, `manage_users`, `read_audit`, `approve`, `call_tool`.
@@ -306,20 +307,23 @@ The matrix for these roles:
 
 `Principal` is the server's since PAMv2's Phase 4 (`Name`, `Role`, `Roles`, `Caps`, `Groups`,
 `Bootstrap`, the narrow scopes, `IPAllowlist`, `DeviceFingerprint`); `Can(cap)` and `IsAdmin()`
-are false for nil. `ApproverNames(p)` = name + every role or profile + groups, what a rule's
-`approvers:` was matched against here in Phase 4's second step; since its third the matching
-is the server's `ApproverGroups` (roles or profile, and groups; never the name).
-`Resolver.Resolve(ctx, key)` takes this program's bootstrap key itself (below) and resolves
-every other key with the server's `auth.Resolver`, over `OwnPeople` (this program's users, in
-the three roles it provisions, active and unrestricted) or, after `Over`, another directory and
-profile source; a principal of a narrow scope or of the break-glass key is refused. On
-PostgreSQL `program.Run` builds it over the server's store (`serverpg.Open`), so people,
-sign-in sessions and custom profiles are the server's. `CapsOf(role or profile)` is what one
-grants, for the server's rule that no one grants or manages more than they hold
-(`Principal.Covers`); `Accountable(name)` says whether a person of that name, whatever its case,
-is active and not locked; `Reserved(name)` holds the names no person or agent may take. It accepts the bootstrap
-`PAM_API_KEY` (constant-time compare → admin) or a per-user token looked up by SHA-256.
-`TokenHash(s)` is the one hashing function for every bearer the agent broker stores.
+are false for nil. A rule's `approvers:` is matched against the server's `ApproverGroups` (roles
+or profile, and groups; never the name). `api.NewResolver(apiKey, users)` is the server's
+`auth.Resolver` as this program's doors use it, with the door options of `internal/auth/gate.go`:
+the bootstrap key acts as `admin` (`NamedBootstrap`), only whole identities resolve
+(`WholeIdentitiesOnly`: a principal of a narrow scope, the break-glass key or its session is
+refused), people are read from `store.People(users)` (this program's users, in the three roles
+it provisions, active and unrestricted) or, after `Over`, another directory and profile source,
+and with `PAM_API_KEY_MODE=bootstrap` the bootstrap key stops once an administrator exists
+(`BootstrapOnly(api.BootstrapGate(st))`: the answer re-read every five seconds, a refusal written
+to the trail at most once a minute). On PostgreSQL `program.Run` builds it over the server's
+store (`serverpg.Open`), so people, sign-in sessions and custom profiles are the server's.
+`CapsOf(role or profile)` is what one grants, for the server's rule that no one grants or
+manages more than they hold (`Principal.Covers`); `Accountable(name)` says whether a person of
+that name, whatever its case, is active and not locked; `store.ReservedName(name)` holds the
+names no person or agent may take. The bootstrap `PAM_API_KEY` is compared in constant time over
+its SHA-256; a per-user token is looked up by SHA-256 (`auth.TokenHash`, the one hashing
+function for every bearer the agent broker stores).
 
 ### 2.4 `api` ✅ (admin REST; agent surface)
 

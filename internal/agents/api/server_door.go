@@ -4,9 +4,9 @@ import (
 	"context"
 	"slices"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // ServerDoor is the server's own door for an agent onto the inventory

@@ -17,7 +17,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
 	"github.com/morandeirachema/pamv2/internal/agents/httpexec"
@@ -29,6 +28,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // nameRE is the shape of a target or agent name. Lowercase, digits and hyphens
@@ -874,7 +874,7 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	// name was held to its shape and nothing else. So an agent takes neither
 	// a name that already means something nor a human's, and createUser
 	// refuses an agent's name, the other way round.
-	if auth.Reserved(in.Name) {
+	if store.ReservedName(in.Name) {
 		return nil, "", http.StatusBadRequest, "name is reserved"
 	}
 	switch _, err := s.store.GetUserByName(ctx, in.Name); {
@@ -1169,7 +1169,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "username must match ^[a-z0-9][a-z0-9._-]{0,62}$")
 		return
 	}
-	role, err := auth.ParseRole(in.Role)
+	role, err := store.ParseHumanRole(in.Role)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1177,7 +1177,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	// Names that already mean something are not usernames (gap G12): the
 	// bootstrap principal, the roles a policy's `approvers:` may name, the
 	// non-human role and the sweeper's actor.
-	if auth.Reserved(in.Username) {
+	if store.ReservedName(in.Username) {
 		writeError(w, http.StatusBadRequest, "username is reserved")
 		return
 	}

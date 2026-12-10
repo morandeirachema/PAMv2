@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
+	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 	serverauth "github.com/morandeirachema/pamv2/internal/auth"
@@ -31,7 +31,7 @@ func sharedPeopleDatabase(t *testing.T, server []serverstore.User, broker string
 		t.Fatal(err)
 	}
 	for _, u := range server {
-		u.TokenHash = auth.TokenHash(u.Username + "-token")
+		u.TokenHash = serverauth.TokenHash(u.Username + "-token")
 		if err := srv.CreateUser(ctx, &u); err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func countOf(t *testing.T, conn *pgx.Conn, q string, args ...any) int {
 // resolves the other's people with the rights the plan said.
 func TestPeopleMergeWithConsent(t *testing.T) {
 	ctx := context.Background()
-	h := auth.TokenHash
+	h := serverauth.TokenHash
 	dsn, conn := sharedPeopleDatabase(t,
 		[]serverstore.User{{Username: "sam", Role: "admin"}, {Username: "uma", Role: "user"}},
 		`('ada', 'admin', '{}', '`+h("ada-token")+`', '2026-01-02T03:04:05Z'),
@@ -91,7 +91,7 @@ func TestPeopleMergeWithConsent(t *testing.T) {
 	}
 
 	// The plan says who gains what, and moves no one.
-	o := pgstore.MergeOptions{Reserved: auth.Reserved}
+	o := pgstore.MergeOptions{Reserved: store.ReservedName}
 	plan, err := pgstore.MergePeople(ctx, dsn, "", o)
 	if err != nil || plan.Done || plan.Applied || len(plan.Stops) != 0 || len(plan.Digest) != 16 {
 		t.Fatalf("the plan: %+v %v", plan, err)
@@ -164,16 +164,16 @@ func TestPeopleMergeWithConsent(t *testing.T) {
 	if p, err := serverSide.Resolve(ctx, "ada-token"); err != nil || !p.IsAdmin() {
 		t.Fatalf("the server resolves ada: %+v %v", p, err)
 	}
-	brokerSide := auth.NewResolver("", st).Over(srv, srv)
+	brokerSide := apiResolver(srv)
 	if p, err := brokerSide.Resolve(ctx, "sam-token"); err != nil || !p.IsAdmin() {
 		t.Fatalf("the agent broker resolves sam: %+v %v", p, err)
 	}
-	if p, err := brokerSide.Resolve(ctx, "bob-token"); err != nil || p.Role != auth.RoleApprover || !slices.Equal(p.ApproverGroups(), []string{"approver", "sre"}) {
+	if p, err := brokerSide.Resolve(ctx, "bob-token"); err != nil || p.Role != serverauth.RoleApprover || !slices.Equal(p.ApproverGroups(), []string{"approver", "sre"}) {
 		t.Fatalf("the agent broker resolves bob: %+v %v", p, err)
 	}
 
 	// Done is done: a second run says so, and moves nothing.
-	if again, err := pgstore.MergePeople(ctx, dsn, "", pgstore.MergeOptions{Reserved: auth.Reserved}); err != nil || !again.Done {
+	if again, err := pgstore.MergePeople(ctx, dsn, "", pgstore.MergeOptions{Reserved: store.ReservedName}); err != nil || !again.Done {
 		t.Fatalf("a second run: %+v %v", again, err)
 	}
 }
@@ -186,7 +186,7 @@ func TestPeopleMergeWithConsent(t *testing.T) {
 // agent broker's groups and proofs.
 func TestAPersonInBothStopsTheMerge(t *testing.T) {
 	ctx := context.Background()
-	h := auth.TokenHash
+	h := serverauth.TokenHash
 	dsn, conn := sharedPeopleDatabase(t,
 		[]serverstore.User{{Username: "Cy", Role: "user"}, {Username: "agent", Role: "auditor"}, {Username: "bot", Role: "auditor"}},
 		`('cy', 'approver', '{dba}', '`+h("cy-broker-token")+`', now())`)
@@ -198,7 +198,7 @@ func TestAPersonInBothStopsTheMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	o := pgstore.MergeOptions{Reserved: auth.Reserved}
+	o := pgstore.MergeOptions{Reserved: store.ReservedName}
 	plan, err := pgstore.MergePeople(ctx, dsn, "", o)
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestAPersonInBothStopsTheMerge(t *testing.T) {
 	if _, err := conn.Exec(ctx, `UPDATE public.users SET username = username || '-ops' WHERE username IN ('agent', 'bot')`); err != nil {
 		t.Fatal(err)
 	}
-	o = pgstore.MergeOptions{Reserved: auth.Reserved, Same: []string{"cy"}}
+	o = pgstore.MergeOptions{Reserved: store.ReservedName, Same: []string{"cy"}}
 	plan, err = pgstore.MergePeople(ctx, dsn, "", o)
 	if err != nil || len(plan.Stops) != 0 {
 		t.Fatalf("the plan once settled: %+v %v", plan, err)
@@ -265,17 +265,17 @@ func TestPeopleFromScratch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	r := auth.NewResolver("", st).Over(srv, srv)
-	if err := st.CreateUser(ctx, &store.User{Username: "dee", Role: "auditor", Groups: []string{"ops"}, TokenHash: auth.TokenHash("dee-token")}); err != nil {
+	r := apiResolver(srv)
+	if err := st.CreateUser(ctx, &store.User{Username: "dee", Role: "auditor", Groups: []string{"ops"}, TokenHash: serverauth.TokenHash("dee-token")}); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := srv.ListUsersNamed(ctx, "dee"); err != nil || len(rows) != 1 || !slices.Equal(rows[0].Groups, []string{"ops"}) {
 		t.Fatalf("the server's table holds dee: %+v %v", rows, err)
 	}
-	if p, err := r.Resolve(ctx, "dee-token"); err != nil || p.Role != auth.RoleAuditor {
+	if p, err := r.Resolve(ctx, "dee-token"); err != nil || p.Role != serverauth.RoleAuditor {
 		t.Fatalf("dee resolves: %+v %v", p, err)
 	}
-	if plan, err := pgstore.MergePeople(ctx, dsn, "", pgstore.MergeOptions{Reserved: auth.Reserved}); err != nil || !plan.Done {
+	if plan, err := pgstore.MergePeople(ctx, dsn, "", pgstore.MergeOptions{Reserved: store.ReservedName}); err != nil || !plan.Done {
 		t.Fatalf("nothing to merge: %+v %v", plan, err)
 	}
 }
@@ -332,7 +332,7 @@ func TestTheServersSignInsAreProofsHere(t *testing.T) {
 // A key this program would not have made stops the move, naming it.
 func TestTheServersAgentKeysJoinTheAgentBroker(t *testing.T) {
 	ctx := context.Background()
-	h := auth.TokenHash
+	h := serverauth.TokenHash
 	dsn := scratchDatabase(t)
 	srv, err := serverpg.Open(ctx, dsn)
 	if err != nil {
@@ -403,4 +403,10 @@ func TestTheServersAgentKeysJoinTheAgentBroker(t *testing.T) {
 		}
 		t.Fatalf("a key with no owner moved: %v", err)
 	}
+}
+
+// apiResolver is the agent broker's resolver over the server's people, as
+// program.Run builds it on PostgreSQL.
+func apiResolver(srv *serverpg.PGStore) *serverauth.Resolver {
+	return api.NewResolver("", nil).Over(srv, srv)
 }

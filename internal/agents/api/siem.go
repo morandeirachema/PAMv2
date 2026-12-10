@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // siemRoutes serves the SIEM export's state (Phase 39) on the administration

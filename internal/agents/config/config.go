@@ -27,6 +27,13 @@ import (
 
 // Config is the flat, fully-parsed runtime configuration. The table of every
 // variable, default and meaning lives in docs/ARCHITECTURE-LOW-LEVEL.md §4.
+// The two PAM_API_KEY_MODE values (Phase 29): the bootstrap key mints the
+// first administrator and then stops working, or it stays one.
+const (
+	APIKeyModeBootstrap = "bootstrap"
+	APIKeyModeAlways    = "always"
+)
+
 type Config struct {
 	// ListenAddr serves the administration REST API and the console, and — when
 	// MCPAddr is empty — the MCP front door too.
@@ -314,7 +321,7 @@ func Load() (*Config, error) {
 		MasterKey:          strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
 		KEK:                kekOptions(),
 		APIKey:             strings.TrimSpace(os.Getenv("PAM_API_KEY")),
-		APIKeyMode:         strings.ToLower(envOr("PAM_API_KEY_MODE", "bootstrap")),
+		APIKeyMode:         strings.ToLower(envOr("PAM_API_KEY_MODE", APIKeyModeBootstrap)),
 		PolicyFile:         strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
 		CommandDenyFile:    strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
 		RedactFile:         strings.TrimSpace(os.Getenv("PAM_REDACT_FILE")),
@@ -456,7 +463,7 @@ func validate(cfg *Config) []error {
 	if err := serverconfig.ValidateBootstrapAPIKey(cfg.APIKey, cfg.DatabaseURL); err != nil {
 		errs = append(errs, err)
 	}
-	if cfg.APIKeyMode != "bootstrap" && cfg.APIKeyMode != "always" {
+	if cfg.APIKeyMode != APIKeyModeBootstrap && cfg.APIKeyMode != APIKeyModeAlways {
 		errs = append(errs, fmt.Errorf("PAM_API_KEY_MODE must be bootstrap or always, got %q", cfg.APIKeyMode))
 	}
 	if cfg.MCPEnabled() && cfg.PolicyFile == "" {
