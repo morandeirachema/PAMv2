@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -154,7 +154,7 @@ flowchart TB
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
 | **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-server`, with `PAM_POLICY_FILE` set (`pam-broker` until Phase 7) |
-| **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (35 packages) |
+| **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (29 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
@@ -241,8 +241,8 @@ flowchart LR
     subgraph module["Go module github.com/morandeirachema/pamv2"]
                 subgraph root["Repository root"]
             rc["cmd/pam-server · cmd/pam-agent · cmd/archgen"]
-            ri["internal/ · the server's 57 packages<br/>the shared core grows here"]
-            ai["internal/agents/ · the agent broker's 35 packages<br/>only shrinks"]
+            ri["internal/ · 58 packages<br/>the shared core: one of each since Phase 8"]
+            ai["internal/agents/ · the agent broker's 29 packages<br/>its own, and four layers"]
         end
     end
     rc --> ri
@@ -258,15 +258,32 @@ flowchart LR
   how it comes to serve the agent broker; the shared core still grows in the server's packages,
   and the agent broker's only shrink as each merges with the server's of the same purpose. The
   agent broker imports the server's `internal/vault` (Phase 2), `internal/store/pgstore`'s
-  migration runner (Phase 3) and `internal/auth` (Phase 4).
-- **Fourteen packages have the same name in both trees**, and no file is identical: `agentid`,
-  `alert`, `api`, `auth`, `broker`, `cmdguard`, `config`, `k8s`, `logging`, `mcp`, `policy`,
-  `ratelimit`, `store`, `web`. Each phase of the roadmap keeps the stronger of a pair and deletes
-  the other: `vault` was the first, and Phase 2 kept the server's; `auditchain` the second, and
-  Phase 6 kept the agent broker's; `ocsf` the third, which Phase 6 made one with both programs'
-  rules.
-- **One CI**, twelve jobs: the server's seven and the agent broker's five, with the module-wide
-  gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
+  migration runner (Phase 3), `internal/auth` (Phase 4, directly since Phase 8) and, since
+  Phase 8, `internal/alert`, `internal/cmdguard`, `internal/k8s`, `internal/logging` and
+  `internal/ratelimit`. Nothing under `internal/` outside `internal/agents/` imports the agent
+  broker's packages; only `cmd/pam-server` does.
+- **Four package names are in both trees, and they are layers, not copies** (Phase 8;
+  `TestOnlyTheLayersShareAName` in `internal/releasedocs` fails on a fifth). Every other pair was
+  merged, the stronger kept and the weaker deleted: `vault` (Phase 2, the server's),
+  `auditchain` and `ocsf` (Phase 6), the server's own broker's `agentid`, `broker`, `mcp` and
+  `policy` (Phase 5, the agent broker's), and in Phase 8 `alert`, `cmdguard` and `k8s` (the
+  agent broker's webhook and client, the server's matcher), `auth`, `evidence`, `logging` and
+  `ratelimit`. The four that stay:
+  - `internal/agents/api` is the agent broker's HTTP surface: the MCP door, its tools, approvals
+    and its console's API under `/agents/`. It uses the server's resolver (`internal/auth`), its
+    limiter and its rule for a client's address (`internal/ratelimit`), and the server's door for
+    `ssh_exec` and `winrm_exec`; none of its routes is the server's.
+  - `internal/agents/store` is the agent broker's schema: agents, grants to agents, parked calls,
+    the chain, runs, budgets and the rest of its tables, in a schema of their own in the one
+    database (Phase 3). Its credential and key-material AAD formats and its audit page are the
+    server's (`internal/store`), defined once.
+  - `internal/agents/config` is the agent broker's own settings (`PAM_POLICY_FILE`, the MCP
+    door, approvals, SIEM, OAuth, …); the settings both halves read are read once by the server's
+    and handed over (`config.SharedSettings`, Phase 7).
+  - `internal/agents/web` is the agent broker's console screens, served by `pam-server` under
+    `/agents/` behind the one sign-in (Phase 7).
+- **One CI**, eight jobs since Phase 7 folded the agent broker's five into the module's, with the
+  module-wide gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
 
 The server's packages are mapped in its
 [low-level architecture](ARCHITECTURE-LOW-LEVEL.md#2-package-contracts) and drawn, from the code,
@@ -346,6 +363,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 8, step 8: four package names are shared, each a layer and said why; the import rule names what the agent broker now imports; 29 of its packages; eight CI jobs. |
 | 2026-12-07 | Phase 7 shipped, step 5: `agentbroker/` is gone; the agent broker's documents are `AGENT-BROKER-*` here and its examples `deploy/agent-broker/`. |
 | 2026-12-07 | Phase 7, step 4: one binary. `pam-broker` is retired; the at-a-glance table says what the two halves share, the code map has no `agentbroker/cmd/`. |
 | 2026-12-07 | Phase 6 shipped: one audit trail; `evidence` moves to the root (58 packages of the server's, 35 of the agent broker's). |

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -494,29 +493,11 @@ func (s *Server) passesSourceGates(w http.ResponseWriter, r *http.Request, p *au
 	return false
 }
 
-// clientIP is the address the failed-authentication limiter keys on: the TCP
-// peer, or — behind TrustedProxyHops reverse proxies you control — the entry
-// that many hops from the end of X-Forwarded-For, so a client cannot choose
-// its own key by adding entries.
+// clientIP is the address the failed-authentication limiter and the source
+// gates key on: ratelimit.ClientIP over TrustedProxyHops, the server's rule
+// too (PAMv2's Phase 8).
 func (s *Server) clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if hops := s.opts.TrustedProxyHops; hops > 0 {
-		var entries []string
-		for _, h := range r.Header.Values("X-Forwarded-For") {
-			for _, e := range strings.Split(h, ",") {
-				if e = strings.TrimSpace(e); e != "" {
-					entries = append(entries, e)
-				}
-			}
-		}
-		if len(entries) >= hops {
-			return entries[len(entries)-hops]
-		}
-	}
-	return host
+	return ratelimit.ClientIP(r, s.opts.TrustedProxyHops)
 }
 
 // logRequests writes one operational log line per request. Never the body,

@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/morandeirachema/pamv2/internal/auditfmt"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
@@ -75,42 +74,9 @@ func (s *Server) authFailed(w http.ResponseWriter, r *http.Request, surface, msg
 // per package that remembered to write it.
 func auditField(s string, limit int) string { return auditfmt.Field(s, limit) }
 
-// clientIP resolves the address the rate limiter keys on. With no trusted proxy
-// (trustedProxyHops==0) it uses the direct RemoteAddr, so a spoofed
-// X-Forwarded-For can never evade throttling. With N trusted hops it takes the
-// (N+1)-th address from the right of X-Forwarded-For — the client as seen by the
-// outermost hop WE control — so per-IP throttling still works behind a
-// TLS-terminating reverse proxy without trusting attacker-supplied header entries.
+// clientIP resolves the address the rate limiter and the IP allowlist key on:
+// ratelimit.ClientIP over the trusted proxy hops, the one rule both halves
+// read (PAMv2's Phase 8).
 func (s *Server) clientIP(r *http.Request) string {
-	direct := ratelimit.Host(r.RemoteAddr)
-	if s.trustedProxyHops <= 0 {
-		return direct
-	}
-	// Every X-Forwarded-For LINE, joined in order (Phase 290). A header may
-	// arrive as several lines, and a proxy that adds its own line rather than
-	// appending to the client's (HAProxy's `option forwardfor`) puts the
-	// address it saw on the LAST one. Header.Get returns only the first line —
-	// the one the client wrote — so reading it trusted exactly the entry this
-	// function exists to skip: a spoofed line passed a user's IP allowlist and
-	// bought a fresh rate-limit window per request. RFC 9110 §5.3 makes the
-	// lines equivalent to one comma-joined value, which is what is walked.
-	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-	if strings.TrimSpace(xff) == "" {
-		return direct
-	}
-	parts := strings.Split(xff, ",")
-	// The rightmost entry is the address the nearest proxy saw; walk left past the
-	// hops we trust to reach the real client. Clamp to the first entry if the chain
-	// is shorter than the configured trust depth (a truncated/short header).
-	idx := len(parts) - s.trustedProxyHops
-	if idx < 0 {
-		idx = 0
-	}
-	if idx > len(parts)-1 {
-		idx = len(parts) - 1
-	}
-	if ip := strings.TrimSpace(parts[idx]); ip != "" {
-		return ip
-	}
-	return direct
+	return ratelimit.ClientIP(r, s.trustedProxyHops)
 }
