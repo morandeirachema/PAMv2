@@ -603,8 +603,9 @@ An agent key is the agent's identity. It needs a **name** (same shape as a targe
 reserved name of §5, and not a user's, since an agent's rows and a person's share the actor
 column of the trail) and an
 **owner**, an existing user who is held accountable and who may not approve this agent's own
-calls; it is stored as that user's username whatever case you type, so policy's
-`caller.on_behalf_of` and `not_agents` match it exactly. The key is returned once. Since PAMv2's Phase 11 a
+calls; it is stored as that user's username whatever case you type, and policy's
+`caller.on_behalf_of` and `not_agents` read a person's name in that one spelling whatever
+capitals the rule was written in. The key is returned once. Since PAMv2's Phase 11 a
 key begins `pama_` (64 hex characters), so a secret scanner recognises one
 ([deploy/secret-scanning/gitleaks.toml](../deploy/secret-scanning/gitleaks.toml)); a key issued
 before keeps working, and a rotation gives it the prefix. With `PAM_AGENT_KEY_MAX_DAYS` set, a key
@@ -1328,8 +1329,10 @@ agent most often raises:
 
 Each signal is capped at 100 points; a call counts once, though its outcome is written to the
 chain and to the trail. Level: `low` under 25, `medium` from 25, `high` from 50, `critical` from
-80. The server's own signals (off-hours work, velocity, a peer outlier among agents, a new target)
-apply to agents too.
+80. The engine's signals of volume (`high_velocity`, `peer_outlier`, `off_hours`, `new_target`)
+are left out of an agent's score here: an agent works at any hour and as fast as its rate and
+budget allow (`agent_limits` says when it met them), and counted, a day's ordinary work read as
+`critical`. The server's findings (`GET /api/analytics/risk`) still show them.
 
 ```bash
 curl -s -H "X-API-Key: $KEY" "$PAM/api/risk"              # every agent, highest score first
@@ -2015,7 +2018,7 @@ certifying hides them for a period.
 
 **First use.** The agent broker keeps what each agent has used, once per (agent, tool, target). An
 agent's first call of a tool on a target is recorded `agent.first_use` and counted by the risk
-score (weight 2, §6.9), but only after a learning period of seven days. The period runs from the
+score (6 points, §6.9), but only after a learning period of seven days. The period runs from the
 agent's creation, or from when the agent broker began keeping usage (the first call after an upgrade to
 v0.1.60), whichever is later. A first use is drift, not wrongdoing: a few are a new task, many in
 a short time are worth a look.
@@ -3800,6 +3803,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | The audit of Phases 8 to 13: §6.9, an agent's score leaves volume out; §6.3, a person named in policy is read in one spelling; `agent.first_use` is 6 points. |
 | 2026-12-10 | PAMv2's Phase 13: §6.9, an agent is scored by the one engine; `PAM_RISK_SUSPEND_AT` on its scale. |
 | 2026-12-10 | PAMv2's Phase 11: agent keys begin `pama_`; `PAM_AGENT_KEY_MAX_DAYS`; menu 17, my API tokens. |
 | 2026-12-10 | PAMv2's Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the server's alert webhook too. |

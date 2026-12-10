@@ -589,9 +589,9 @@ No setting is renamed and no data moves. What a deployment may notice:
   A receiver that refused an unexpected header need not change; one that checks it can now
   check both halves' deliveries. Deliveries queue (256) for one worker: under a burst an alert
   that finds the queue full is dropped and logged, where it used to start a goroutine.
-- **Kubernetes operations follow no redirect and use no `HTTPS_PROXY`.** An API server reached
-  only through a forward proxy named in the environment must be reachable directly; a cluster
-  that answers with a redirect is an error, as it always was for the agent broker's tools.
+- **Kubernetes operations follow no redirect.** A cluster that answers with a redirect is an
+  error, as it always was for the agent broker's tools. (An earlier edition of this note said
+  `HTTPS_PROXY` stopped being used; the server's client never used it.)
 - **`X-Forwarded-For` shorter than `PAM_TRUSTED_PROXY_HOPS`** now reads the TCP peer on the
   server's listener too (it read the chain's leftmost entry). Set the hop count to the proxies
   every request crosses; a request that crosses fewer is keyed, and held to an IP allowlist, by
@@ -676,3 +676,44 @@ browsers, people's SSH keys). To turn each on: `PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN
   once from the chain and once from the trail; it is counted once. A finding about an agent that
   sat at `high` may now read `medium`.
 - **Nothing else changes**: the new filters and the ranking only read.
+
+## After Phase 13: the audit's fixes (2026-12-10)
+
+Phases 8 to 13 were audited the day they merged (`docs/SECURITY-GAPS.md`, DO to EA). Nothing of
+them was in a release; a deployment that ran `main` in between should read this.
+
+- **An upgrade from v0.1.1 with the agent broker now starts.** Migration 0083 updated a table
+  the agent broker's migration 0055 had dropped, and such a database refused to start with
+  `relation "agent_keys" does not exist`. Nothing was changed by the failed start (each
+  migration is one transaction): start the fixed build.
+- **Migration 0089** unties rescue codes and remembered browsers from a local row, so both work
+  for a directory's people, and gives a person's manager and the requester of a request still
+  waiting or approved their one spelling.
+- **`pam-server -one-name -keep` deletes more.** Where it deletes an account (a `users` row), it
+  deletes that account's sign-ins, second factors, SSO subjects, collection memberships, grants,
+  safe memberships and rules too, and reports each count. Before, they became the kept
+  person's. A name spelled two ways with one account behind it is still made one name.
+- **Revoking a person's sign-ins** (`POST /api/login-sessions/revoke`) now also revokes the
+  personal tokens they made and forgets the browsers remembered for their second factor; the
+  answer counts both (`tokens_revoked`, `remembered_forgotten`). Locking, deactivating or
+  deleting a person forgets the browsers too.
+- **An agent's risk score no longer counts volume.** `high_velocity`, `peer_outlier`,
+  `off_hours` and `new_target` are left out of an agent's score at the agent broker (they stay in
+  the server's findings). A busy agent that read `critical` for its work reads what was refused
+  it. A `PAM_RISK_SUSPEND_AT` set to keep such an agent from being suspended can come down.
+- **Policy reads a person's name in one spelling.** `not_agents` entries that name an owner, and
+  `caller.on_behalf_of` conditions, match whatever capitals they were written in. A rule that
+  had stopped matching since Phase 9 matches again: read `pam-server -checkpolicy` and the
+  what-if before the upgrade if a policy names people.
+- **The SSH proxy's key sign-in** (`PAM_PROXY_PUBLICKEY_LOGIN`) refuses an `ssh-rsa` (SHA-1)
+  signature; an RSA key signs in with `rsa-sha2-256` or `rsa-sha2-512`, which every OpenSSH
+  since 7.2 offers. Unknown keys count against `PAM_AUTH_RATE_PER_MIN`: a client that offers
+  many keys before the right one should name it (`ssh -i`, `IdentitiesOnly yes`).
+- **An enrolment-only session makes no credential.** `POST /api/me/tokens` and
+  `POST /api/me/ssh-keys` answer 403 until the second factor is enrolled and the person has
+  signed in with it.
+- **`PAM_LOGIN_IDLE_MIN` is held at `/agents/`.**
+- **New for administrators**: `POST /api/mfa-rescues` (`{"username": …}`) issues a rescue by
+  name; `GET /api/ssh-keys` and `DELETE /api/ssh-keys/{id}` list and remove anyone's SSH sign-in
+  key (menu 45). The privilege ranking lists the people of a directory who are signed in
+  (`directory: true`) and what the agent role gives every agent (`every_agent: true`).

@@ -12,7 +12,7 @@ Read `CLAUDE.md` first; this file only lists what is pending here and how to run
 
 **State (2026-12-07).** The agent broker ships with PAMv2, release v0.1.1. CI runs every live
 suite on every push, PostgreSQL and SQL Server included, and every job is green on `main`.
-**One item is open here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a
+**Open here**: §6, what the audit of Phases 8 to 13 (2026-12-10) could not run, and the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a
 real SQL Server, which CI does not run. The Mac mini is for what CI cannot settle, and for any
 tool newer than what the MacBook has (nothing is installed there). CI pins `gosec` to v2.30.0 for
 the agent broker's packages (`.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
@@ -167,7 +167,27 @@ cluster, so this runs here, on a kind or k3d cluster:
   with its inventory and trail joined. Before the first step, `pam-server` refuses the database
   (`TestTheAgentBrokersOldTablesStopTheServer` proves the refusal in CI, not the path through).
 
-## 6. What comes after
+## 6. Phases 8 to 13 on a real deployment (pending)
+
+The audit of 2026-12-10 (`docs/SECURITY-GAPS.md`, "Phases 8 to 13, audited") found a migration
+that stopped every existing deployment with the agent broker from starting (DO), which CI had
+passed: a fresh database applies the migrations in another order than an upgraded one. The fix
+is held by a test that builds the old shape by hand. What only a real deployment settles:
+
+- [ ] A v0.1.1 `pam-server` with `PAM_POLICY_FILE`, populated (people in capitals, an agent with
+  an owner in capitals, grants, a second factor), upgraded to `main`: it starts, migrations 0082
+  to 0089 and the agent broker's 0056 and 0057 apply, every person signs in under the one
+  spelling, and the agent still acts for its owner. With two accounts that differ only in
+  capitals: the start refuses, `pam-server -one-name` lists them, `-keep` resolves them, and
+  the kept person holds nothing of the dropped one's.
+- [ ] `PAM_PROXY_PUBLICKEY_LOGIN=true` with a FIDO2 key in hand: `ssh-keygen -t ed25519-sk`,
+  the key registered (menu 47), `ssh -p 2222` asks for the touch and signs in; an RSA key signs
+  in from a current OpenSSH client (rsa-sha2), and `-o PubkeyAcceptedAlgorithms=ssh-rsa` is
+  refused.
+- [ ] SCIM from a real provider (Entra ID or Okta) against a person created before Phase 9 in
+  capitals: an update and a deactivation go through (DQ).
+
+## 7. What comes after
 
 What comes next is PAMv2's roadmap (`ROADMAP.md`). The per-call SQL Server logins run in
 CI's `mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`), and every migration is covered by the
