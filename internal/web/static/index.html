@@ -464,6 +464,7 @@
   let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "";
   let myTokens = [], myTokensNote = "", newToken = null, allTokens = [];
   let rescues = [], rescueCode = null;
+  let mySSHKeys = [], mySSHKeysNote = "";
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
@@ -992,6 +993,13 @@
   async function openRescues() {
     try { rescues = await api("GET", "/api/mfa-rescues"); } catch (e) { rescues = []; say("CPF9999: " + e.message, true); }
     go("rescues");
+  }
+  // My SSH keys (PAMv2's Phase 12): the keys a person signs in to the proxy
+  // with when the deployment turns public-key login on.
+  async function openMySSHKeys() {
+    mySSHKeysNote = "";
+    try { mySSHKeys = await api("GET", "/api/me/ssh-keys"); } catch (e) { mySSHKeys = []; mySSHKeysNote = e.message; }
+    go("mysshkeys");
   }
   async function openAllTokens() {
     try { allTokens = await api("GET", "/api/tokens"); } catch (e) { allTokens = []; say("CPF9999: " + e.message, true); }
@@ -2020,6 +2028,7 @@ ${fkeys("")}
           line(44, true, "My API tokens (make, list, revoke your own)") +
           line(45, can("manage_users"), "Work with personal API tokens (everyone's)") +
           line(46, can("manage_users"), "Second-factor rescues (a person who lost theirs)") +
+          line(47, true, "My SSH keys (sign in to the proxy with a key or a security key)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2057,6 +2066,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "44": () => { newToken = null; return openMyTokens(); },
             "45": openAllTokens,
             "46": () => { rescueCode = null; return openRescues(); },
+            "47": openMySSHKeys,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3002,6 +3012,42 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
             }
             newToken = null;
             await openMyTokens();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 47 — my SSH keys (PAMv2's Phase 12). Paste the .pub file's line:
+      // an OpenSSH key, or a FIDO2 security key made with ssh-keygen -t
+      // ed25519-sk, whose touch the proxy then requires.
+      mysshkeys() {
+        back = "main";
+        term.innerHTML = `${head("PAMWRKSSK", "Work with My SSH Keys")}
+Keys you sign in to the SSH proxy with, when the deployment turns public-key login on
+(PAM_PROXY_PUBLICKEY_LOGIN). Your token still works as the password either way.
+<form id="f-new">Name . . . <input name="name" size="16" maxlength="128">  Key . . <input name="key" size="60">  <span class="cyan">Enter=Add</span></form>
+Type options, press Enter.  <span class="cyan">4=Remove</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Fingerprint</th><th>Added</th></tr>
+${mySSHKeys.map((k) => `<tr><td>${opt(k.id)}</td><td>${esc(k.id)}</td><td class="white">${pad(k.name, 16)}</td><td>${esc(k.fingerprint)}</td><td class="cyan">${fmtTime(k.created_at)}</td></tr>`).join("")}
+</table>${mySSHKeys.length ? "" : `<div class="cyan indent">(${esc(mySSHKeysNote || "No keys.")})</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-new").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          try { await api("POST", "/api/me/ssh-keys", { name: f.name, public_key: f.key }); say("KEY " + String(f.name).toUpperCase() + " ADDED."); await openMySSHKeys(); }
+          catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const k of mySSHKeys) {
+              const o = optVal(ev.target, k.id);
+              if (o === "4") { await api("DELETE", "/api/me/ssh-keys/" + k.id); say(`KEY ${String(k.name).toUpperCase()} REMOVED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openMySSHKeys();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
@@ -5590,7 +5636,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

@@ -123,9 +123,10 @@ import (
 // themselves. Phase 12 added LoginSessionStore.TouchSession (1): a login's
 // last use, for its idle timeout; and MFARescueStore (4): administrators'
 // rescue codes for a lost second factor; and MFARememberStore (2): the
-// browsers that may skip a second factor for a while.
+// browsers that may skip a second factor for a while; and SSHLoginKeyStore
+// (4): the keys people sign in to the proxy with.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 278
+	const want = 282
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

@@ -1670,6 +1670,7 @@ func run() error {
 			jump = &proxy.JumpConfig{Addr: cfg.SSHJumpHost, User: cfg.SSHJumpUser, KeyPEM: string(keyPEM), HostKey: upstreamHostKey}
 		}
 		px, err := proxy.New(st, v, resolver, proxy.Config{
+			PublicKeyLogin:       cfg.ProxyPublicKeyLogin,
 			HostKey:              hostKey,
 			RecordingDir:         cfg.RecordingDir,
 			Sessions:             sessions,

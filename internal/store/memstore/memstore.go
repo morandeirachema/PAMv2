@@ -71,6 +71,7 @@ type Memstore struct {
 	personalTokens   map[int64]store.PersonalToken
 	mfaRescues       map[int64]store.MFARescue
 	mfaRemembers     map[string]store.MFARescue // by token hash: Username and ExpiresAt
+	sshLoginKeys     map[int64]store.SSHLoginKey
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
 	credGroups       map[int64]store.CredentialGroup
@@ -135,6 +136,7 @@ func New() *Memstore {
 		personalTokens:   make(map[int64]store.PersonalToken),
 		mfaRescues:       make(map[int64]store.MFARescue),
 		mfaRemembers:     make(map[string]store.MFARescue),
+		sshLoginKeys:     make(map[int64]store.SSHLoginKey),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
 		secretVersions:   make(map[int64]store.CredentialSecretVersion),
 		credGroups:       make(map[int64]store.CredentialGroup),
@@ -4037,4 +4039,66 @@ func (m *Memstore) MFARemembered(_ context.Context, username, tokenHash string, 
 	}
 	_, exists := m.userNamedLocked(username)
 	return exists, nil
+}
+
+// CreateSSHLoginKey registers a person's key (PAMv2's Phase 12).
+func (m *Memstore) CreateSSHLoginKey(_ context.Context, k *store.SSHLoginKey) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.userNamedLocked(k.Username); !ok {
+		return store.ErrNotFound
+	}
+	for _, ex := range m.sshLoginKeys {
+		if ex.Fingerprint == k.Fingerprint || (ex.Username == k.Username && ex.Name == k.Name) {
+			return store.ErrConflict
+		}
+	}
+	k.ID = m.id()
+	k.CreatedAt = time.Now().UTC()
+	m.sshLoginKeys[k.ID] = *k
+	return nil
+}
+
+// GetSSHLoginKeyByFingerprint returns the key of that fingerprint, while its owner exists.
+func (m *Memstore) GetSSHLoginKeyByFingerprint(_ context.Context, fingerprint string) (*store.SSHLoginKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, k := range m.sshLoginKeys {
+		if k.Fingerprint == fingerprint {
+			if _, ok := m.userNamedLocked(k.Username); !ok {
+				return nil, store.ErrNotFound
+			}
+			return &k, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+// ListSSHLoginKeys returns one person's keys, oldest first.
+func (m *Memstore) ListSSHLoginKeys(_ context.Context, username string) ([]store.SSHLoginKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []store.SSHLoginKey{}
+	if _, ok := m.userNamedLocked(username); !ok {
+		return out, nil
+	}
+	for _, k := range m.sshLoginKeys {
+		if k.Username == username {
+			out = append(out, k)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// DeleteSSHLoginKey removes one of a person's keys.
+func (m *Memstore) DeleteSSHLoginKey(_ context.Context, id int64, username string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.sshLoginKeys[id]
+	if !ok || k.Username != username {
+		return store.ErrNotFound
+	}
+	delete(m.sshLoginKeys, id)
+	return nil
 }

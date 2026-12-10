@@ -44,6 +44,10 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/me/tokens", s.authenticated(s.createPersonalToken))
 	s.mux.Handle("GET /api/me/tokens", s.authenticated(s.listPersonalTokens))
 	s.mux.Handle("DELETE /api/me/tokens/{id}", s.authenticated(s.revokeOwnPersonalToken))
+	// A person's own keys for the SSH proxy (PAMv2's Phase 12).
+	s.mux.Handle("POST /api/me/ssh-keys", s.authenticated(s.addSSHLoginKey))
+	s.mux.Handle("GET /api/me/ssh-keys", s.authenticated(s.listSSHLoginKeys))
+	s.mux.Handle("DELETE /api/me/ssh-keys/{id}", s.authenticated(s.removeSSHLoginKey))
 	s.mux.Handle("GET /api/tokens", s.authz(auth.CapManageUsers, s.listAllPersonalTokens))
 	s.mux.Handle("DELETE /api/tokens/{id}", s.authz(auth.CapManageUsers, s.revokeAnyPersonalToken))
 	// A signed-in person's own logins (Phase 294): see them, end one.
