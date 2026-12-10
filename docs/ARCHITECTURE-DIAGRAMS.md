@@ -73,6 +73,7 @@ flowchart LR
     n_csvcell[csvcell]
     n_endpointagent[endpointagent]
     n_evidence[evidence]
+    n_evidencetest[evidencetest]
     n_expect[expect]
     n_icap[icap]
     n_inventorycsv[inventorycsv]
@@ -164,6 +165,8 @@ flowchart LR
   n_auth --> n_store
   n_conjur --> n_logging
   n_endpointagent --> n_probe
+  n_evidencetest --> n_auditchain
+  n_evidencetest --> n_evidence
   n_evidence --> n_auditchain
   n_guacd --> n_auditfmt
   n_inventorycsv --> n_csvcell

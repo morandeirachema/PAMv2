@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv2/internal/agents/evidence/evidencetest"
 	"github.com/morandeirachema/pamv2/internal/evidence"
+	"github.com/morandeirachema/pamv2/internal/evidence/evidencetest"
 )
 
 // TestCheckFile drives the offline check both programs' -verify-export ran,

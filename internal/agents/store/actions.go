@@ -1,5 +1,7 @@
 package store
 
+import "github.com/morandeirachema/pamv2/internal/auditchain"
+
 // The broker's lifecycle action names live here, in the store package, because
 // both the broker (which writes them) and the stores (which aggregate runs by
 // them, in Go and in SQL) need the same literal and store cannot import broker.
@@ -56,9 +58,8 @@ const (
 	ActionRateLimited     = "agent.rate_limited"
 	ActionBudgetExhausted = "agent.budget_exhausted"
 	// ActionSignerRotated is the chain row that hands the head signer over to a
-	// new key (Phase 29): its detail names the new public key and the previous
-	// signer's endorsement, and its id is where the new signer starts.
-	ActionSignerRotated = "audit.signer_rotated"
+	// new key (Phase 29); the chain library names it, and evidence packs read it.
+	ActionSignerRotated = auditchain.ActionSignerRotated
 	// The read-only administration MCP surface (Phase 30): every tool call a
 	// human's assistant makes, and the refusal when it exceeds the call rate.
 	// Here because the rate is counted from these rows by actor.
