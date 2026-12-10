@@ -3114,10 +3114,10 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
           try {
             const people = await api("GET", "/api/users");
             const u = (people || []).find((p) => String(p.username).toLowerCase() === name);
-            if (!u) throw new Error("NO SUCH PERSON " + name.toUpperCase());
-            const r = await api("POST", `/api/users/${u.id}/mfa/rescue`, {});
-            if (r.code) rescueCode = { user: u.username, code: r.code };
-            else say(`RESCUE ${r.rescue.id} FOR ${String(u.username).toUpperCase()} WAITS FOR A SECOND ADMINISTRATOR'S APPROVAL.`);
+            // A directory's person has a second factor and no row here: by name.
+            const r = u ? await api("POST", `/api/users/${u.id}/mfa/rescue`, {}) : await api("POST", "/api/mfa-rescues", { username: name });
+            if (r.code) rescueCode = { user: name, code: r.code };
+            else say(`RESCUE ${r.rescue.id} FOR ${name.toUpperCase()} WAITS FOR A SECOND ADMINISTRATOR'S APPROVAL.`);
             await openRescues();
           } catch (e) { say("CPF9898: " + e.message, true); render(); }
         };

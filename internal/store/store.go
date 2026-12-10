@@ -2884,17 +2884,27 @@ type SSHLoginKeyStore interface {
 // while (PAMv2's Phase 12, PAM_MFA_REMEMBER_MIN).
 type MFARememberStore interface {
 	// RememberMFA records that the holder of the token hashing to tokenHash
-	// proved username's second factor, until expiresAt. username must be a
-	// users row (ErrNotFound otherwise).
+	// proved username's second factor, until expiresAt, with or without a
+	// users row.
 	RememberMFA(ctx context.Context, username, tokenHash string, expiresAt time.Time) error
 	// MFARemembered reports whether tokenHash is username's and unexpired at now.
 	MFARemembered(ctx context.Context, username, tokenHash string, now time.Time) (bool, error)
+	// ForgetMFA forgets every browser remembered for username, and says how
+	// many: their factor changed, or their sign-ins were revoked, and a
+	// browser's memory of the old proof is worth nothing (audit of
+	// 2026-12-10).
+	ForgetMFA(ctx context.Context, username string) (int64, error)
+	// DeleteExpiredSignInState removes what sign-in depth leaves behind:
+	// remembered browsers past their window, and rescues and personal tokens
+	// expired for more than keep (they are shown, expired, until then). It
+	// says how many rows went.
+	DeleteExpiredSignInState(ctx context.Context, now time.Time, keep time.Duration) (int64, error)
 }
 
 // MFARescueStore keeps the rescue codes administrators issue.
 type MFARescueStore interface {
-	// CreateMFARescue inserts r, assigning ID and CreatedAt; its person must
-	// be a users row (ErrNotFound otherwise).
+	// CreateMFARescue inserts r, assigning ID and CreatedAt. Its person is
+	// named, with or without a users row: a directory's people have none.
 	CreateMFARescue(ctx context.Context, r *MFARescue) error
 	// ListMFARescues returns every rescue, newest first.
 	ListMFARescues(ctx context.Context) ([]MFARescue, error)

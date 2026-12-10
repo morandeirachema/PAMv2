@@ -190,6 +190,8 @@ func (s *Server) webauthnDeleteCredential(w http.ResponseWriter, r *http.Request
 		storeError(w, err)
 		return
 	}
+	// A factor went: a browser's memory of having proved one goes with it.
+	_, _ = s.store.ForgetMFA(r.Context(), personName(p.Name))
 	s.audit(r.Context(), "mfa.webauthn_deleted", fmt.Sprintf("id:%d", id))
 	w.WriteHeader(http.StatusNoContent)
 }

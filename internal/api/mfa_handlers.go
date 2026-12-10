@@ -163,6 +163,8 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	// The factor is gone, and so is every browser's memory of having proved it.
+	_, _ = s.store.ForgetMFA(r.Context(), personName(p.Name))
 	s.audit(r.Context(), "mfa.disable", "user:"+p.Name)
 	w.WriteHeader(http.StatusNoContent)
 }

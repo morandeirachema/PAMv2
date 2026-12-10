@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Effect is a rule outcome.
@@ -190,7 +192,7 @@ func (c Caller) attr(field string) (string, bool) {
 	case "agent":
 		return c.Agent, c.Agent != ""
 	case "on_behalf_of":
-		return c.OnBehalfOf, c.OnBehalfOf != ""
+		return auth.CanonicalName(c.OnBehalfOf), c.OnBehalfOf != ""
 	case "identity_kind":
 		if c.Kind == "" {
 			return "key", true
@@ -255,12 +257,49 @@ func (r Rule) matchesCaller(c Caller) bool {
 	if len(r.Agents) > 0 && !slices.Contains(r.Agents, c.Agent) {
 		return false
 	}
-	for _, id := range append([]string{c.Agent, c.OnBehalfOf}, c.Chain...) {
+	for _, id := range append([]string{c.Agent}, c.Chain...) {
 		if id != "" && slices.Contains(r.NotAgents, id) {
 			return false
 		}
 	}
+	// The accountable party is a person, and a person has one spelling
+	// (PAMv2's Phase 9): an exclusion that names them in the capitals the
+	// policy was written with still excludes them. Compared exactly, the
+	// rename of every owner made such an exclusion match nobody, which for an
+	// exclusion is to open (audit of 2026-12-10).
+	if c.OnBehalfOf != "" {
+		owner := auth.CanonicalName(c.OnBehalfOf)
+		for _, n := range r.NotAgents {
+			if auth.CanonicalName(n) == owner {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+// asPerson is the condition with the names it compares in the one spelling a
+// person's name has: what a condition on caller.on_behalf_of is read as.
+func (c Condition) asPerson() Condition {
+	fold := func(p *string) *string {
+		if p == nil {
+			return nil
+		}
+		v := auth.CanonicalName(*p)
+		return &v
+	}
+	all := func(in []string) []string {
+		if in == nil {
+			return nil
+		}
+		out := make([]string, len(in))
+		for i, v := range in {
+			out[i] = auth.CanonicalName(v)
+		}
+		return out
+	}
+	c.Eq, c.Not, c.In, c.NotIn = fold(c.Eq), fold(c.Not), all(c.In), all(c.NotIn)
+	return c
 }
 
 // Decision is the engine's verdict.
@@ -484,6 +523,9 @@ func (r Rule) matchesArgs(c Caller, args map[string]any) bool {
 			val, present = argString(v), ok
 		case strings.HasPrefix(key, "caller."):
 			val, present = c.attr(strings.TrimPrefix(key, "caller."))
+			if key == "caller.on_behalf_of" {
+				cond = cond.asPerson()
+			}
 		}
 		if !cond.match(val, present) {
 			return false

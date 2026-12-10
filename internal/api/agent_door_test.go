@@ -111,6 +111,11 @@ func TestTheAgentDoorKeepsTheServersGates(t *testing.T) {
 	if _, err := exec("win-door", ""); err == nil || fake.gotCmd != "" {
 		t.Fatalf("a tool ran on a stopped target: %v (ran %q)", err, fake.gotCmd)
 	}
+	// And for every other tool, which asks AdmitIDs before it opens a
+	// credential (audit of 2026-12-10: only Exec read the stop).
+	if ids, err := door.AdmitIDs(ctx, "bot", "win-door", ""); err == nil {
+		t.Fatalf("a stopped target admitted credentials %v", ids)
+	}
 	if err := st.EnableTarget(ctx, tid); err != nil {
 		t.Fatal(err)
 	}

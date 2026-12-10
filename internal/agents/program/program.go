@@ -141,6 +141,10 @@ type Options struct {
 	// Phase 10, finding DL); ssh_exec and winrm_exec pass the server's door,
 	// which applies it.
 	CommandAllow *cmdguard.Guard
+	// LoginIdle is the server's idle limit on a portal login
+	// (PAM_LOGIN_IDLE_MIN), held at this program's human door too: a login
+	// the server refuses as idle is not one here (audit of 2026-12-10).
+	LoginIdle time.Duration
 	// RiskEngine and RiskEvents are pam-server's one risk engine and the
 	// one trail it reads (PAMv2's Phase 13): an agent is scored as a person
 	// is.
@@ -232,6 +236,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		defer people.Close()
 		resolver.Over(people, people)
 	}
+	resolver.WithLoginIdle(o.LoginIdle)
 	if cfg.APIKeyMode == config.APIKeyModeBootstrap {
 		// The bootstrap key mints the first administrator and then stops
 		// working (Phase 29); PAM_API_KEY_MODE=always keeps the old behaviour.

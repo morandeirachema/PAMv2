@@ -114,6 +114,13 @@ func (d *AgentDoor) Admit(ctx context.Context, agent, name, approvedBy string) (
 	if err != nil {
 		return nil, err
 	}
+	// A person's stop of the target for agents, read again here as Exec reads
+	// it (finding DK): the agent broker reads it before it asks, and a stop
+	// placed in between must hold for db_query, http_call, the Kubernetes
+	// tools and an upstream's as it does for ssh_exec (audit of 2026-12-10).
+	if target.DisabledAt != nil {
+		return nil, fmt.Errorf("agent not authorized for target %q", name)
+	}
 	creds, err := d.s.store.ListCredentials(ctx, target.ID, 0, 0)
 	if err != nil {
 		return nil, err

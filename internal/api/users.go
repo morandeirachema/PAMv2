@@ -507,8 +507,12 @@ func (s *Server) revokeLoginSessions(w http.ResponseWriter, r *http.Request) {
 	// Revoking a login cuts the user off entirely — also terminate any in-flight
 	// proxied target sessions they hold, not just their login tokens.
 	killed := s.killUserSessions(r.Context(), in.Username, "login-revoked")
-	s.audit(r.Context(), "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d", in.Username, n, killed))
-	writeJSON(w, http.StatusOK, map[string]any{"username": in.Username, "revoked": n, "killed": killed})
+	// Cut off entirely: the browsers remembered as having proved their second
+	// factor, and the personal tokens they minted, are sign-ins too (audit of
+	// 2026-12-10: both outlived the revocation).
+	forgotten, tokens := s.endStandingSignIns(r.Context(), in.Username, true)
+	s.audit(r.Context(), "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d remembered:%d tokens:%d", in.Username, n, killed, forgotten, tokens))
+	writeJSON(w, http.StatusOK, map[string]any{"username": in.Username, "revoked": n, "killed": killed, "remembered_forgotten": forgotten, "tokens_revoked": tokens})
 }
 
 // loginScopeName is a login session's scope as an audit detail shows it: the
@@ -708,7 +712,38 @@ func (s *Server) cutUserAccess(ctx context.Context, username, reason string) {
 		return
 	}
 	killed := s.killUserSessions(ctx, username, reason)
-	s.audit(ctx, "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d reason:%s", username, n, killed, reason))
+	forgotten, _ := s.endStandingSignIns(ctx, username, false)
+	s.audit(ctx, "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d reason:%s remembered:%d", username, n, killed, reason, forgotten))
+}
+
+// signInStateKept is how long an expired rescue or personal token stays
+// listed, expired, before the sweep removes it.
+const signInStateKept = 30 * 24 * time.Hour
+
+// endStandingSignIns forgets the browsers remembered for username's second
+// factor and, with tokens, revokes the personal tokens they minted; it says
+// how many of each. Best effort, as the cut it follows: a failure is logged.
+func (s *Server) endStandingSignIns(ctx context.Context, username string, tokens bool) (forgotten int64, revoked int) {
+	name := auth.CanonicalName(username)
+	forgotten, err := s.store.ForgetMFA(ctx, name)
+	if err != nil {
+		s.log.Error("could not forget remembered browsers", "user", name, "err", err)
+	}
+	if !tokens {
+		return forgotten, 0
+	}
+	mine, err := s.store.ListPersonalTokens(ctx, name)
+	if err != nil {
+		s.log.Error("could not list personal tokens to revoke", "user", name, "err", err)
+		return forgotten, 0
+	}
+	for _, t := range mine {
+		if err := s.store.DeletePersonalToken(ctx, t.ID); err == nil {
+			revoked++
+			s.audit(ctx, "token.revoke", fmt.Sprintf("token:%d user:%s name:%s reason:login-revoked", t.ID, auditField(name, 128), auditField(t.Name, 128)))
+		}
+	}
+	return forgotten, revoked
 }
 
 // killUserSessions terminates every live proxied session an actor holds (via the
