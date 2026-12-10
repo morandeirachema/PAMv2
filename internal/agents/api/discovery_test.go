@@ -12,9 +12,9 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid/jwtidtest"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s/k8stest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/k8s/k8stest"
 )
 
 type discoveryList struct {

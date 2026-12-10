@@ -21,7 +21,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
 	"github.com/morandeirachema/pamv2/internal/agents/httpexec"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthcc"
@@ -29,6 +28,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 )
 
 // nameRE is the shape of a target or agent name. Lowercase, digits and hyphens

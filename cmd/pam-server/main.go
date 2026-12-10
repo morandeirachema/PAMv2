@@ -1199,18 +1199,17 @@ func run() error {
 	k8sCfg := k8s.Config{
 		InsecureSkipVerify: cfg.K8sInsecureSkipVerify,
 		Timeout:            time.Duration(cfg.K8sTimeoutSec) * time.Second,
-		MaxResponseBytes:   int64(cfg.K8sMaxResponseKB) * 1024,
+		MaxBytes:           int64(cfg.K8sMaxResponseKB) * 1024,
 	}
 	if cfg.K8sCAFile != "" {
 		pem, rerr := os.ReadFile(cfg.K8sCAFile) // #nosec G304 -- operator-supplied path from PAM_K8S_CA_FILE (env/IaC-only)
 		if rerr != nil {
 			return fmt.Errorf("kubernetes ca: %w", rerr)
 		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
+		if len(pem) == 0 || k8s.ValidateCA(pem) != nil {
 			return fmt.Errorf("kubernetes ca: no certificates found in %s", cfg.K8sCAFile)
 		}
-		k8sCfg.CAs = pool
+		k8sCfg.CA = pem
 		log.Info("kubernetes api servers verified against a pinned CA bundle", "file", cfg.K8sCAFile)
 	}
 	if cfg.K8sInsecureSkipVerify {

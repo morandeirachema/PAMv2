@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -59,7 +60,7 @@ func TestAUseThatCannotBeRecordedDoesNotHappen(t *testing.T) {
 
 	t.Run("a Kubernetes operation", func(t *testing.T) {
 		fc := startFakeCluster(t, nil)
-		fs, srv := brokenAudit(t, api.Options{K8s: k8s.Config{HTTPClient: fc.srv.Client()}, RecordingDir: t.TempDir()})
+		fs, srv := brokenAudit(t, api.Options{K8s: k8s.Config{CA: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: fc.srv.Certificate().Raw})}, RecordingDir: t.TempDir()})
 		_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
 			"name": "cluster-01", "host": fc.host, "port": fc.port, "os_type": "linux", "protocol": "kubernetes",
 		})

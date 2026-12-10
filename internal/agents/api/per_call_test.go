@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s"
-	"github.com/morandeirachema/pamv2/internal/agents/k8s/k8stest"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec/mssqltest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/k8s/k8stest"
 )
 
 // Phase 60 — no standing credential for Kubernetes or SQL Server.

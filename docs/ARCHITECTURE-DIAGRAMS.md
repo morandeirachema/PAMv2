@@ -79,6 +79,7 @@ flowchart LR
     n_inventorycsv[inventorycsv]
     n_jwtutil[jwtutil]
     n_k8s[k8s]
+    n_k8stest[k8stest]
     n_keycustody[keycustody]
     n_legacy[legacy]
     n_ocsf[ocsf]
@@ -170,6 +171,7 @@ flowchart LR
   n_evidence --> n_auditchain
   n_guacd --> n_auditfmt
   n_inventorycsv --> n_csvcell
+  n_k8stest --> n_k8s
   n_keycustody --> n_store
   n_legacy --> n_store
   n_maint --> n_store
