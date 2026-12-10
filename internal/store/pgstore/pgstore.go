@@ -3565,3 +3565,61 @@ func (s *PGStore) CredentialGroupOf(ctx context.Context, credentialID int64) (*s
 	return getOne(ctx, s.pool, scanCredentialGroup,
 		credentialGroupSelect+` WHERE g.id = (SELECT group_id FROM credential_group_members WHERE credential_id = $1)`, credentialID)
 }
+
+// CreatePersonalToken inserts a person's own token (PAMv2's Phase 11).
+func (s *PGStore) CreatePersonalToken(ctx context.Context, t *store.PersonalToken) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO personal_tokens (username, name, token_hash, expires_at) VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
+		t.Username, t.Name, t.TokenHash, t.ExpiresAt.UTC()).Scan(&t.ID, &t.CreatedAt)
+	switch pgCode(err) {
+	case pgUniqueViolation:
+		return store.ErrConflict
+	case "23503": // foreign_key_violation: the owner has no row
+		return store.ErrNotFound
+	}
+	return err
+}
+
+func scanPersonalToken(row pgx.Row) (*store.PersonalToken, error) {
+	var t store.PersonalToken
+	if err := row.Scan(&t.ID, &t.Username, &t.Name, &t.TokenHash, &t.ExpiresAt, &t.CreatedAt, &t.LastUsedAt); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+const personalTokenColumns = `id, username, name, token_hash, expires_at, created_at, last_used_at`
+
+// GetPersonalTokenByHash returns the token with that hash, or ErrNotFound.
+func (s *PGStore) GetPersonalTokenByHash(ctx context.Context, tokenHashHex string) (*store.PersonalToken, error) {
+	t, err := scanPersonalToken(s.pool.QueryRow(ctx, `SELECT `+personalTokenColumns+` FROM personal_tokens WHERE token_hash = $1`, tokenHashHex))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, store.ErrNotFound
+	}
+	return t, err
+}
+
+// ListPersonalTokens returns one person's tokens, or everyone's, oldest first.
+func (s *PGStore) ListPersonalTokens(ctx context.Context, username string) ([]store.PersonalToken, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+personalTokenColumns+` FROM personal_tokens WHERE $1 = '' OR username = $1 ORDER BY id`, username)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.PersonalToken, error) {
+		t, err := scanPersonalToken(r)
+		if err != nil {
+			return store.PersonalToken{}, err
+		}
+		return *t, nil
+	})
+}
+
+// DeletePersonalToken removes one, or ErrNotFound.
+func (s *PGStore) DeletePersonalToken(ctx context.Context, id int64) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM personal_tokens WHERE id = $1`, id)
+}
+
+// TouchPersonalToken stamps LastUsedAt.
+func (s *PGStore) TouchPersonalToken(ctx context.Context, id int64, at time.Time) error {
+	return execExpectingRow(ctx, s.pool, `UPDATE personal_tokens SET last_used_at = $2 WHERE id = $1`, id, at.UTC())
+}

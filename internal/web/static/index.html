@@ -462,6 +462,7 @@
   // Phase 45: the remaining console screens.
   let vendors = [], vendorGrants = [], grantsVendor = 0, newVendor = null, editVendor = null;
   let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "";
+  let myTokens = [], myTokensNote = "", newToken = null, allTokens = [];
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
@@ -974,6 +975,19 @@
     try { myLogins = await api("GET", "/api/me/login-sessions"); }
     catch (e) { myLogins = []; myLoginsNote = e.status === 409 ? "This identity is signed on with an API token, not a portal login — it has no login sessions." : e.message; }
     go("mylogins");
+  }
+  // My API tokens (PAMv2's Phase 11): tokens a person makes for themselves. A
+  // 409 is an identity with no local row, a 403 one that is not a person's
+  // (the bootstrap key) or a personal token itself: answers, shown as notes.
+  async function openMyTokens() {
+    myTokensNote = "";
+    try { myTokens = await api("GET", "/api/me/tokens"); }
+    catch (e) { myTokens = []; myTokensNote = e.message; }
+    go("mytokens");
+  }
+  async function openAllTokens() {
+    try { allTokens = await api("GET", "/api/tokens"); } catch (e) { allTokens = []; say("CPF9999: " + e.message, true); }
+    go("alltokens");
   }
   // Agent keys (Phase 13): the routes exist only when the broker is enabled, so
   // a 404 shows a hint rather than an error — the app-secrets screen's pattern.
@@ -1989,6 +2003,8 @@ ${fkeys("")}
           line(41, can("read_inventory"), "Work with credential groups (one shared secret, rotated together)") +
           line(42, can("manage_users"), "Work with single sign-on names (who holds which)") +
           line(43, !!(me && me.agent_broker_url), "Agent broker console (signed on as you)") +
+          line(44, true, "My API tokens (make, list, revoke your own)") +
+          line(45, can("manage_users"), "Work with personal API tokens (everyone's)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2023,6 +2039,8 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "41": openCredGroups,
             "42": openSSOSubjects,
             "43": openAgentBroker,
+            "44": () => { newToken = null; return openMyTokens(); },
+            "45": openAllTokens,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -2930,6 +2948,74 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
 
 
 
+
+      // Menu 44 — my API tokens (PAMv2's Phase 11). A token acts as you, with
+      // exactly your rights, until it expires; it cannot make another. The
+      // token itself is shown once, when it is made.
+      mytokens() {
+        back = "main";
+        term.innerHTML = `${head("PAMWRKTOK", "Work with My API Tokens")}
+A token you make here acts as you, with exactly your rights, until it expires or you
+revoke it. Use one per script or machine, so that you can revoke one alone.
+${newToken ? `\n<span class="green">TOKEN ${esc(newToken.name)} MADE. COPY IT NOW — IT IS NOT SHOWN AGAIN:</span>\n<span class="white">${esc(newToken.token)}</span>\n` : ""}
+<form id="f-new">Name . . . . . . <input name="name" size="24" maxlength="128">   Days . . <input name="days" size="4" value="30">   <span class="cyan">Enter=Make a token</span></form>
+Type options, press Enter.  <span class="cyan">4=Revoke</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Made</th><th>Expires</th><th>Last used</th></tr>
+${myTokens.map((t) => `<tr><td>${opt(t.id)}</td><td>${esc(t.id)}</td><td class="white">${pad(t.name, 24)}</td><td class="cyan">${fmtTime(t.created_at)}</td><td class="amber">${fmtTime(t.expires_at)}</td><td>${t.last_used_at ? fmtTime(t.last_used_at) : "never"}</td></tr>`).join("")}
+</table>${myTokens.length ? "" : `<div class="cyan indent">(${esc(myTokensNote || "No tokens.")})</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-new").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          try {
+            const r = await api("POST", "/api/me/tokens", { name: f.name, expires_in_days: parseInt(f.days, 10) || 0 });
+            newToken = { name: r.personal_token.name, token: r.token };
+            await openMyTokens();
+          } catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const t of myTokens) {
+              const o = optVal(ev.target, t.id);
+              if (o === "4") { await api("DELETE", "/api/me/tokens/" + t.id); say(`TOKEN ${String(t.name).toUpperCase()} REVOKED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            newToken = null;
+            await openMyTokens();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 45 — everyone's personal API tokens (PAMv2's Phase 11), for an
+      // administrator: who holds which, until when, and a revocation.
+      alltokens() {
+        back = "main";
+        term.innerHTML = `${head("PAMWRKTKA", "Work with Personal API Tokens")}
+Tokens people made for themselves. Each acts as its owner, with their rights, until it expires.
+Type options, press Enter.  <span class="cyan">4=Revoke</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Owner</th><th>Name</th><th>Made</th><th>Expires</th><th>Last used</th></tr>
+${allTokens.map((t) => `<tr><td>${opt(t.id)}</td><td>${esc(t.id)}</td><td class="white">${pad(t.username, 18)}</td><td>${pad(t.name, 20)}</td><td class="cyan">${fmtTime(t.created_at)}</td><td class="amber">${fmtTime(t.expires_at)}</td><td>${t.last_used_at ? fmtTime(t.last_used_at) : "never"}</td></tr>`).join("")}
+</table>${allTokens.length ? "" : `<div class="cyan indent">(No personal tokens.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const t of allTokens) {
+              const o = optVal(ev.target, t.id);
+              if (o === "4") { await api("DELETE", "/api/tokens/" + t.id); say(`TOKEN ${String(t.name).toUpperCase()} OF ${String(t.username).toUpperCase()} REVOKED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openAllTokens();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
 
       // Phase 155 — one discrete, audited Kubernetes operation against a
       // kubernetes target: the same JIT-injected credential, command control,
@@ -5444,7 +5530,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

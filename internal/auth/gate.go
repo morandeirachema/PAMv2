@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // The options a door other than the server's own sets on its Resolver before
@@ -170,4 +172,50 @@ func (r *Resolver) CapsOf(ctx context.Context, roleOrProfile string) (CapSet, er
 		return nil, err
 	}
 	return ParseCapabilities(p.Capabilities)
+}
+
+// PersonalTokens is the slice of a store a token a person made for themselves
+// is resolved with (PAMv2's Phase 11). A Directory that has it resolves them;
+// one that has not, such as the agent broker's own people in memory, does not.
+type PersonalTokens interface {
+	GetPersonalTokenByHash(ctx context.Context, tokenHashHex string) (*store.PersonalToken, error)
+	TouchPersonalToken(ctx context.Context, id int64, at time.Time) error
+}
+
+// personalToken resolves a personal token by its hash: ok is false when no
+// personal token has it. One that has expired, or whose owner's row is gone,
+// inactive or locked, is refused; otherwise it is its owner, with exactly
+// their rights, their IP allowlist and device binding, marked as presented
+// by that token.
+func (r *Resolver) personalToken(ctx context.Context, hash string) (*Principal, bool, error) {
+	src, has := r.dir.(PersonalTokens)
+	if !has {
+		return nil, false, nil
+	}
+	pt, err := src.GetPersonalTokenByHash(ctx, hash)
+	if err != nil {
+		return nil, false, nil
+	}
+	now := time.Now()
+	if !now.Before(pt.ExpiresAt) {
+		return nil, true, ErrUnauthorized
+	}
+	rows, err := r.dir.ListUsersNamed(ctx, pt.Username)
+	if err != nil || refusedByRow(rows, now) {
+		return nil, true, ErrUnauthorized
+	}
+	u := rowFor(rows, pt.Username)
+	if u == nil || u.Username != pt.Username || !u.Active || u.LockedAt(now) {
+		return nil, true, ErrUnauthorized
+	}
+	p, err := r.principalFor(ctx, u.Username, u.Role, false)
+	if err != nil {
+		return nil, true, ErrUnauthorized
+	}
+	p.IPAllowlist, p.DeviceFingerprint, p.Groups = u.IPAllowlist, u.DeviceFingerprint, u.Groups
+	p.PersonalToken = pt.ID
+	if pt.LastUsedAt == nil || now.Sub(*pt.LastUsedAt) >= time.Minute {
+		_ = src.TouchPersonalToken(ctx, pt.ID, now)
+	}
+	return p, true, nil
 }

@@ -400,6 +400,10 @@ type Options struct {
 	// never expires, PAMv1's behaviour before Phase 242). A request may name
 	// its own token_ttl_hours instead.
 	UserTokenTTL time.Duration
+	// PersonalTokenMaxDays is the longest a token a person makes for
+	// themselves may live (PAM_PERSONAL_TOKEN_MAX_DAYS, PAMv2's Phase 11);
+	// 0 is the default, 90.
+	PersonalTokenMaxDays int
 	// AirGap disables all outbound network calls (alert webhooks) for isolated
 	// OT/air-gapped deployments.
 	AirGap bool
@@ -590,6 +594,7 @@ type Server struct {
 	slackWebhookURL    string
 	slackSigningSecret string
 	userTokenTTL       time.Duration
+	personalTokenDays  int
 	sessionMFA         bool
 	shareSMTPAddr      string
 	shareSMTPFrom      string
@@ -886,6 +891,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		slackWebhookURL:     opts.SlackWebhookURL,
 		slackSigningSecret:  opts.SlackSigningSecret,
 		userTokenTTL:        opts.UserTokenTTL,
+		personalTokenDays:   opts.PersonalTokenMaxDays,
 		sessionMFA:          opts.SessionMFA,
 		shareGuestTTL:       opts.ShareGuestSessionTTL,
 		shareSMTPAddr:       opts.ShareSMTPAddr,

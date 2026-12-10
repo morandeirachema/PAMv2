@@ -632,6 +632,10 @@ type Principal struct {
 	// Bootstrap marks a program's bootstrap key (PAM_API_KEY), which has no
 	// users row behind it.
 	Bootstrap bool
+	// PersonalToken is the id of the personal token this principal presented
+	// (PAMv2's Phase 11), 0 for any other key. It acts as its owner, and may
+	// not make another: a leaked one must not be able to outlive itself.
+	PersonalToken int64
 }
 
 // SessionScope names the narrow purposes a session token can be minted for.
@@ -1124,6 +1128,10 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 				p.Groups = u.Groups
 			}
 			return p, perr
+		}
+		// A token a person made for themselves (PAMv2's Phase 11).
+		if p, ok, err := r.personalToken(ctx, hash); ok {
+			return p, err
 		}
 		// Login session token (e.g. Active Directory / Entra ID / break-glass).
 		if s, err := r.dir.GetSessionByTokenHash(ctx, hash); err == nil {

@@ -40,6 +40,12 @@ func (s *Server) routes() {
 
 	// Identity of the caller (drives the portal's role-aware menu).
 	s.mux.Handle("GET /api/me", s.authenticated(s.me))
+	// Tokens a person makes for themselves (PAMv2's Phase 11).
+	s.mux.Handle("POST /api/me/tokens", s.authenticated(s.createPersonalToken))
+	s.mux.Handle("GET /api/me/tokens", s.authenticated(s.listPersonalTokens))
+	s.mux.Handle("DELETE /api/me/tokens/{id}", s.authenticated(s.revokeOwnPersonalToken))
+	s.mux.Handle("GET /api/tokens", s.authz(auth.CapManageUsers, s.listAllPersonalTokens))
+	s.mux.Handle("DELETE /api/tokens/{id}", s.authz(auth.CapManageUsers, s.revokeAnyPersonalToken))
 	// A signed-in person's own logins (Phase 294): see them, end one.
 	s.mux.Handle("GET /api/me/login-sessions", s.authenticated(s.myLoginSessions))
 	s.mux.Handle("DELETE /api/me/login-sessions/{id}", s.authenticated(s.revokeMyLoginSession))

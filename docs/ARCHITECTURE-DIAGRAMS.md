@@ -517,6 +517,14 @@ erDiagram
     bool Confirmed
     time_Time CreatedAt
   }
+  PersonalToken {
+    int64 ID
+    string Username
+    string Name
+    time_Time ExpiresAt
+    time_Time CreatedAt
+    ptr_time_Time LastUsedAt
+  }
   ProbeRule {
     int64 ID
     int64 TargetID
@@ -798,7 +806,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 247 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 252 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -905,6 +913,9 @@ The 247 routes registered on the API mux, with the capability or guard each enfo
 | DELETE | `/api/me/login-sessions/{id}` | authenticated |
 | GET | `/api/me/recording-collections` | authenticated |
 | GET | `/api/me/recording-collections/{id}/recordings/{name}` | authenticated |
+| GET | `/api/me/tokens` | authenticated |
+| POST | `/api/me/tokens` | authenticated |
+| DELETE | `/api/me/tokens/{id}` | authenticated |
 | DELETE | `/api/mfa` | authenticated |
 | GET | `/api/mfa` | authenticated |
 | POST | `/api/mfa/enroll` | authenticated |
@@ -995,6 +1006,8 @@ The 247 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/targets/{id}/ssh/terminal` | token (query) |
 | GET | `/api/targets/{id}/vnc` | token (query) |
 | POST | `/api/targets/{id}/winrm` | CapConnect |
+| GET | `/api/tokens` | CapManageUsers |
+| DELETE | `/api/tokens/{id}` | CapManageUsers |
 | GET | `/api/users` | CapManageUsers |
 | POST | `/api/users` | CapManageUsers |
 | DELETE | `/api/users/{id}` | CapManageUsers |

@@ -638,6 +638,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	out := map[string]any{
 		"name": p.Name, "role": p.Role, "groups": p.Groups, "capabilities": p.Role.Capabilities(),
+		// The bootstrap key is nobody's: the console offers it no screen of a
+		// person's own, such as their API tokens (PAMv2's Phase 11).
+		"bootstrap": p.Bootstrap,
 	}
 	// A human with a user row can prove who they are at an issuer that
 	// declares sign-in (Phase 52), and is shown the subjects they are bound

@@ -68,6 +68,7 @@ type Memstore struct {
 	shareInvites     map[int64]store.SessionShareInvite
 	approvalInvites  map[int64]store.ApprovalInvite
 	ssoSubjects      map[int64]store.SSOSubject
+	personalTokens   map[int64]store.PersonalToken
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
 	credGroups       map[int64]store.CredentialGroup
@@ -129,6 +130,7 @@ func New() *Memstore {
 		shareInvites:     make(map[int64]store.SessionShareInvite),
 		approvalInvites:  make(map[int64]store.ApprovalInvite),
 		ssoSubjects:      make(map[int64]store.SSOSubject),
+		personalTokens:   make(map[int64]store.PersonalToken),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
 		secretVersions:   make(map[int64]store.CredentialSecretVersion),
 		credGroups:       make(map[int64]store.CredentialGroup),
@@ -3829,4 +3831,94 @@ func (m *Memstore) CredentialGroupOf(_ context.Context, credentialID int64) (*st
 		}
 	}
 	return nil, store.ErrNotFound
+}
+
+// CreatePersonalToken inserts a person's own token (PAMv2's Phase 11): its
+// owner must be a users row, and a name it already gave a token conflicts.
+func (m *Memstore) CreatePersonalToken(_ context.Context, t *store.PersonalToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	owner := false
+	for _, u := range m.users {
+		if u.Username == t.Username {
+			owner = true
+		}
+	}
+	if !owner {
+		return store.ErrNotFound
+	}
+	for _, ex := range m.personalTokens {
+		if ex.TokenHash == t.TokenHash || (ex.Username == t.Username && ex.Name == t.Name) {
+			return store.ErrConflict
+		}
+	}
+	t.ID = m.id()
+	t.CreatedAt = time.Now().UTC()
+	t.ExpiresAt = t.ExpiresAt.UTC()
+	m.personalTokens[t.ID] = *t
+	return nil
+}
+
+// GetPersonalTokenByHash returns the token with that hash, or ErrNotFound.
+func (m *Memstore) GetPersonalTokenByHash(_ context.Context, tokenHashHex string) (*store.PersonalToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.personalTokens {
+		if t.TokenHash == tokenHashHex {
+			if _, owned := m.userNamedLocked(t.Username); !owned {
+				return nil, store.ErrNotFound // its owner is gone, and it with them
+			}
+			return &t, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+// userNamedLocked reports whether a users row is named exactly name.
+func (m *Memstore) userNamedLocked(name string) (store.User, bool) {
+	for _, u := range m.users {
+		if u.Username == name {
+			return u, true
+		}
+	}
+	return store.User{}, false
+}
+
+// ListPersonalTokens returns one person's tokens, or everyone's, by id.
+func (m *Memstore) ListPersonalTokens(_ context.Context, username string) ([]store.PersonalToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []store.PersonalToken{}
+	for _, t := range m.personalTokens {
+		if _, owned := m.userNamedLocked(t.Username); owned && (username == "" || t.Username == username) {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// DeletePersonalToken removes one, or ErrNotFound.
+func (m *Memstore) DeletePersonalToken(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.personalTokens[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.personalTokens, id)
+	return nil
+}
+
+// TouchPersonalToken stamps LastUsedAt.
+func (m *Memstore) TouchPersonalToken(_ context.Context, id int64, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.personalTokens[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	at = at.UTC()
+	t.LastUsedAt = &at
+	m.personalTokens[id] = t
+	return nil
 }

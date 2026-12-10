@@ -1461,6 +1461,7 @@ func run() error {
 		AirGap:                  cfg.AirGap,
 		CheckoutTTL:             cfg.CheckoutTTL,
 		UserTokenTTL:            cfg.UserTokenTTL,
+		PersonalTokenMaxDays:    cfg.PersonalTokenMaxDays,
 		CheckoutMaxExtend:       cfg.CheckoutMaxExtend,
 		AllowedProtocols:        splitAndTrim(cfg.AllowedProtocols),
 		Directory:               directory,

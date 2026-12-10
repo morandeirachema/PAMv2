@@ -378,6 +378,10 @@ type Config struct {
 	// UserTokenTTL is the default lifetime of a per-user access token (Phase
 	// 242; 0 = never expires, the pre-242 behaviour).
 	UserTokenTTL time.Duration
+	// PersonalTokenMaxDays is the longest a token a person makes for
+	// themselves may live (PAM_PERSONAL_TOKEN_MAX_DAYS, PAMv2's Phase 11; 1 to
+	// 3650, default 90).
+	PersonalTokenMaxDays int
 	// CheckoutMaxExtend (Phase 120, PAM_CHECKOUT_MAX_EXTEND_MIN, default 240)
 	// is the longest a checkout lease may run in total, measured from
 	// CheckedOutAt — the ceiling POST /api/checkouts/{id}/extend enforces, so
@@ -940,6 +944,7 @@ func Load() (*Config, error) {
 		AirGap:               boolean("PAM_OT_AIRGAP", false),
 		CheckoutTTL:          time.Duration(integer("PAM_CHECKOUT_TTL_MIN", 30)) * time.Minute,
 		UserTokenTTL:         time.Duration(integer("PAM_USER_TOKEN_TTL_HOURS", 0)) * time.Hour,
+		PersonalTokenMaxDays: integer("PAM_PERSONAL_TOKEN_MAX_DAYS", 90),
 		CheckoutMaxExtend:    time.Duration(integer("PAM_CHECKOUT_MAX_EXTEND_MIN", 240)) * time.Minute,
 		ShareInviteTTL:       time.Duration(integer("PAM_SESSION_SHARE_INVITE_TTL_SEC", 900)) * time.Second,
 		ApprovalInviteTTL:    time.Duration(integer("PAM_APPROVAL_INVITE_TTL_MIN", 1440)) * time.Minute,
@@ -1451,6 +1456,9 @@ func validate(cfg *Config) []string {
 	}
 	if cfg.MaxSessionsPerUser < 0 || cfg.MaxSessionsTotal < 0 || cfg.MaxRecordingMB < 0 {
 		errs = append(errs, "PAM_MAX_SESSIONS_PER_USER / PAM_MAX_SESSIONS_TOTAL / PAM_MAX_RECORDING_MB must be >= 0 (0 disables)")
+	}
+	if cfg.PersonalTokenMaxDays < 1 || cfg.PersonalTokenMaxDays > 3650 {
+		errs = append(errs, "PAM_PERSONAL_TOKEN_MAX_DAYS must be 1 to 3650 (a personal token always expires)")
 	}
 	if cfg.UserTokenTTL < 0 {
 		errs = append(errs, "PAM_USER_TOKEN_TTL_HOURS must be >= 0 (0 = tokens never expire)")
