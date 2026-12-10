@@ -447,6 +447,8 @@ whose `tool` is reserved (`ReservedTool`: `ToolCollectResult`, `ToolWithdrawCall
 `caller.actor_chain` the chain as `a>b>c`, both absent for a caller with its own credential;
 `caller.identity_kind` is `delegated` for such a caller; `not_agents` excludes the presenter, the
 accountable owner and **every agent in the chain**, so an exclusion cannot be escaped by delegating.
+The owner is a person: `not_agents` and a condition on `caller.on_behalf_of` compare it in the one
+spelling a person's name has (`auth.CanonicalName`, `Condition.asPerson`), whatever the rule's capitals.
 
 ### 2.8 `broker` ✅
 
@@ -650,6 +652,10 @@ defaults over its own trail and chain). The engine took this program's signals: 
 `tool_failed` are its own, each in the catalog; a brokered call counts once. `RiskReport` is
 `{agent, level, score, response_score, since, signals}`, the signals the engine's (`name`, `count`,
 `points`, `theme`, `attack`). Suspension compares the response score with `PAM_RISK_SUSPEND_AT`.
+Since the audit of 2026-12-10 `Options.RiskEvents` reads one agent's rows
+(`store.ExportAuditActor`), not the window, and the report leaves out `analytics.VolumeSignals`
+(`high_velocity`, `peer_outlier`, `off_hours`, `new_target`): the engine's velocity limit is set
+for the server's short window, and over this program's day it scored ordinary work critical.
 
 The window starts at the later of now minus `PAM_RISK_WINDOW_H` and the agent's last enable, which `POST /api/agents/{id}/enable` writes as the setting `risk_floor.<agent>` (every replica reads it), so a re-enabled agent is judged on what it does next (gap G47).
 
@@ -3157,6 +3163,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | The audit of Phases 8 to 13: an agent's score reads its own rows and leaves volume out (§2.13); a person named in policy is read in one spelling (§2.4); `program.Options.LoginIdle` holds the server's idle limit at the human door; the server's door reads a stop in `Admit` too. |
 | 2026-12-10 | PAMv2's Phase 11: agent keys `pama_` (`newAgentKey`), people's tokens the server's `pamt_`; `PAM_AGENT_KEY_MAX_DAYS` and `store.SetAgentKeyExpiry`; `/api/me` says `bootstrap`; console menu 17. Phase 10: `db_query` holds the server's allow-list (`api.Options.AllowGuard`, DL). |
 | 2026-12-10 | PAMv2's Phase 9: migration `0057` (agents' owners in the one spelling); people and owners stored and looked up canonical. |
 | 2026-12-10 | PAMv2's Phase 8: `auth`, `alert`, `cmdguard`, `evidence`, `k8s`, `logging` and `ratelimit` are the root's; §2.3 is the server's resolver with its door options (`api.NewResolver`, `store.People`, `ParseHumanRole`, `ReservedName`). |

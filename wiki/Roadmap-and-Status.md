@@ -103,6 +103,8 @@ what the merge made one: the keys people and agents hold, sign-in, and risk.
 - No finding of the December 2026 review of the server is open: Phase 9 closed CX, the last.
   The review of the merge (Phase 10) left two open across the halves: the bootstrap key's mode
   differs between the two doors (DM), and a KEK rotation takes two commands (DN, failing closed).
+  Phases 8 to 13 were audited the day they merged: thirteen defects fixed (DO to EA), and one
+  left open, the cost of the privilege ranking on a large estate (EB).
   For SAML, people must still not be able to choose or change the attribute they are named by
   (a requirement on the provider, in the admin guide).
 - The server's own backlog: feature rows not yet built in its comparison with commercial

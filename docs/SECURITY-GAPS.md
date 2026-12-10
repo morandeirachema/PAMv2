@@ -32,6 +32,7 @@
 |---|---|---|---|
 | DM | **The bootstrap key means two things in `pam-server`.** `PAM_API_KEY` is a permanent administrator at the server's doors, while the agent broker's doors, under its default `PAM_API_KEY_MODE=bootstrap`, refuse it once an administrator exists (2026-12-10 review of the merge). | One key, read once (Phase 7), grants less at one door than at the other: an operator who relies on the agent broker's refusal to retire the bootstrap key still holds a permanent administrator key at the server's door. Nothing is reached that the key's holder could not reach before the merge. | **Open.** Closing it is one decision: the server reads `PAM_API_KEY_MODE` too, so the key stops at both doors once an administrator exists. That changes what an existing deployment's key does, so it ships with a note in deploy/UPGRADING.md and a release, and it is the maintainer's to take. Until then: create an administrator, and unset `PAM_API_KEY`. |
 | DN | **A KEK rotation in `pam-server` takes two commands.** The server's `-rotate-kek` re-seals its tables (the one inventory's credentials, the shared key material), and only the agent broker's `-rewrap` re-seals its stored call outcomes and retained results (2026-12-10 review of the merge). | Fails closed: after only one of them, the start refuses on the tokens the other did not move (both halves check every token at start), so nothing opens under the wrong key, but the operator must know to run both. deploy/UPGRADING.md (Phase 3) says so. | **Open.** Closing it: `-rotate-kek` runs the agent broker's walk in the same run, so one command moves every token. |
+| EB | **The privilege ranking reads the whole estate for every subject.** `GET /api/access/ranking` resolves each person's and each agent's reach in turn, and sorts before it cuts to `limit` (2026-12-10 audit of Phases 8 to 13). | An administrator's read, audited, behind `manage_users`; on a large estate it is slow and holds the database busy while it runs. Closing it takes one pass over the grants for everyone, or a result kept for a few minutes. | Open |
 
 ## Accepted trade-offs
 
@@ -129,6 +130,35 @@ now relies on the other. Four findings, two fixed and two open (DK to DN above).
 Since Phase 9 every person's name is stored in one spelling, so CX does not return through any of
 these seams.
 
+### Phases 8 to 13, audited (2026-12-10)
+
+The six phases that followed the merge were built and merged in one day, and audited the same
+day, after they were on `main` and before any release carried them. The audit read what the
+phases added against three questions: does a deployment that already exists still start, does
+each new way in hold every gate the old ways hold, and does each claim the documents make match
+the code. It found thirteen defects, all fixed (DO to EA below, each with a test that fails
+without its fix), and left one open (EB above). The review of Phase 10 had sampled three of its
+nine seams; two of these (DO, DU) lay in what it sampled or closed too early.
+
+| Read | How | Found |
+|---|---|---|
+| Migrations 0082 to 0088 and the agent broker's 0055 to 0057, in the order an existing database applies them | In full | DO, fixed: 0083 updated a table 0055 had dropped |
+| Every route Phases 11 and 12 added, against the scopes a session can carry | In full, and by a probe test | DP, fixed: an enrolment-only session minted a credential |
+| Every place a person's name is taken in, stored or compared since Phase 9 | By search, then read | DQ, DV, DW, DY, fixed |
+| The one risk engine as the agent broker uses it: window, signals, the once-per-call rule, what a score reads | In full, and by a probe test | DR, fixed |
+| Sign-in depth: rescue, remembered browser, idle limit, key at the proxy, at each door | In full | DS, DT, DX, EA, fixed |
+| The server's agent door again, every method | In full | DU, fixed: DK had closed `Exec` alone |
+| The privilege ranking: who is listed, what is counted, what it costs | In full | DZ, fixed; EB, open |
+| The deployment files and reference tables, against the settings the phases added | By search | Eight settings were in no deployment file and six in no reference table: added |
+
+Not read by this audit, and still owed: an upgrade of a real v0.1.1 database with data (the
+test that now holds DO builds one by hand), a FIDO2 key in a person's hand at the proxy, and
+SCIM and OIDC against a real provider. They are listed in [MAC-MINI.md](MAC-MINI.md).
+
+The server's command allow-list is not asked of the agent broker's Kubernetes tools (a question
+the Phase 10 review left open): they take no command, each is one fixed operation on a path built
+from a table, and the grant's `namespaces` bound them.
+
 The latest review (2026-12-04 to 2026-12-06) was driven by questions, not by a walk through
 every file, and the next reviewer should know where it stopped.
 
@@ -174,7 +204,7 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-149 findings, one line each, grouped by the review that found them. Each was closed with a
+162 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
@@ -253,6 +283,19 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 | DA | Four-eyes compared two names as text | fixed |
 | DK | A person's stop of a target for agents was read before the server's agent door was asked, and not again by the door: a stop placed in between did not hold for that call | fixed (PAMv2's Phase 10: `AgentDoor.Exec` refuses a stopped target; `TestTheAgentDoorKeepsTheServersGates`) |
 | DL | The server's command allow-list (`PAM_COMMAND_ALLOW_FILE`) did not bind the agent broker's `db_query` in `pam-server`, as it binds the server's database proxies | fixed (PAMv2's Phase 10: `cmdguard.Check` with the server's allow-list; `TestDBQueryHoldsTheServersAllowList`) |
+| DO | Migration 0083 updated `agent_keys`, which the agent broker's migration 0055 had moved away and dropped: a deployment that had run the agent broker could not start | fixed (the update runs where the table is; `TestOneNamePerPersonFromBefore` drops the table first) |
+| DP | A session that had not finished signing in (enrolment only: a password where a second factor is required, or a rescue) could mint a personal token or register an SSH key, each a whole identity without the factor | fixed (`tokenOwner` refuses every narrow session; `TestAnUnfinishedSignInMakesNoCredential`) |
+| DQ | A SCIM replace compared the provider's `userName` letter by letter with the row, which keeps one spelling since Phase 9: every update of a person spelled in capitals, a deactivation included, was refused as a rename | fixed (`TestScimUpdatesAPersonTheProviderSpellsInCapitals`) |
+| DR | The one risk engine scored an agent critical for a day's ordinary work (its velocity limit was set for the server's short window), so one refusal could suspend it; each score read the whole window; and the once-per-call rule dropped a second person refused on the same call | fixed (an agent's score leaves out `analytics.VolumeSignals`, reads its own rows through `ExportAuditActor`, and a call is keyed with its actor; `TestABusyAgentIsNotARisk`, `TestACallCountsOncePerActor`) |
+| DS | A rescue code and a remembered browser needed a local row, which a directory's people do not have; and a rescue sign-in spent the code and removed the factors before it read the lock | fixed (migration 0089, `POST /api/mfa-rescues` by name, the lock read first; `TestSignInDepthForAPersonOfTheDirectory`, `TestALockedPersonKeepsTheirRescue`) |
+| DT | `PAM_LOGIN_IDLE_MIN` was not held at the agent broker's human door: a login the server refused as idle still approved calls under `/agents/` | fixed (`program.Options.LoginIdle`) |
+| DU | DK closed `Exec` alone: `Admit` did not read a person's stop again, so a stop placed while a call was on its way did not hold for `db_query`, `http_call`, the Kubernetes tools or an upstream's | fixed (`AgentDoor.Admit`; `TestTheAgentDoorKeepsTheServersGates`) |
+| DV | Policy compared an agent's owner letter by letter, and Phase 9 renamed every owner: a `not_agents` exclusion or a `caller.on_behalf_of` condition written in capitals matched nobody, which for an exclusion is to open | fixed (a person named in policy is read in the one spelling; `TestARuleNamesAPersonInAnySpelling`) |
+| DW | `pam-server -one-name -keep` deleted the other account's row and left its live sign-ins, factors and grants to become the kept person's on the rename | fixed (what a dropped account held goes with it; `TestOneNamePerPersonFromBefore`) |
+| DX | Nothing ended a remembered browser or a personal token but deleting the person, and no sweep removed the expired rows | fixed (revoking sign-ins ends both, a removed factor forgets the browsers, `DeleteExpiredSignInState`; `TestRevokingSignInsEndsWhatStands`) |
+| DY | One name per person had not reached a reach query's subject, a manager, a session invite's invitee, a campaign's subject scope, or the holder of a checkout | fixed (each takes or compares the one spelling; migration 0089 renames managers and the requesters of live requests) |
+| DZ | The privilege ranking listed no person of a directory and no agent that only a grant to the agent role reaches, and counted a secret where the grant confers use alone | fixed (`TestTheRankingListsWhoWasMissing`) |
+| EA | A key at the SSH proxy had no throttle, was accepted with an `ssh-rsa` (SHA-1) signature, and could be seen and ended by its owner alone | fixed (`TestKeySignInIsThrottledAndTakesNoSHA1`, `TestAnAdministratorSeesAndEndsAPersonsKey`) |
 | CX | One person could still be two names in two places: an allow matched by the exact spelling, a second factor and a session limit per spelling | fixed (PAMv2's Phase 9: every sign-in source and every stored name in one spelling, migration 0083, `-one-name`) |
 | DB | A join took a sign-in that was only half done | fixed |
 | DC | A join was held to neither source-address list | fixed |
@@ -467,6 +510,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phases 8 to 13 audited the day they merged: DO to EA fixed, EB open. |
 | 2026-12-10 | PAMv2's Phase 10: the merge reviewed. DK and DL fixed, DM and DN open. |
 | 2026-12-10 | CX fixed by PAMv2's Phase 9: no finding is open. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |

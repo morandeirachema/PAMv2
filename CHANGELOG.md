@@ -12,6 +12,39 @@ kept as it was written:
 
 ## [Unreleased]
 
+### The audit of Phases 8 to 13 (2026-12-10)
+
+The six phases below were audited the day they merged, before any release. Thirteen defects,
+each fixed with a test that fails without the fix; the record is `docs/SECURITY-GAPS.md`
+(DO to EA, and EB left open), and what an operator sees is in `deploy/UPGRADING.md`.
+
+- **Fixed: an existing deployment with the agent broker could not start.** Migration 0083
+  updated `agent_keys`, which the agent broker's migration 0055 had dropped.
+- **Fixed: a way around the second factor.** A session that had only given a password, where a
+  factor is required, could mint a personal token or register an SSH key. No unfinished or
+  single-purpose session makes a credential.
+- **Fixed: SCIM could not update or deactivate a person spelled in capitals** at the provider.
+- **Fixed: a busy agent read as a critical risk**, and could be suspended at its first refusal.
+  An agent's score leaves volume out, reads its own rows only, and two people refused on one
+  call are two findings.
+- **Sign-in depth reaches a directory's people**: a rescue code by name
+  (`POST /api/mfa-rescues`) and a remembered browser without a local row (migration 0089); a
+  rescue reads the lock before it spends the code; `PAM_LOGIN_IDLE_MIN` holds at `/agents/`;
+  revoking sign-ins ends personal tokens and remembered browsers, and expired rows are swept.
+- **A person's stop of a target for agents holds at every tool**, not at `ssh_exec` and
+  `winrm_exec` alone (DK, completed).
+- **Policy reads a person's name in one spelling** (`not_agents`, `caller.on_behalf_of`).
+- **`pam-server -one-name -keep`** deletes what a dropped account held with it, where the kept
+  person used to inherit it.
+- **One name per person** reaches a manager, an invitee, a campaign's subject scope, a
+  checkout's holder and a reach query.
+- **The privilege ranking** lists a directory's people who are signed in and what the agent
+  role gives every agent, and counts a secret only where the reach confers `retrieve`.
+- **A key at the SSH proxy** is throttled as a password is, signs with no SHA-1, and an
+  administrator sees and removes anyone's (`GET /api/ssh-keys`, `DELETE /api/ssh-keys/{id}`).
+- **Deployment files**: `.env.example` and the example ConfigMap list the eight settings of
+  Phases 8, 11 and 12; the administrator guide's reference lists the six it lacked.
+
 ### Phase 13: one view of risk (2026-12-10)
 
 - **One engine scores people and agents.** The server's analytics takes the agent broker's
@@ -95,7 +128,8 @@ its half of one program, and a test fails on a fifth shared name. A deployment c
   broker's webhook: one worker and a bounded queue, never a goroutine per alert, and signed
   with `PAM_ALERT_WEBHOOK_SECRET` (`X-PAMvMCP-Signature`), a setting both halves now read.
 - **One Kubernetes client.** The server's brokered get, logs, apply and delete run on the agent
-  broker's client: it never uses a proxy from the environment and never follows a redirect.
+  broker's client: it never follows a redirect (neither client ever used a proxy from the
+  environment).
 - **One command guard.** The agent broker's deny list is read whole, with no line-length limit,
   and Windows evasions and case-folded matching are the root package's.
 - **One rule for a client's address.** Behind `PAM_TRUSTED_PROXY_HOPS`, an `X-Forwarded-For`

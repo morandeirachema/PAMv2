@@ -1330,7 +1330,7 @@ is editing the file.
 
 **First use.** Every executed call notes its (agent, tool, target) in `agent_usage`, through a
 broker hook that sees every executed call, approved and plan steps included. The first ever,
-past a seven-day learning period, is `agent.first_use`: a risk signal of weight 2 and an OCSF
+past a seven-day learning period, is `agent.first_use`: a risk signal of 6 points and an OCSF
 finding.
 
 **Idle agents** are swept hourly: past the notice threshold an agent is recorded and alerted,

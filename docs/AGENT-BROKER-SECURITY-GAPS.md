@@ -23,6 +23,13 @@ allow-list as well as the deny list (DL). Two are open: the bootstrap key's mode
 this half's doors and the server's (DM), and a KEK rotation takes `-rotate-kek` and this half's
 `-rewrap` both (DN, failing closed).
 
+**Phases 8 to 13, audited (2026-12-10).** The audit of the six phases after the merge is kept in
+the server's [self-audit](SECURITY-GAPS.md#phases-8-to-13-audited-2026-12-10) too. Four of its
+findings were this half's, all fixed: the one risk engine scored a busy agent critical on volume
+alone (DR); the server's idle limit on a login was not held at this half's human door (DT); a
+stop placed while a call was on its way held for `ssh_exec` and `winrm_exec` only (DU); and a
+person named in policy in capitals stopped matching once every owner had one spelling (DV).
+
 ## Residual risks
 
 Kept on purpose, each with the reason and the operator's way around it:
@@ -208,5 +215,6 @@ the predecessor's record is [PAMvMCP's roadmap](history/PAMvMCP-ROADMAP.md).
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phases 8 to 13 audited: DR, DT, DU and DV fixed here. |
 | 2026-12-10 | PAMv2's Phase 10: the merge reviewed, with the server; DK and DL fixed here, DM and DN open. |
 | 2026-12-07 | Rewritten for PAMv2: open findings (none), the residual risks in full, and every closed finding as one line of an index. The full text of each is in git history. |
