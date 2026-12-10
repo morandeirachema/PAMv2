@@ -45,6 +45,11 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 	if window > maxAnalyticsWindow {
 		window = maxAnalyticsWindow
 	}
+	filter, ferr := parseFindingFilter(r.URL.Query())
+	if ferr != nil {
+		writeError(w, http.StatusBadRequest, ferr.Error())
+		return
+	}
 	since := time.Now().Add(-window)
 	events, err := s.store.ExportAudit(r.Context(), since, time.Time{})
 	if err != nil {
@@ -70,7 +75,7 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	reviewed := withReviews(findings, reviews)
+	reviewed := filter.apply(withReviews(findings, reviews))
 	if r.URL.Query().Get("format") == "csv" {
 		// An export leaves PAMv1 for whoever it is sent to, so it is on the
 		// trail — the same report.view row the connections CSV writes.
@@ -101,9 +106,25 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 // what to do about it. Reference data, the same for every caller and every
 // deployment, so reading it is not audited.
 func (s *Server) analyticsSignals(w http.ResponseWriter, r *http.Request) {
+	// Filtered by theme, technique, tactic or NIST control (PAMv2's Phase 13).
+	filter, err := parseSignalFilter(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	signals := analytics.Catalog()
+	if !filter.empty() {
+		kept := signals[:0:0]
+		for _, info := range signals {
+			if filter.matches(info) {
+				kept = append(kept, info)
+			}
+		}
+		signals = kept
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"attack_version": analytics.AttackVersion,
-		"signals":        analytics.Catalog(),
+		"signals":        signals,
 	})
 }
 
