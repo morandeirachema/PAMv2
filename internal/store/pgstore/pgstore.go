@@ -3764,3 +3764,16 @@ func (s *PGStore) ListSSHLoginKeys(ctx context.Context, username string) ([]stor
 func (s *PGStore) DeleteSSHLoginKey(ctx context.Context, id int64, username string) error {
 	return execExpectingRow(ctx, s.pool, `DELETE FROM ssh_login_keys WHERE id = $1 AND username = $2`, id, username)
 }
+
+// ExportAuditActor returns one actor's audit rows from since on, oldest first.
+func (s *PGStore) ExportAuditActor(ctx context.Context, actor string, since time.Time) ([]store.AuditEvent, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+auditReadCols+`
+		 FROM audit_events
+		 WHERE actor = $1 AND ($2::timestamptz IS NULL OR ts >= $2)
+		 ORDER BY id ASC`, actor, nullableTime(since))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanAuditEvent)
+}

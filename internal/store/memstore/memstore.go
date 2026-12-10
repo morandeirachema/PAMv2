@@ -4102,3 +4102,16 @@ func (m *Memstore) DeleteSSHLoginKey(_ context.Context, id int64, username strin
 	delete(m.sshLoginKeys, id)
 	return nil
 }
+
+// ExportAuditActor returns one actor's audit rows from since on, oldest first.
+func (m *Memstore) ExportAuditActor(_ context.Context, actor string, since time.Time) ([]store.AuditEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []store.AuditEvent{}
+	for _, e := range m.audit {
+		if e.Actor == actor && (since.IsZero() || !e.TS.Before(since)) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}

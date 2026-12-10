@@ -41,6 +41,14 @@ func (s *Server) tokenOwner(w http.ResponseWriter, r *http.Request) (*store.User
 	case p.PersonalToken != 0:
 		writeError(w, http.StatusForbidden, "a personal token cannot manage personal tokens; sign in")
 		return nil, false
+	case p.NarrowScope() != auth.ScopeNone:
+		// A session that has not finished signing in (an enrolment-only one,
+		// after a password where a second factor is required, or after a
+		// rescue) or that was minted for one purpose makes no credential of
+		// its own: it would be a whole identity without the second factor
+		// (found by the audit of 2026-12-10).
+		writeError(w, http.StatusForbidden, "finish signing in first: this session cannot make a credential")
+		return nil, false
 	}
 	u, err := s.store.GetUserByUsername(r.Context(), auth.CanonicalName(p.Name))
 	if errors.Is(err, store.ErrNotFound) {

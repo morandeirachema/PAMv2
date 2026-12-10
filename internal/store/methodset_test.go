@@ -126,7 +126,7 @@ import (
 // browsers that may skip a second factor for a while; and SSHLoginKeyStore
 // (4): the keys people sign in to the proxy with.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 282
+	const want = 283
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

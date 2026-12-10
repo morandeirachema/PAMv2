@@ -1018,3 +1018,17 @@ func TestABrokeredCallCountsOnce(t *testing.T) {
 		t.Fatalf("score %d", f[0].Score)
 	}
 }
+
+// Two people refused on one call are two findings (audit of 2026-12-10: the
+// once-per-call rule keyed a call without its actor and dropped the second).
+func TestACallCountsOncePerActor(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	f := New(DefaultConfig()).Score([]store.AuditEvent{
+		{TS: now, Actor: "ann", Action: "broker.approval.refused", Detail: "call:x1"},
+		{TS: now, Actor: "bob", Action: "broker.approval.refused", Detail: "call:x1"},
+		{TS: now, Actor: "bob", Action: "broker.approval.refused", Detail: "call:x1 via:mcp"},
+	})
+	if len(f) != 2 || f[0].Score != 25 || f[1].Score != 25 {
+		t.Fatalf("findings: %+v", f)
+	}
+}
