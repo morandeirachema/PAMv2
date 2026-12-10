@@ -48,7 +48,6 @@ internal/agents/
   broker/      # the shared decision loop, registry, parking, decide, resume        ✅
   mcp/         # JSON-RPC 2.0 core, versions, sessions, Streamable HTTP client     ✅
     mcptest/   # in-process upstream MCP server accepting one bearer (tests only)  ✅
-  cmdguard/    # regex command deny list; Windows evasions and the case-folded match ✅
   sshexec/     # one-shot SSH exec: injected credential or a per-call certificate  ✅
   dbexec/      # one-statement PostgreSQL query with injected role password          ✅
   httpexec/    # allow-listed HTTP request to a registered base with injected header ✅
@@ -609,6 +608,11 @@ Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (t
 
 ### 2.10 `sshexec`, `dbexec`, `httpexec`, `cmdguard` ✅
 
+The command guard is the root's `internal/cmdguard` since PAMv2's Phase 8, which the server's
+proxies and API use too: its parser (the file read whole, no line limit; `ErrNoPatterns` for a
+file with nothing in it), its matcher, and from this program `Load`, `Watch` and the Windows
+checks (`windows.go`). `Size` is what `Len` was.
+
 `dbexec.Config{Timeout, MaxRows, MaxBytes (1 MiB), SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call; before any connection a `;`-separated body is refused and `RefusedByTripwire` refuses the built-in escape hatches (`COPY … PROGRAM`, `pg_read_file`/`pg_ls_dir`/…, `dblink*`, `pg_terminate_backend`/`pg_cancel_backend`, `pg_reload_conf`, `lo_import`/`lo_export`, `SET ROLE`/`SESSION AUTHORIZATION`, `ALTER SYSTEM`, `CREATE EXTENSION`) with `ErrEscapeHatch`; then `SET LOCAL statement_timeout`/`lock_timeout` = the connector timeout, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential (`username` matches a `password` row's role or an `ephemeral_role` row's template) → `Precheck` → decrypt (`broker.MarkOpened`) → `QueryLeg`.
 
 The connection is a `dbexec.Leg{Host, Port, Database, User, Secret, App}`: `Query` is `QueryLeg` with the default application name, `Precheck(sql)` is the connection-free refusal (one statement, the tripwire) on its own, and every `db_query` leg carries `App = AppName(agent, call)` = `pamvmcp:<agent>:<call id>`, the agent clipped so the whole fits the server's 63 bytes and the id survives. **Ephemeral roles** (`dbexec/ephemeral.go`): `Ephemeral{Admin Leg, Template, Role, Password}`; `RoleName(call)` = `pam_<call id>` (random hex when the id is absent or not hex); `NewRolePassword` (32 random bytes, hex); `ScramVerifier(pw)` (SCRAM-SHA-256, 4096 iterations, 16-byte salt, `crypto/pbkdf2`), the only form the password reaches the server in; `ValidRoleName` (`^[A-Za-z_][A-Za-z0-9_]{0,62}$`) and `ValidTemplate` (that, and not `pg_*`). `CreateRole(ctx, e)` opens the administrative leg (extended protocol), reads `clock_timestamp()`, and in one transaction runs `CREATE ROLE "<role>" LOGIN INHERIT PASSWORD '<verifier>' IN ROLE "<template>" VALID UNTIL '<server now + timeout + RoleSlack (30 s)>' CONNECTION LIMIT 1` and `GRANT "<role>" TO CURRENT_USER` (the membership that lets the administrative login terminate the role's sessions and reassign what it owns); it returns the recorded VALID UNTIL; every error is scrubbed of the verifier and both passwords. `DropRole(ctx, e)` runs under `context.WithoutCancel(ctx)` plus the connector timeout: `pg_terminate_backend(pid, 5000)` for the role's sessions, then in one transaction `REASSIGN OWNED BY role TO template`, `DROP OWNED BY role`, `DROP ROLE role`. Both refuse a template or role name of the wrong shape before connecting. `api.dbQueryTool.runEphemeral`: `RoleName(CallIDOf(ctx))`, a fresh password marked opened, `CreateRole`, a deferred `DropRole` whose failure is `db.role_drop_failed` under `system` + an alert of the same type (the result stands), then `QueryLeg` as the minted role; the result names `username` (the minted role), `template` and `valid_until`. `list_credentials` shows an ephemeral row by its template, never the administrative login. `createCredential`: `ephemeral_role` on postgres only, `template` required, `ValidTemplate`, distinct from `username`; `credential.create` carries `template:`.
@@ -1027,7 +1031,7 @@ and `!=` selectors, and `Request.ContentType`/`Body`; everything else, exec and 
 `PAM_K8S_TOOL_MAX_BYTES`) → `Options.K8sTools` (set with the front door). Risk weight
 `k8s.blocked` ×5; OCSF Detection Finding.
 
-### 2.26 Windows hosts (`internal/agents/winrmexec`, `api/tool_winrm.go`, `cmdguard/windows.go`) ✅
+### 2.26 Windows hosts (`internal/agents/winrmexec`, `api/tool_winrm.go`, `internal/cmdguard/windows.go`) ✅
 
 **`winrmexec`**, standard library only. `ValidateEndpoint(raw)`: https only (no
 plaintext switch: WinRM Basic sends the password in every request), a host, no user info, query,
@@ -1061,7 +1065,7 @@ cmd's "is not recognized", exit 1), the requests it saw (`Action`, `ShellID`, `C
 `ContentType`), `OpenShells`, `SetPassword`, and `Misbehave(HangReceive | NeverDone |
 MalformedReply | EntityReply | OversizedReply | FaultOnCommand | RedirectAll | TimedOutFirst)`.
 
-**The guard on Windows** (`cmdguard/windows.go`). `WindowsEvasion(cmd) (construct, found)`:
+**The guard on Windows** (`internal/cmdguard/windows.go`, the root's since PAMv2's Phase 8). `WindowsEvasion(cmd) (construct, found)`:
 cmd.exe's `^` outside double quotes (`caretOutsideQuotes`, cmd's own rule), a control character
 other than tab, `%VAR:...%` substring or substitution, `cmd /v` (delayed expansion; only as a
 switch of cmd itself, so `cmd /c findstr /v` passes), PowerShell `-EncodedCommand` or any of its

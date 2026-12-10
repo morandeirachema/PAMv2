@@ -19,8 +19,8 @@ func TestWatch(t *testing.T) {
 	writeWhole(t, path, "rm -rf\nmkfs\n")
 	select {
 	case g := <-changes:
-		if g.Len() != 2 {
-			t.Fatal(g.Len())
+		if g.Size() != 2 {
+			t.Fatal(g.Size())
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("change not seen")

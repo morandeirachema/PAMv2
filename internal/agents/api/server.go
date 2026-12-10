@@ -22,7 +22,6 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
 	"github.com/morandeirachema/pamv2/internal/agents/httpexec"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
@@ -40,6 +39,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/vault"

@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec/winrmtest"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 const winrmPassword = "Vaulted-Win-Pa55!"
@@ -45,7 +45,7 @@ func TestWinRMExec(t *testing.T) {
 	srv.SetScript("type C:\\ops\\notes.txt", winrmtest.Script{Stdout: "svc password is " + winrmPassword + "\r\n"})
 	srv.SetScript("net stop spooler", winrmtest.Script{Stdout: "The Print Spooler service was stopped successfully.\r\n"})
 	srv.SetScript(`findstr /c:"^ERROR" C:\logs\app.log`, winrmtest.Script{Stdout: "ERROR one\r\n", Chunks: 2})
-	guard, err := cmdguard.Parse(strings.NewReader("\\bshutdown\\b\n\\bformat\\s+[a-z]:\n"))
+	guard, err := cmdguard.New(cmdguard.ParseDeny("\\bshutdown\\b\n\\bformat\\s+[a-z]:\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

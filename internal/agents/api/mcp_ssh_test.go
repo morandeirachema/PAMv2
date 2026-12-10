@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec/sshtest"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 const sshPolicy = `
@@ -30,7 +30,7 @@ rules:
 // agent never possessed it.
 func TestSSHExecJIT(t *testing.T) {
 	srv := sshtest.Start(t, "root", "vaulted-pw")
-	guard, _ := cmdguard.Parse(strings.NewReader(`\brm\s+-rf\b`))
+	guard, _ := cmdguard.New(cmdguard.ParseDeny(`\brm\s+-rf\b`))
 	h := newMCPHarnessWith(t, sshPolicy, func(o *api.Options) {
 		o.Guard = guard
 		o.SSH = sshexec.Config{Timeout: 5 * time.Second}
@@ -85,7 +85,7 @@ func TestSSHExecJIT(t *testing.T) {
 		t.Fatalf("%v", res)
 	}
 	// A reloaded deny list takes effect on the next call (G27).
-	wider, _ := cmdguard.Parse(strings.NewReader("\\brm\\s+-rf\\b\n\\buptime\\b"))
+	wider, _ := cmdguard.New(cmdguard.ParseDeny("\\brm\\s+-rf\\b\n\\buptime\\b"))
 	h.server.SetGuard(wider)
 	if res := call(h.botKey, sid, map[string]any{"target": "sshd", "command": "uptime"}); res["status"] != "failed" || !strings.Contains(res["reason"].(string), "blocked") {
 		t.Fatalf("reloaded guard not in force: %v", res)

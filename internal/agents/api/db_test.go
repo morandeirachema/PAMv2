@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 const dbPolicy = `
@@ -65,7 +65,7 @@ func TestDBQueryJIT(t *testing.T) {
 	})
 	cc := admin.Config()
 
-	guard, _ := cmdguard.Parse(strings.NewReader(`(?i)\bDROP\s+(TABLE|DATABASE)\b`))
+	guard, _ := cmdguard.New(cmdguard.ParseDeny(`(?i)\bDROP\s+(TABLE|DATABASE)\b`))
 	h := newMCPHarnessWith(t, dbPolicy, func(o *api.Options) {
 		o.Guard = guard
 		o.DB = dbexec.Config{Timeout: 5 * time.Second, MaxRows: 100, SSLMode: "disable"}

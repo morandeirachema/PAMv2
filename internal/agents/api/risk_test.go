@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 // riskPolicy: inventory allowed, a parked call available, ssh allowed on the
@@ -77,7 +77,7 @@ func waitAlert(t *testing.T, rec *alert.Recorder, typ string) alert.Event {
 // reach exactly 30 on the sixth denial, which is where the agent is suspended.
 func TestRiskSignalsAndSuspension(t *testing.T) {
 	rec := alert.NewRecorder()
-	guard, _ := cmdguard.Parse(strings.NewReader(`\brm\s+-rf\b`))
+	guard, _ := cmdguard.New(cmdguard.ParseDeny(`\brm\s+-rf\b`))
 	h := newMCPHarnessWith(t, riskPolicy, func(o *api.Options) {
 		o.Alerts = rec
 		o.Guard = guard

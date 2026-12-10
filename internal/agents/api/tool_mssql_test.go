@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec/mssqltest"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 const mssqlPassword = "Vaulted-Mssql-Pa55!"
@@ -63,7 +63,7 @@ func TestMSSQLDBQuery(t *testing.T) {
 	srv.SetScript("SELECT note FROM dbo.ops", mssqltest.Script{Columns: []mssqltest.Column{{Name: "note", Type: "nvarchar"}}, Rows: [][]any{{"sa password is " + mssqlPassword}}})
 	srv.SetScript("UPDATE dbo.invoices SET customer = N'globex' WHERE id = 2", mssqltest.Script{RowCount: 1})
 	srv.SetScript("SELECT 1 DELETE FROM dbo.invoices", mssqltest.Script{Plan: []string{"SELECT", "DELETE"}})
-	guard, err := cmdguard.Parse(strings.NewReader(`(?i)\bDROP\s+(TABLE|DATABASE)\b` + "\n"))
+	guard, err := cmdguard.New(cmdguard.ParseDeny(`(?i)\bDROP\s+(TABLE|DATABASE)\b` + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
