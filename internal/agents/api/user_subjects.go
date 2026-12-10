@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Phase 50: the person behind a session, by who they are.

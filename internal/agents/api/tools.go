@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // registerTools populates the broker registry with the operations exposed to

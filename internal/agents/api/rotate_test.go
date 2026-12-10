@@ -16,7 +16,6 @@ import (
 	"unicode"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec/sshtest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
@@ -308,7 +307,7 @@ func TestRotateVaultFailureRollsBack(t *testing.T) {
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
 	st := &rotStore{Memstore: memstore.New()}
-	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test", SSH: sshexec.Config{Timeout: 5 * time.Second}})
+	s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "test", SSH: sshexec.Config{Timeout: 5 * time.Second}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -926,6 +926,9 @@ type Resolver struct {
 	// racing another setter over the other half. Reads stay lock-free through the
 	// atomic pointer, because Resolve runs on every request on every connection.
 	setMu sync.Mutex
+	// door holds the options a door other than the server's own sets before
+	// it serves (gate.go, PAMv2's Phase 8): the agent broker's.
+	door doorOptions
 }
 
 // bootstrapKeys is the pair of key-derived comparison values, swapped together.
@@ -1063,8 +1066,22 @@ func (r *Resolver) MatchesBreakGlass(sum []byte) bool {
 	return subtle.ConstantTimeCompare(sum, h) == 1
 }
 
-// Resolve maps a presented key to a Principal, or ErrUnauthorized.
+// Resolve maps a presented key to a Principal, or ErrUnauthorized. A
+// resolver set to WholeIdentitiesOnly refuses, after resolving, every
+// principal that is not a whole identity (gate.go).
 func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) {
+	p, err := r.resolve(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if r.door.wholeOnly && (p.NarrowScope() != ScopeNone || p.BreakGlass) {
+		return nil, ErrUnauthorized
+	}
+	return p, nil
+}
+
+// resolve is Resolve before the door's whole-identity rule.
+func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) {
 	kb := []byte(key)
 	if len(kb) == 0 {
 		return nil, ErrUnauthorized
@@ -1074,7 +1091,10 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 	// secrets even if a refresh lands mid-request.
 	k := r.keys.Load()
 	if len(k.apiKeyHash) != 0 && subtle.ConstantTimeCompare(sum[:], k.apiKeyHash) == 1 {
-		return &Principal{Name: "bootstrap-admin", Role: RoleAdmin, Bootstrap: true}, nil
+		if r.bootstrapRefused(ctx) {
+			return nil, ErrUnauthorized
+		}
+		return &Principal{Name: r.bootstrapName(), Role: RoleAdmin, Bootstrap: true}, nil
 	}
 	if len(k.breakGlassHash) != 0 && subtle.ConstantTimeCompare(sum[:], k.breakGlassHash) == 1 {
 		return &Principal{Name: "break-glass", Role: RoleAdmin, BreakGlass: true}, nil

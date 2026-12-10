@@ -23,7 +23,7 @@ type MergeOptions struct {
 	// Confirm is the digest of the plan the operator read. Empty only shows
 	// the plan.
 	Confirm string
-	// Reserved reports a name this program keeps for itself (auth.Reserved),
+	// Reserved reports a name this program keeps for itself (store.ReservedName),
 	// which no person of the server may then hold.
 	Reserved func(string) bool
 }

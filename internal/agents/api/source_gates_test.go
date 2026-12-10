@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	servermem "github.com/morandeirachema/pamv2/internal/store/memstore"
 )

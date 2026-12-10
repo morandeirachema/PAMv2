@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/config"
+	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 )
 
@@ -35,7 +35,7 @@ func RunMergePeople(same, confirm string, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	plan, err := pgstore.MergePeople(ctx, cfg.DatabaseURL, cfg.DatabaseSchema, pgstore.MergeOptions{Same: names, Confirm: confirm, Reserved: auth.Reserved})
+	plan, err := pgstore.MergePeople(ctx, cfg.DatabaseURL, cfg.DatabaseSchema, pgstore.MergeOptions{Same: names, Confirm: confirm, Reserved: store.ReservedName})
 	if plan == nil {
 		return err
 	}

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // strictStore gives memstore the one behaviour of pgstore these tests need:

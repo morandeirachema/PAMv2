@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
@@ -23,7 +22,7 @@ func TestBootstrapKeyIsBootstrapOnly(t *testing.T) {
 	st := memstore.New()
 	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
-	resolver := auth.NewResolver(adminKey, st).BootstrapOnly(st).WithClock(clock)
+	resolver := api.NewResolver(adminKey, st).BootstrapOnly(api.BootstrapGate(st)).WithClock(clock)
 	s, err := api.New(st, v, resolver, api.Options{Version: "test"})
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +50,7 @@ func TestBootstrapKeyIsBootstrapOnly(t *testing.T) {
 	h.want(h.do("GET", "/api/audit?limit=50", admin.Token, nil, &trail), 200)
 	refused := 0
 	for _, ev := range trail {
-		if ev.Action == auth.ActionBootstrapRefused {
+		if ev.Action == store.ActionBootstrapRefused {
 			refused++
 			if ev.Actor != "bootstrap" {
 				t.Fatalf("refusal actor: %+v", ev)
@@ -66,7 +65,7 @@ func TestBootstrapKeyIsBootstrapOnly(t *testing.T) {
 	h.want(h.do("GET", "/api/audit?limit=50", admin.Token, nil, &trail), 200)
 	refused = 0
 	for _, ev := range trail {
-		if ev.Action == auth.ActionBootstrapRefused {
+		if ev.Action == store.ActionBootstrapRefused {
 			refused++
 		}
 	}
@@ -76,7 +75,7 @@ func TestBootstrapKeyIsBootstrapOnly(t *testing.T) {
 
 	// "always" (a plain resolver) keeps the key working after an administrator exists.
 	st2 := memstore.New()
-	s2, err := api.New(st2, v, auth.NewResolver(adminKey, st2), api.Options{Version: "test"})
+	s2, err := api.New(st2, v, api.NewResolver(adminKey, st2), api.Options{Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

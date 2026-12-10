@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
@@ -124,7 +123,7 @@ func TestSIEMExportPostgres(t *testing.T) {
 	// The status, as either replica's administration API serves it.
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
-	srvAPI, err := api.New(stB, v, auth.NewResolver(adminKey, stB), api.Options{Version: "test", SIEM: survivor})
+	srvAPI, err := api.New(stB, v, api.NewResolver(adminKey, stB), api.Options{Version: "test", SIEM: survivor})
 	if err != nil {
 		t.Fatal(err)
 	}

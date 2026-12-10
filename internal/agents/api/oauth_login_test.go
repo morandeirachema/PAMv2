@@ -14,7 +14,6 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/httpexec"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid/jwtidtest"
@@ -22,6 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/mcp/mcptest"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthlogin/oauthtest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Phase 48 — upstreams that need a login.

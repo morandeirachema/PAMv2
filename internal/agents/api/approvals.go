@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // approvalRoutes are the human side of require_approval.

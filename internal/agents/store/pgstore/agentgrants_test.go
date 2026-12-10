@@ -6,9 +6,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
 )

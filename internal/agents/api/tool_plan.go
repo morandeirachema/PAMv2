@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Phase 58 — request_plan. The broker judges the plan step by step and parks

@@ -20,7 +20,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/authzen"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
@@ -203,7 +202,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		return err
 	}
 
-	resolver := auth.NewResolver(cfg.APIKey, st)
+	resolver := api.NewResolver(cfg.APIKey, st)
 	// People are the server's (PAMv2's Phase 4): on PostgreSQL a key resolves
 	// through the server's store, its people, sign-in sessions and custom
 	// profiles, so a lock, a deactivation, an expiry or an allowlist placed on
@@ -218,10 +217,10 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		defer people.Close()
 		resolver.Over(people, people)
 	}
-	if cfg.APIKeyMode == auth.BootstrapModeOnly {
+	if cfg.APIKeyMode == config.APIKeyModeBootstrap {
 		// The bootstrap key mints the first administrator and then stops
 		// working (Phase 29); PAM_API_KEY_MODE=always keeps the old behaviour.
-		resolver.BootstrapOnly(st)
+		resolver.BootstrapOnly(api.BootstrapGate(st))
 		log.Info("bootstrap key is bootstrap only: refused once an administrator exists (PAM_API_KEY_MODE=always keeps it)")
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")

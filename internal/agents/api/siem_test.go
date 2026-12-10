@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
@@ -119,7 +118,7 @@ func TestSIEMStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test", SIEM: exp})
+	s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "test", SIEM: exp})
 	if err != nil {
 		t.Fatal(err)
 	}

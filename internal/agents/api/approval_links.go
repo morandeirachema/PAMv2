@@ -21,9 +21,9 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Approval channels (Phase 38). With PAM_APPROVAL_LINKS on, a parked call's
@@ -111,7 +111,7 @@ func (s *Server) linkURL(callID, token string) string {
 func eligibleApprovers(users []store.User, p *store.ParkedCall, account string) []string {
 	var out []string
 	for _, u := range users {
-		role, err := auth.ParseRole(u.Role)
+		role, err := store.ParseHumanRole(u.Role)
 		if err != nil {
 			continue
 		}
@@ -543,7 +543,7 @@ func (s *Server) linkPrincipal(ctx context.Context, name string) (*auth.Principa
 	if err != nil {
 		return nil, err
 	}
-	role, err := auth.ParseRole(u.Role)
+	role, err := store.ParseHumanRole(u.Role)
 	if err != nil {
 		return nil, err
 	}

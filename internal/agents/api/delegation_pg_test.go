@@ -11,7 +11,6 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
@@ -56,7 +55,7 @@ func TestDelegationAcrossReplicasPostgres(t *testing.T) {
 		}
 		chain, _ := auditchain.New(key, sk, st)
 		b := broker.New(eng, broker.NewRegistry(), chain).WithApproval(st, v, time.Hour)
-		s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "pg", Agents: agentid.NewStaticVerifier(st), Broker: b,
+		s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "pg", Agents: agentid.NewStaticVerifier(st), Broker: b,
 			SSH: sshexec.Config{Timeout: 5 * time.Second}, SessionKey: []byte("0123456789abcdef0123456789abcdef")})
 		if err != nil {
 			t.Fatal(err)

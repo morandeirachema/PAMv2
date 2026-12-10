@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // callIDTool records the call id its execution context carries.

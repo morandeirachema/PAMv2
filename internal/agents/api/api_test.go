@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -29,7 +29,7 @@ func newHarness(t *testing.T) *harness {
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
 	st := memstore.New()
-	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test"})
+	s, err := api.New(st, v, api.NewResolver(adminKey, st), api.Options{Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

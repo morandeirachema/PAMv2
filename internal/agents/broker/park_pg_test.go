@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // TestApprovalAcrossReplicasPostgres runs the HA proof on the engine that

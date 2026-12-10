@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/agentid"
-	"github.com/morandeirachema/pamv2/internal/agents/auth"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // Phase 66 — parked calls as MCP Tasks. A call a rule sends to a human
