@@ -6,8 +6,8 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 11 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
-release v0.1.1; Phases 8 to 11 are on `main`, not yet released. Phases 12 and 13 are planned.
+**Phase 12 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1; Phases 8 to 12 are on `main`, not yet released. Phase 13 is planned.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -20,6 +20,7 @@ release v0.1.1; Phases 8 to 11 are on `main`, not yet released. Phases 12 and 13
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
 | Tokens people make for themselves; agent keys a secret scanner recognises, with a ceiling on their life | |
+| Login lifetime and idle timeout, a second-factor window, factor rescue, SSH and FIDO2 keys at the proxy, each off unless set | |
 | In `pam-server`, one inventory: the agent broker's targets, credentials and grants are the server's | |
 | One audit trail, chained always: in `pam-server` both programs' rows, one SIEM stream, one signed export | |
 | Both git histories and all 159 predecessor release tags are preserved | |
@@ -47,7 +48,7 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | 9 | **One name per person.** Every sign-in source names people one way; grants and second factors follow | ✅ Shipped |
 | 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | ✅ Shipped |
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | ✅ Shipped |
-| 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | Planned |
+| 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | ✅ Shipped |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | Planned |
 
 ```mermaid
@@ -63,7 +64,7 @@ flowchart LR
     p8 --> p9["9 · One name<br/>per person<br/>✅ shipped"]:::done
     p9 --> p10["10 · The merge<br/>reviewed<br/>✅ shipped"]:::done
     p10 --> p11["11 · Keys that say<br/>what they are<br/>✅ shipped"]:::done
-    p11 --> p12["12 · Sign-in depth"]
+    p11 --> p12["12 · Sign-in depth<br/>✅ shipped"]:::done
     p12 --> p13["13 · One view of risk"]
     classDef done fill:#1f6f43,color:#fff,stroke:#1f6f43
 ```

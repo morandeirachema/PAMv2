@@ -652,3 +652,12 @@ they were written with.
   rotation sets its expiry within the ceiling.
 - **Personal tokens** need nothing from a deployment: migration 0084 adds their table.
   `PAM_PERSONAL_TOKEN_MAX_DAYS` (default 90) bounds their life.
+
+## Phase 12: sign-in depth
+
+Nothing changes until a setting is set: a login still lasts 12 hours with no idle timeout, the
+second factor is asked at every sign-in, and the proxy takes the token as a password only.
+Migrations 0085 to 0088 add a session's last use and three tables (rescue codes, remembered
+browsers, people's SSH keys). To turn each on: `PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`,
+`PAM_MFA_REMEMBER_MIN`, `PAM_MFA_RESCUE_FOUR_EYES` (rescues themselves need no setting) and
+`PAM_PROXY_PUBLICKEY_LOGIN`; docs/ADMIN-GUIDE.md §7.2 says what each does.

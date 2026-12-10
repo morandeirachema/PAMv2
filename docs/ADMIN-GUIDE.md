@@ -1258,6 +1258,25 @@ connected to and is not persisted — the audit trail carries the
 enforcements. Reading telemetry takes `read_audit`; rules and kills take
 `manage_targets`.
 
+### Signing in to the SSH proxy with a key
+
+(PAMv2's Phase 12.) With `PAM_PROXY_PUBLICKEY_LOGIN=true` a person signs in to the proxy with an
+SSH key they registered, instead of typing their token as the password (which keeps working).
+Register the `.pub` line in menu 47, or with `POST /api/me/ssh-keys`
+`{"name":"laptop","public_key":"ssh-ed25519 AAAA… me@laptop"}`. A FIDO2 security key works too:
+`ssh-keygen -t ed25519-sk` (or `-t ecdsa-sk`) makes one, and the proxy then needs its touch.
+Accepted: ed25519, ECDSA, RSA of 3072 bits or more, and the two `sk-` types.
+
+```bash
+ssh -i ~/.ssh/id_ed25519_sk -p 2222 root@web-01@pam-host
+```
+
+The key's owner is read from their row at every login: a lock, a deactivation or a deletion
+stops their keys at once. Past sign-in, a key login is a token login: the same gates, the same
+per-session MFA, the same recording. A key nobody registered is not recorded (a client offers
+every key it holds); a registered key whose owner is refused is `proxy.auth_failed` with
+`method:publickey`. `ssh_key.add` and `ssh_key.remove` record each change.
+
 ### In-portal SSH terminal
 
 *Work with Targets* → **11=Open terminal** opens an SSH session to the
@@ -2907,6 +2926,28 @@ call the `/api/mfa/*` **and** `/api/webauthn/register/*` endpoints (everything
 else, including the SSH proxy, is refused) until the user enrolls and
 confirms **either** factor, then logs in again.
 
+#### How long a login lasts, and when the factor is asked again
+
+(PAMv2's Phase 12.) Each is off, or as before, unless set.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `PAM_LOGIN_TTL_HOURS` | `12` | A portal login's lifetime, 1 to 720 hours |
+| `PAM_LOGIN_IDLE_MIN` | `0` (none) | A portal login unused this long (5 to 1440 minutes) is refused; a login in use is never taken for an idle one |
+| `PAM_MFA_REMEMBER_MIN` | `0` (ask every time) | Within this window (at most thirty days), a browser that proved a person's second factor is not asked for it again at sign-in. The browser keeps a token the server hands it after a factor; the `login` row says `mfa:remembered`. Break-glass, approvals and per-session tickets always ask |
+
+#### A person who lost their second factor
+
+An administrator (`manage_users`) checks who the person is out of band, then issues a rescue
+code: menu 46, or `POST /api/users/{id}/mfa/rescue`. Nobody rescues themselves. The person
+types the code at sign-in in place of the factor, within the hour, once: their old TOTP and
+WebAuthn factors are removed and the session can only enroll a new one. With
+`PAM_MFA_RESCUE_FOUR_EYES=true` the code is not made when it is asked for: a second
+administrator, who neither asked nor is rescued, approves it (menu 46, option 5, or
+`POST /api/mfa-rescues/{id}/approve`) and is the one shown the code. Every step is recorded and
+alerted: `mfa.rescue_issued`, `mfa.rescue_approved`, `mfa.rescue_used`. RADIUS as the second
+factor is its own server's to recover.
+
 #### Multi-factor authentication (WebAuthn)
 
 FIDO2/WebAuthn is the second second-factor type: a hardware security key
@@ -3023,8 +3064,8 @@ instead.
   cannot be prompted.
 
 A user with no confirmed factor cannot open these sessions at all — pair it with
-`PAM_MFA_REQUIRED=true` so everyone enrolls. There is no re-prompt window: every
-session proves a factor.
+`PAM_MFA_REQUIRED=true` so everyone enrolls. There is no re-prompt window here: every
+session that asks for one proves a factor (the sign-in window below never applies to it).
 
 **Audit:** `session.mfa_ticket` (a ticket minted — target, factor, TTL),
 `session.mfa_verified` (a gate satisfied — target, factor `totp` / `recovery` /
@@ -6132,6 +6173,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |
 | 2026-12-10 | Phase 11: tokens a person makes for themselves (menus 44, 45; `/api/me/tokens`, `/api/tokens`; `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes and the gitleaks rules. |
 | 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |
 | 2026-12-10 | Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the alert webhook, whose deliveries queue for one worker. |

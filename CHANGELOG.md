@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 12: sign-in depth (2026-12-10)
+
+Each is off, or as before, unless a deployment sets it.
+
+- **A portal login's lifetime and idle timeout**: `PAM_LOGIN_TTL_HOURS` (default 12) and
+  `PAM_LOGIN_IDLE_MIN`.
+- **A window in which a second factor is not asked again**: `PAM_MFA_REMEMBER_MIN`, per browser
+  and person; never for break-glass, an approval or a per-session ticket.
+- **A rescue for a lost second factor**: an administrator issues a single-use code (menu 46), with
+  a second administrator's approval under `PAM_MFA_RESCUE_FOUR_EYES`; recorded and alerted.
+- **SSH public-key and FIDO2 (`sk-`) login to the proxy**: `PAM_PROXY_PUBLICKEY_LOGIN`, with keys
+  a person registers (menu 47, `/api/me/ssh-keys`); the token keeps working.
+
 ### Phase 11: keys that say what they are (2026-12-10)
 
 - **Agent keys a scanner recognises.** A new agent key begins `pama_`, beside people's `pamt_`

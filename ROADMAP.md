@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–11 are shipped. Phases 12–13 are planned.**
+**Phases 0–12 are shipped. Phase 13 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -913,7 +913,7 @@ each token acts as its owner with exactly their rights at both halves' doors, al
 (`PAM_PERSONAL_TOKEN_MAX_DAYS`, default 90), stops with its owner's row, and cannot make another;
 migration 0084. (3) These documents.
 
-## Phase 12 — Sign-in depth ⬜
+## Phase 12 — Sign-in depth ✅
 
 From Tier 9 of the comparison (WALLIX, 2026-09-15). Since Phase 4 one sign-in serves both
 halves, so each is done once.
@@ -927,6 +927,19 @@ halves, so each is done once.
   matched before the same post-handshake gates the token passes.
 - **Done when** the four rows are struck in Tier 9, each with a test that proves the old way
   still works where the deployment does not opt in.
+
+**As built (2026-12-10), in five steps.** (1) `PAM_LOGIN_TTL_HOURS` (default 12) and
+`PAM_LOGIN_IDLE_MIN` (off): the resolver refuses a full portal login unused for the timeout and
+stamps one in use (`WithLoginIdle`, `TouchSession`, migration 0085). (2) Rescue codes: issued by an
+administrator, never for themselves; with `PAM_MFA_RESCUE_FOUR_EYES` made only on a second
+administrator's approval; used once within the hour, removing the lost factors and opening an
+enrol-only session; recorded and alerted (migration 0086). (3) `PAM_MFA_REMEMBER_MIN` (off): a
+browser that proved the factor is handed a token that skips it within the window, recorded as
+`mfa:remembered`; break-glass, approvals and tickets always ask (migration 0087). (4)
+`PAM_PROXY_PUBLICKEY_LOGIN` (off): a person's registered OpenSSH or FIDO2 (`sk-`) key signs them in
+to the proxy, their row read at each login (`PersonNamed`), admitted through the same second half
+of authentication as a token (`admitPrincipal`); `/api/me/ssh-keys`, menu 47 (migration 0088). (5)
+These documents. Each part has a test of the deployment that sets nothing working as before.
 
 ## Phase 13 — One view of risk ⬜
 
@@ -1009,6 +1022,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 12 shipped: sign-in depth; four rows of Tier 9 struck. |
 | 2026-12-10 | Phase 11 shipped: keys that say what they are; two rows of Tier 15 struck. |
 | 2026-12-10 | Phase 10 shipped: the merge reviewed; DK and DL fixed, DM and DN open. |
 | 2026-12-10 | Phase 9 shipped: one name per person; CX closed, no finding of the server's self-audit open. |
