@@ -44,6 +44,9 @@ type BootstrapGate struct {
 
 // doorOptions are a Resolver's door options and the bootstrap gate's state.
 type doorOptions struct {
+	// loginIdle is the server's idle timeout for a full portal login
+	// (WithLoginIdle); 0 is none.
+	loginIdle time.Duration
 	gate      *BootstrapGate
 	name      string
 	wholeOnly bool
@@ -218,4 +221,47 @@ func (r *Resolver) personalToken(ctx context.Context, hash string) (*Principal, 
 		_ = src.TouchPersonalToken(ctx, pt.ID, now)
 	}
 	return p, true, nil
+}
+
+// SessionToucher is the slice of a store a login's idle timeout stamps its
+// use with (PAMv2's Phase 12).
+type SessionToucher interface {
+	TouchSession(ctx context.Context, id int64, at time.Time) error
+}
+
+// WithLoginIdle refuses a full portal login unused for d
+// (PAM_LOGIN_IDLE_MIN, PAMv2's Phase 12); 0 is none. A narrow token keeps its
+// own short lifetime. Call it before the resolver serves.
+func (r *Resolver) WithLoginIdle(d time.Duration) *Resolver {
+	r.door.loginIdle = d
+	return r
+}
+
+// loginActive reports whether s may still act under the idle timeout, and
+// stamps its use: at most every quarter of the timeout, and at least once a
+// minute, so a login in use is never taken for an idle one.
+func (r *Resolver) loginActive(ctx context.Context, s *store.Session) bool {
+	idle := r.door.loginIdle
+	if idle <= 0 || s.Scope != "" {
+		return true
+	}
+	last := s.CreatedAt
+	if s.LastUsedAt != nil && s.LastUsedAt.After(last) {
+		last = *s.LastUsedAt
+	}
+	now := r.clock()
+	since := now.Sub(last)
+	if since >= idle {
+		return false
+	}
+	every := idle / 4
+	if every > time.Minute {
+		every = time.Minute
+	}
+	if since >= every {
+		if t, ok := r.dir.(SessionToucher); ok {
+			_ = t.TouchSession(ctx, s.ID, now)
+		}
+	}
+	return true
 }

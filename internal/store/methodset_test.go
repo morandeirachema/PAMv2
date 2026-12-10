@@ -120,9 +120,10 @@ import (
 // which lifts the ids above the agent broker's where its trail joins; and
 // SwapSetting, the compare-and-swap the one SIEM stream's lease and cursor use.
 // Phase 11 added PersonalTokenStore (5): the tokens a person makes for
-// themselves.
+// themselves. Phase 12 added LoginSessionStore.TouchSession (1): a login's
+// last use, for its idle timeout.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 271
+	const want = 272
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

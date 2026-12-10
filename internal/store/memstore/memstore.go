@@ -3922,3 +3922,17 @@ func (m *Memstore) TouchPersonalToken(_ context.Context, id int64, at time.Time)
 	m.personalTokens[id] = t
 	return nil
 }
+
+// TouchSession stamps a session's LastUsedAt (PAMv2's Phase 12).
+func (m *Memstore) TouchSession(_ context.Context, id int64, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sess, ok := m.sessions[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	at = at.UTC()
+	sess.LastUsedAt = &at
+	m.sessions[id] = sess
+	return nil
+}

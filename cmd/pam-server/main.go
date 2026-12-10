@@ -1023,6 +1023,8 @@ func run() error {
 		return err
 	}
 	resolver.WithProfiles(st) // Phase 12: resolve custom permission profiles
+	// A portal login's idle timeout (PAMv2's Phase 12): off unless set.
+	resolver.WithLoginIdle(time.Duration(cfg.LoginIdleMin) * time.Minute)
 
 	authn, directory, radiusAuth, err := buildAuthenticator(cfg, log)
 	if err != nil {
@@ -1462,6 +1464,7 @@ func run() error {
 		CheckoutTTL:             cfg.CheckoutTTL,
 		UserTokenTTL:            cfg.UserTokenTTL,
 		PersonalTokenMaxDays:    cfg.PersonalTokenMaxDays,
+		LoginTTL:                time.Duration(cfg.LoginTTLHours) * time.Hour,
 		CheckoutMaxExtend:       cfg.CheckoutMaxExtend,
 		AllowedProtocols:        splitAndTrim(cfg.AllowedProtocols),
 		Directory:               directory,

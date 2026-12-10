@@ -1135,6 +1135,11 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 		}
 		// Login session token (e.g. Active Directory / Entra ID / break-glass).
 		if s, err := r.dir.GetSessionByTokenHash(ctx, hash); err == nil {
+			// A portal login idle too long (PAMv2's Phase 12,
+			// PAM_LOGIN_IDLE_MIN) is refused, and one in use is stamped.
+			if !r.loginActive(ctx, s) {
+				return nil, ErrUnauthorized
+			}
 			if s.Scope == SessionScopeBreakGlass {
 				return &Principal{Name: s.Username, Role: RoleAdmin, BreakGlass: true}, nil
 			}
