@@ -52,7 +52,7 @@ func TestWindowsEvasion(t *testing.T) {
 // BlockedFold catches a pattern written in lower case against a command in
 // any case, and blocks nothing Blocked would not on the lower-cased text.
 func TestBlockedFold(t *testing.T) {
-	g, err := Parse(strings.NewReader("\\bshutdown\\b\n\\bformat\\s+[a-z]:\n"))
+	g, err := New(ParseDeny("\\bshutdown\\b\n\\bformat\\s+[a-z]:\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/authzen"
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/config"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
 	"github.com/morandeirachema/pamv2/internal/agents/httpexec"
@@ -40,6 +39,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auditfwd"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
@@ -492,7 +492,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 				return err
 			}
 			opts.Guard = guard
-			log.Info("command deny list loaded", "file", cfg.CommandDenyFile, "patterns", guard.Len())
+			log.Info("command deny list loaded", "file", cfg.CommandDenyFile, "patterns", guard.Size())
 		} else {
 			log.Warn("no PAM_COMMAND_DENY_FILE: the command guard is off; policy alone decides what runs")
 		}
@@ -674,8 +674,8 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 			go cmdguard.Watch(ctx, cfg.CommandDenyFile, cfg.ConfigReload,
 				func(g *cmdguard.Guard) {
 					srv.SetGuard(g)
-					log.Info("command deny list reloaded", "file", cfg.CommandDenyFile, "patterns", g.Len())
-					audit("denylist.reloaded", fmt.Sprintf("file:%s patterns:%d", cfg.CommandDenyFile, g.Len()))
+					log.Info("command deny list reloaded", "file", cfg.CommandDenyFile, "patterns", g.Size())
+					audit("denylist.reloaded", fmt.Sprintf("file:%s patterns:%d", cfg.CommandDenyFile, g.Size()))
 				},
 				func(err error) {
 					log.Error("deny list changed but does not load; previous list stays in force", "file", cfg.CommandDenyFile, "err", err)

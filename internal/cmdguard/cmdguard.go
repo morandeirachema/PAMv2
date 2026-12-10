@@ -20,11 +20,19 @@
 // streams a raw PTY that is never parsed, so the guard must not be read as a
 // containment boundary. Use read-only observer sessions, or restrict shell
 // access, where you need that guarantee.
+//
+// Since PAMv2's Phase 8 it is the agent broker's matcher too: its own copy
+// (internal/agents/cmdguard) gave way, and what it had beyond this one came
+// with it: Load reads a deny file whole, Watch reloads one when it changes
+// (the previous guard staying in force when the new one does not load), and
+// WindowsEvasion and BlockedFold (windows.go) see through what cmd.exe and
+// PowerShell do to a command after a pattern has read it.
 package cmdguard
 
 import (
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -60,6 +68,22 @@ func New(patterns []string) (*Guard, error) {
 		return nil, ErrNoPatterns
 	}
 	return &Guard{patterns: ps}, nil
+}
+
+// Load reads a deny file whole and compiles it (ParseDeny, New). A file
+// that yields no usable pattern is ErrNoPatterns, an error rather than a
+// silently disabled control: an unmounted ConfigMap must fail loudly, not
+// quietly allow everything.
+func Load(path string) (*Guard, error) {
+	data, err := os.ReadFile(path) // #nosec G304 -- operator-configured deny-list path
+	if err != nil {
+		return nil, fmt.Errorf("cmdguard: %w", err)
+	}
+	g, err := New(ParseDeny(string(data)))
+	if err != nil {
+		return nil, fmt.Errorf("cmdguard: %s: %w", path, err)
+	}
+	return g, nil
 }
 
 // ErrNoPatterns is returned by New when the input contained no usable pattern —

@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
-	"github.com/morandeirachema/pamv2/internal/agents/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp/mcptest"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec/sshtest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 // Phase 61 — the 2026 incidents, replayed end to end (the deep reading of

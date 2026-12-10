@@ -81,7 +81,7 @@ internal/
     pgstore/   # PostgreSQL impl + embedded versioned migrations
     storetest/ # shared store-conformance suite (memstore + live pgstore)
   api/         # REST handlers, authz middleware, user administration; the route table is routes.go
-  cmdguard/    # command deny- and allow-lists, shared by the proxies AND the API/broker paths; Check is the one deny-then-allow decision
+  cmdguard/    # command deny- and allow-lists, shared by the proxies AND the API/broker paths; Check is the one deny-then-allow decision; Load, Watch and the Windows checks (windows.go) the agent broker's since Phase 8
   restrict/    # per-subject restriction sets: regex over a command per sub-protocol, SFTP size rules; kill|notify; loaded once at admission
   report/      # operational reports read back from the audit trail: connections by user/target/protocol/day, unused users and targets, the CSV writer and the daily digest text
   inventorycsv/ # the bulk inventory CSV format: five classes referenced by name, strict headers, a 5000-row cap; format only — rows are validated by the API create handlers they are replayed through
