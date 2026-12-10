@@ -180,10 +180,14 @@ is held by a test that builds the old shape by hand. What only a real deployment
   spelling, and the agent still acts for its owner. With two accounts that differ only in
   capitals: the start refuses, `pam-server -one-name` lists them, `-keep` resolves them, and
   the kept person holds nothing of the dropped one's.
-- [ ] `PAM_PROXY_PUBLICKEY_LOGIN=true` with a FIDO2 key in hand: `ssh-keygen -t ed25519-sk`,
-  the key registered (menu 47), `ssh -p 2222` asks for the touch and signs in; an RSA key signs
-  in from a current OpenSSH client (rsa-sha2), and `-o PubkeyAcceptedAlgorithms=ssh-rsa` is
-  refused.
+- [ ] `PAM_PROXY_PUBLICKEY_LOGIN=true` from a real OpenSSH client, with ordinary keys: an
+  `ed25519` key registered (menu 47) signs in with `ssh -p 2222`; an RSA key of 3072 bits or more signs in
+  (rsa-sha2), and `-o PubkeyAcceptedAlgorithms=ssh-rsa` is refused.
+- A FIDO2 (`sk-`) key at the proxy has **not been exercised with hardware**, and is not a box
+  here: the maintainer has no such key. What holds it is the SSH library, which refuses an
+  `sk-` signature without user presence, and the tests' registration of an `sk-` public key;
+  no test signs with one. Whoever has a key: `ssh-keygen -t ed25519-sk`, register it,
+  `ssh -p 2222` should ask for the touch.
 - [ ] SCIM from a real provider (Entra ID or Okta) against a person created before Phase 9 in
   capitals: an update and a deactivation go through (DQ).
 

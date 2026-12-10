@@ -152,8 +152,9 @@ nine seams; two of these (DO, DU) lay in what it sampled or closed too early.
 | The deployment files and reference tables, against the settings the phases added | By search | Eight settings were in no deployment file and six in no reference table: added |
 
 Not read by this audit, and still owed: an upgrade of a real v0.1.1 database with data (the
-test that now holds DO builds one by hand), a FIDO2 key in a person's hand at the proxy, and
-SCIM and OIDC against a real provider. They are listed in [MAC-MINI.md](MAC-MINI.md).
+test that now holds DO builds one by hand), SCIM and OIDC against a real provider (both listed in [MAC-MINI.md](MAC-MINI.md)), and a
+FIDO2 key at the proxy, which no hardware has exercised: the maintainer has none, and it rests
+on the SSH library's refusal of an `sk-` signature without user presence.
 
 The server's command allow-list is not asked of the agent broker's Kubernetes tools (a question
 the Phase 10 review left open): they take no command, each is one fixed operation on a path built
