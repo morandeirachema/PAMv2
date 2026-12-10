@@ -578,3 +578,21 @@ policy file is set (`PAM_POLICY_FILE`).
 - **The target-cluster example** (`deploy/k8s/agent-broker-target-rbac.example.yaml`) now names
   its namespace and service accounts `pamv2-agent-tools` and `pamv2-agent-minter`. The ones you
   created from the old example keep working under the names your stored credentials give them.
+
+## Phase 8: one of each
+
+No setting is renamed and no data moves. What a deployment may notice:
+
+- **The server's alert webhook is signed when `PAM_ALERT_WEBHOOK_SECRET` is set.** It was the
+  agent broker's setting; both halves read it now, and a `PAM_ALERT_WEBHOOK` delivery carries
+  `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>` as `PAM_ALERT_WEBHOOK_URL`'s did.
+  A receiver that refused an unexpected header need not change; one that checks it can now
+  check both halves' deliveries. Deliveries queue (256) for one worker: under a burst an alert
+  that finds the queue full is dropped and logged, where it used to start a goroutine.
+- **Kubernetes operations follow no redirect and use no `HTTPS_PROXY`.** An API server reached
+  only through a forward proxy named in the environment must be reachable directly; a cluster
+  that answers with a redirect is an error, as it always was for the agent broker's tools.
+- **`X-Forwarded-For` shorter than `PAM_TRUSTED_PROXY_HOPS`** now reads the TCP peer on the
+  server's listener too (it read the chain's leftmost entry). Set the hop count to the proxies
+  every request crosses; a request that crosses fewer is keyed, and held to an IP allowlist, by
+  the address of the proxy it came from.

@@ -45,7 +45,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.1** · Phases 0–7 shipped · Phases 8–13 planned · 15 native tools ·
+- **Status**: **v0.1.1** · Phases 0–8 shipped · Phases 9–13 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](AGENT-BROKER-HOW-IT-WORKS.md) → [Manual](AGENT-BROKER-MANUAL.md) →

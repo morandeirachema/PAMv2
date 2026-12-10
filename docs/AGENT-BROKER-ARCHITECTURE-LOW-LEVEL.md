@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -3145,6 +3145,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 8: `auth`, `alert`, `cmdguard`, `evidence`, `k8s`, `logging` and `ratelimit` are the root's; §2.3 is the server's resolver with its door options (`api.NewResolver`, `store.People`, `ParseHumanRole`, `ReservedName`). |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `cmd/pam-broker` is retired; `program.Run` runs only in `pam-server` and refuses to start without its door, inventory, trail and listener; layout, vault, `-verify-export` and CI say so. |
 | 2026-12-07 | PAMv2's Phase 7, step 3: `program.Options.Mount`; in `pam-server` the console and API are mounted under `/agents/` and this program's listener serves `MCPHandler` alone. |
 | 2026-12-07 | PAMv2's Phase 6, step 4c: the evidence package is the root's (`internal/evidence`); the offline check is `evidence.CheckFile`. |

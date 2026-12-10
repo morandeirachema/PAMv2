@@ -12,6 +12,28 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 8: one of each (2026-12-10)
+
+No two packages do one job. Of each pair the two trees shared, the stronger was kept and the
+weaker deleted; the four that stay, the agent broker's `api`, `store`, `config` and `web`, are
+its half of one program, and a test fails on a fifth shared name. A deployment changes as
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-8-one-of-each) says.
+
+- **One webhook for both halves' alerts.** The server's alerts are delivered by the agent
+  broker's webhook: one worker and a bounded queue, never a goroutine per alert, and signed
+  with `PAM_ALERT_WEBHOOK_SECRET` (`X-PAMvMCP-Signature`), a setting both halves now read.
+- **One Kubernetes client.** The server's brokered get, logs, apply and delete run on the agent
+  broker's client: it never uses a proxy from the environment and never follows a redirect.
+- **One command guard.** The agent broker's deny list is read whole, with no line-length limit,
+  and Windows evasions and case-folded matching are the root package's.
+- **One rule for a client's address.** Behind `PAM_TRUSTED_PROXY_HOPS`, an `X-Forwarded-For`
+  chain shorter than the trusted hops now reads the TCP peer in the server too, as it did in
+  the agent broker, for rate limits and IP allowlists.
+- **One resolver.** The agent broker's shim over the server's resolver is gone; its doors set
+  options of the server's (`internal/auth/gate.go`), which the server's own sets none of.
+- `evidence`, `logging` and `ratelimit` are one package each; the credential and key-material
+  AAD formats and the audit page are defined once.
+
 ## [0.1.1] - 2026-12-07
 
 PAMv2's second release, and the first of the one program: Phases 2 to 7, from one vault to one

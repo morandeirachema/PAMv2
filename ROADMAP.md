@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–7 are shipped. Phases 8–13 are planned.**
+**Phases 0–8 are shipped. Phases 9–13 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -783,7 +783,7 @@ planned in steps from the code when it begins, and re-planned from the code when
 otherwise. The rules of the merge still hold: a format change ships with its migration and a
 test that reads the old format, and the weaker of two copies is deleted.
 
-## Phase 8 — One of each ⬜
+## Phase 8 — One of each ✅
 
 - **No two packages do one job.** Of each pair, the stronger wins and the weaker is deleted:
   - `cmdguard`: one deny list and one matcher for every door, the agent broker's Windows
@@ -804,6 +804,29 @@ test that reads the old format, and the weaker of two copies is deleted.
 - **Done when** every package name both trees share is one of those four, a test holds the list
   to the tree (a fifth shared name fails it), and each merged behaviour is proven by the tests
   of both halves that proved it before.
+
+**As built (2026-12-10), in nine steps.** (1) `evidence`: the test builder is
+`internal/evidence/evidencetest`, over a record of its own, so the root imports nothing of
+`internal/agents/`; the signer's hand-over action is one constant, `auditchain.ActionSignerRotated`.
+(2) `ratelimit`: the server's limiter, which sweeps once per window, with the agent broker's
+window of any length and `Exceeded`. (3) `logging`: the two were the same line for line. (4)
+`auth`: the shim is deleted; what it added to the server's resolver are the server's options
+(`internal/auth/gate.go`: `BootstrapOnly`, `NamedBootstrap`, `WholeIdentitiesOnly`, `Over`,
+`Accountable`, `CapsOf`), which the server's own resolver sets none of. (5) `alert`: the agent
+broker's webhook (one worker, a bounded queue, signed, JSON or cards) carries the server's alerts
+too, signed with `PAM_ALERT_WEBHOOK_SECRET`, now a setting both halves read. (6) `cmdguard`: the
+server's parser and matcher (no line limit, a typed empty-file error, the allow-list) with the
+agent broker's `Load`, `Watch`, `WindowsEvasion` and `BlockedFold`. (7) `k8s`: the agent broker's
+client (no proxy from the environment, no redirect followed, `https://host[:port]` only, a token
+source per request) runs the server's get/logs/apply/delete as `Client.Run`. (8) The layers: one
+rule for a client's address behind trusted proxies (`ratelimit.ClientIP`; a chain shorter than
+the trusted hops reads the TCP peer, as the agent broker did), and the credential AAD, the
+key-material AAD and the audit page defined once, in the server's store;
+`TestOnlyTheLayersShareAName` holds the four names, and `docs/ARCHITECTURE.md` says why each
+stays. (9) These documents. Left for Phase 10's review: the server's `PAM_API_KEY` stays a
+permanent administrator while the agent broker's doors refuse it once an administrator exists
+(`PAM_API_KEY_MODE`), and the agent broker reads no `PAM_COMMAND_ALLOW_FILE` (its `ssh_exec` and
+`winrm_exec` pass the server's door, which does).
 
 ## Phase 9 — One name per person ⬜
 
@@ -958,6 +981,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 8 shipped: one of each. Nine steps, as built under the phase; two seams left for Phase 10. |
 | 2026-12-09 | **Phases 8–13 planned**: one of each package (the end of rule 3), one name per person (CX), the merge reviewed, keys that say what they are, sign-in depth, one view of risk. |
 | 2026-12-07 | **Release v0.1.1**: Phases 2 to 7, the one program. |
 | 2026-12-07 | **Phase 7 shipped.** Step 5: `agentbroker/` is gone; its documents are in `docs/`, its examples in `deploy/`, its map in `CLAUDE.md`. "Where it starts" is one column. On 2026-12-04 it measured two: the server (`pam-server`) came from PAMv1 v0.0.82, lived at the repository root, had about 86,000 lines of Go without tests, `v2:` vault tokens, 47 tables and 75 migrations, a 5250 console and the image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; the agent broker (`pamvmcp`) came from PAMvMCP v0.1.70, lived in `agentbroker/`, had about 52,000 lines, `v1:` tokens (one master key), 33 tables and 41 migrations, a different 5250 console and no published image. |
