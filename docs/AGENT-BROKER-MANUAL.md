@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -3790,6 +3790,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the server's alert webhook too. |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The agent broker runs in `pam-server` alone: §2 installs and runs it there, its flags are `pam-server`'s, its console and API are under `/agents/`, and its Kubernetes examples are the server's. |
 | 2026-12-07 | PAMv2's Phase 7, step 1: `pam-server` runs `-checkpolicy`, `-merge-people` and `-rewrap` too. |
 | 2026-12-07 | PAMv2 Phase 5, step 5c: in pam-server the inventory is the server's; pam-broker alone refuses a moved database. |

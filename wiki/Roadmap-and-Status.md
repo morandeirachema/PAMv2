@@ -6,8 +6,8 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 7 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
-release v0.1.1. Phases 8 to 13 are planned.
+**Phase 8 of 13 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1; Phase 8 is on `main`, not yet released. Phases 9 to 13 are planned.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -17,6 +17,7 @@ release v0.1.1. Phases 8 to 13 are planned.
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases PAMv2, signed and attested: v0.1.1 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Each program does everything it did before the merge | |
+| One package for each job: only the agent broker's four layers share a name with the server's | |
 | In `pam-server`, one inventory: the agent broker's targets, credentials and grants are the server's | |
 | One audit trail, chained always: in `pam-server` both programs' rows, one SIEM stream, one signed export | |
 | Both git histories and all 159 predecessor release tags are preserved | |
@@ -40,7 +41,7 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | ✅ Shipped |
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | ✅ Shipped |
 | 7 | **One program.** One console, one configuration, one binary | ✅ Shipped |
-| 8 | **One of each.** No two packages do one job; the agent broker's `api`, `store`, `config` and `web` stay as its half | Planned |
+| 8 | **One of each.** No two packages do one job; the agent broker's `api`, `store`, `config` and `web` stay as its half | ✅ Shipped |
 | 9 | **One name per person.** Every sign-in source names people one way; grants and second factors follow | Planned |
 | 10 | **The merge reviewed.** A dated self-audit of the seams the merge made | Planned |
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | Planned |
@@ -56,7 +57,7 @@ flowchart LR
     p4 --> p5["5 · One agent broker<br/>✅ shipped"]:::done
     p5 --> p6["6 · One audit trail<br/>✅ shipped"]:::done
     p6 --> p7["7 · One program<br/>✅ v0.1.1"]:::done
-    p7 --> p8["8 · One of each"]
+    p7 --> p8["8 · One of each<br/>✅ shipped"]:::done
     p8 --> p9["9 · One name<br/>per person"]
     p9 --> p10["10 · The merge<br/>reviewed"]
     p10 --> p11["11 · Keys that say<br/>what they are"]

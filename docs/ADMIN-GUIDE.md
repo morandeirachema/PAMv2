@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -6102,6 +6102,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the alert webhook, whose deliveries queue for one worker. |
 | 2026-12-07 | Phase 7, step 3: the agent broker's console and API at `/agents/` on this listener; its own listener the agents' door. |
 | 2026-12-07 | Phase 6, step 4c: the export as a signed pack (`format=pack`), `pam-server -verify-export`; the old broker chain's head in the trail. |
 | 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server`, from either program's settings. |

@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -1502,6 +1502,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 8: one of each. `internal/auth/gate.go` (the door options), `ratelimit.ClientIP` and `NewWindow`/`Exceeded`, `alert`'s one signed webhook and `PAM_ALERT_WEBHOOK_SECRET`, `cmdguard.Load`/`Watch`/Windows checks, the one `k8s` client (`Client.Run`), `evidence/evidencetest`. |
 | 2026-12-07 | Phase 7, step 3: `api.Options.AgentBroker` mounts the agent broker's console and API under `/agents/` (`agentsMount` in `pam-server`, 503 until it is built); archgen lists a pattern without a method as `ANY`. |
 | 2026-12-07 | Phase 7, step 2: `config.SharedSettings` (16), `sharedSetting` (trimmed), `takeShared` in `pam-server`; the agent broker follows `ValidateBootstrapAPIKey`. |
 | 2026-12-07 | Phase 6, step 4c: `internal/evidence` (moved; `Scope`, `CheckFile`), the server's pack export, `-verify-export`, `JoinFrozenChain`. |

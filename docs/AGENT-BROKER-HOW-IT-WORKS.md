@@ -6,7 +6,7 @@
 > [low-level](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -1544,6 +1544,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 8: the alert webhook and the identity files are the root's (`internal/alert`, `internal/auth/gate.go`). |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `pam-server` runs the agent broker; the parts, the offline commands and the deployment say so. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program`, which pam-server runs too. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
