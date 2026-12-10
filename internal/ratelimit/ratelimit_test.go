@@ -61,3 +61,61 @@ func TestLimiterConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestLimiterWindow is the agent broker's case (PAMv2's Phase 8, from
+// internal/agents/ratelimit): a window of any length ends at its reset
+// instant, stale keys are swept when it does, and Exceeded counts nothing
+// while it reports a key whose window is used up.
+func TestLimiterWindow(t *testing.T) {
+	now := time.Unix(0, 0)
+	l := NewWindow(2, time.Minute)
+	l.SetClock(func() time.Time { return now })
+	for i := 0; i < 2; i++ {
+		if !l.Allow("a") {
+			t.Fatalf("call %d refused inside the window", i)
+		}
+	}
+	if l.Allow("a") {
+		t.Fatal("third call allowed in a window of 2")
+	}
+	if !l.Allow("b") {
+		t.Fatal("keys are independent")
+	}
+	now = now.Add(time.Minute)
+	if !l.Allow("a") {
+		t.Fatal("window did not reset at its end")
+	}
+	if len(l.hits) != 1 {
+		t.Fatalf("stale windows not swept: %d", len(l.hits))
+	}
+	if l.Exceeded("a") {
+		t.Fatal("fresh window exceeded")
+	}
+	for i := 0; i < 2; i++ {
+		l.Allow("a")
+	}
+	if !l.Exceeded("a") || l.Exceeded("b") {
+		t.Fatal("exceeded after the window is used up, only for that key")
+	}
+	if !l.Exceeded("a") || l.Allow("a") {
+		t.Fatal("Exceeded counted, or the used-up window let one more in")
+	}
+	now = now.Add(time.Minute)
+	if l.Exceeded("a") {
+		t.Fatal("still exceeded after the window ended")
+	}
+	short := NewWindow(1, time.Second)
+	short.SetClock(func() time.Time { return now })
+	short.Allow("k")
+	now = now.Add(time.Second)
+	if !short.Allow("k") {
+		t.Fatal("a one-second window did not reset after a second")
+	}
+	var off *Limiter
+	if off.Exceeded("x") || NewWindow(0, time.Minute).Exceeded("x") {
+		t.Fatal("a nil or disabled limiter is never exceeded")
+	}
+	if !off.Allow("x") || !NewWindow(0, time.Minute).Allow("x") {
+		t.Fatal("disabled limiter must allow")
+	}
+}

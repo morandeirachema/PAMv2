@@ -34,7 +34,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/netguard"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
-	"github.com/morandeirachema/pamv2/internal/agents/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/agents/redact"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
@@ -43,6 +42,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auditfwd"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"golang.org/x/crypto/ssh"
@@ -228,7 +228,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	}
 	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
-		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
+		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {
 		log.Warn("PAM_AUTH_RATE_PER_MIN=0: failed authentications are not throttled")
 	}

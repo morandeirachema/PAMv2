@@ -1,6 +1,9 @@
 // Package ratelimit provides a small per-key fixed-window rate limiter shared by
 // the API auth endpoints and the SSH/PostgreSQL proxies, so both throttle online
 // guessing with identical, tested logic instead of two near-duplicate copies.
+// Since PAMv2's Phase 8 it is the agent broker's too (its own copy, which
+// internal/agents/ratelimit held, gave way): a window of any length (NewWindow)
+// and a check that counts nothing (Exceeded), for failure throttling.
 package ratelimit
 
 import (
@@ -21,11 +24,12 @@ func Host(addr string) string {
 	return addr
 }
 
-// Limiter allows perMin events per key per minute (a fixed window). It is safe for
-// concurrent use and periodically evicts expired keys so the map can't grow
+// Limiter allows n events per key per window (a fixed window). It is safe for
+// concurrent use and evicts expired keys once per window, so the map can't grow
 // unbounded under source-IP churn (e.g. an attacker cycling an IPv6 /64).
 type Limiter struct {
-	perMin    int
+	perMin    int // the n of a window; per minute when the window is a minute
+	window    time.Duration
 	mu        sync.Mutex
 	hits      map[string]*window
 	nextSweep time.Time
@@ -39,35 +43,44 @@ type window struct {
 
 // New builds a limiter allowing perMin events per key per minute. perMin <= 0
 // disables limiting (Allow always returns true).
-func New(perMin int) *Limiter {
-	return &Limiter{perMin: perMin, hits: make(map[string]*window)}
+func New(perMin int) *Limiter { return NewWindow(perMin, time.Minute) }
+
+// NewWindow builds a limiter allowing n events per key per window. n <= 0
+// disables limiting.
+func NewWindow(n int, per time.Duration) *Limiter {
+	return &Limiter{perMin: n, window: per, hits: make(map[string]*window)}
 }
 
-// Allow reports whether an event for key fits within the current minute's budget,
+// now is the limiter's clock; the caller holds mu.
+func (l *Limiter) now() time.Time {
+	if l.clock != nil {
+		return l.clock()
+	}
+	return time.Now()
+}
+
+// Allow reports whether an event for key fits within the current window's budget,
 // opening or advancing the window and incrementing the count. A nil limiter or
-// perMin <= 0 never throttles.
+// n <= 0 never throttles. A window ends at its reset instant: an event then
+// opens the next one.
 func (l *Limiter) Allow(key string) bool {
 	if l == nil || l.perMin <= 0 {
 		return true
 	}
-	now := time.Now
-	if l.clock != nil {
-		now = l.clock
-	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	t := now()
-	if t.After(l.nextSweep) {
+	t := l.now()
+	if !t.Before(l.nextSweep) {
 		for k, w := range l.hits {
-			if t.After(w.reset) {
+			if !t.Before(w.reset) {
 				delete(l.hits, k)
 			}
 		}
-		l.nextSweep = t.Add(time.Minute)
+		l.nextSweep = t.Add(l.window)
 	}
 	w := l.hits[key]
-	if w == nil || t.After(w.reset) {
-		l.hits[key] = &window{count: 1, reset: t.Add(time.Minute)}
+	if w == nil || !t.Before(w.reset) {
+		l.hits[key] = &window{count: 1, reset: t.Add(l.window)}
 		return true
 	}
 	if w.count >= l.perMin {
@@ -75,6 +88,20 @@ func (l *Limiter) Allow(key string) bool {
 	}
 	w.count++
 	return true
+}
+
+// Exceeded reports whether key has already used up its window, without
+// counting anything. It is for failure throttling: Allow counts a failure, and
+// Exceeded refuses before the next attempt is even tried. A nil or disabled
+// limiter is never exceeded.
+func (l *Limiter) Exceeded(key string) bool {
+	if l == nil || l.perMin <= 0 {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.hits[key]
+	return w != nil && l.now().Before(w.reset) && w.count >= l.perMin
 }
 
 // SetClock injects a time source (for tests); passing nil restores time.Now.

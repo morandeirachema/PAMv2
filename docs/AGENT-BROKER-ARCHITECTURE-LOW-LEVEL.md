@@ -60,7 +60,6 @@ internal/agents/
     winrmtest/ # in-process WS-Man server: one user/password, scripted commands, misbehaviour (tests) ✅
     sshtest/   # in-process sshd: one user/password, or certificates of one CA (tests) ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
-  ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
   alert/       # webhook notifier: JSON, Slack and Teams cards (best-effort, detached) ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
   siem/        # trail → SIEM: binds internal/auditfwd's engine and sinks to this store (PAMv2's Phase 6) ✅
