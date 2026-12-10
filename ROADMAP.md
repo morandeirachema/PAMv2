@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–12 are shipped. Phase 13 is planned.**
+**Phases 0–13 are shipped.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -941,7 +941,7 @@ to the proxy, their row read at each login (`PersonNamed`), admitted through the
 of authentication as a token (`admitPrincipal`); `/api/me/ssh-keys`, menu 47 (migration 0088). (5)
 These documents. Each part has a test of the deployment that sets nothing working as before.
 
-## Phase 13 — One view of risk ⬜
+## Phase 13 — One view of risk ✅
 
 The server scores people's behaviour (`internal/analytics`) and the agent broker scores agents'
 (`internal/agents/risk`): two engines, and nobody can see both. From Tier 15 of the comparison.
@@ -955,6 +955,17 @@ The server scores people's behaviour (`internal/analytics`) and the agent broker
 - Of the two scoring engines the stronger wins, and the weaker is deleted.
 - **Done when** the three rows are struck in Tier 15, one console screen shows people and agents
   in one list, and one engine scores both.
+
+**As built (2026-12-10), in five steps.** (1) One engine: the server's analytics scores agents too,
+with the agent broker's signals (`http.blocked` and `k8s.blocked` as `command_blocked`;
+`agent_limits`, `result_redacted`, `first_use`, `tool_failed`, each in the catalog), and the agent
+broker's scorer is deleted; its risk endpoints, console, administration MCP and suspension read
+the one engine over the one trail, suspension on the response score. On the way, a brokered call's
+outcome, written to the chain and to the trail, was found counted twice; it counts once. (2)
+Findings filtered by actor, signal, theme, technique, tactic, NIST control and review standing. (3)
+`GET /api/access/ranking` and the portal's menu 48: people and agents in one list, ranked by reach
+and traced to its grants. (4) The administration MCP's `pam___findings` and
+`pam___privilege_ranking`. (5) These documents.
 
 **Not yet a phase.** The comparison's other open rows wait for a phase of their own: directory
 groups as grant subjects, search of past sessions by metadata, one credential shared by many
@@ -1022,6 +1033,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | Phase 13 shipped: one view of risk; the last rows of Tier 15 struck. All thirteen phases are shipped. |
 | 2026-12-10 | Phase 12 shipped: sign-in depth; four rows of Tier 9 struck. |
 | 2026-12-10 | Phase 11 shipped: keys that say what they are; two rows of Tier 15 struck. |
 | 2026-12-10 | Phase 10 shipped: the merge reviewed; DK and DL fixed, DM and DN open. |

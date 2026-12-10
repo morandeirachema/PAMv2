@@ -1312,21 +1312,24 @@ says *where*, policy says *what*.
 
 ### 6.9 Risk signals and automatic suspension
 
-The agent broker scores every agent from what the record already says about it, over a rolling window
-(`PAM_RISK_WINDOW_H`, default 24 hours). Nothing is inferred from text: each signal is a count
-of rows attributed to the agent, by actor and action, in the chain or the primary trail.
+Since PAMv2's Phase 13 an agent is scored by the one engine, the server's, which scores people
+alike: over a rolling window (`PAM_RISK_WINDOW_H`, default 24 hours), from what the record (in
+`pam-server` the one trail) attributes to the agent, by actor and action, never from text. Each
+signal is in the engine's catalog, with its theme, ATT&CK technique and NIST controls. What an
+agent most often raises:
 
-| Signal | Record | Weight |
+| Signal | From | Points |
 |---|---|---|
-| `broker.tool_call.denied` (policy, or a human denying a parked call) | chain | 2 |
-| `broker.tool_call.failed` | chain | 1 |
-| `command.blocked` | trail | 5 |
-| `agent.rate_limited` | trail | 3 |
-| `agent.budget_exhausted` | trail | 5 |
-| `broker.result.redacted` | trail | 4 |
-| `agent.first_use` (a tool used on a target for the first time, past the agent's learning period, §6.18) | trail | 2 |
+| `command_blocked` | `broker.tool_call.denied` (policy, or a human denying a parked call), `command.blocked`, `http.blocked`, `k8s.blocked` | 25 each |
+| `agent_limits` | `agent.rate_limited`, `agent.budget_exhausted` | 15 each |
+| `result_redacted` | `broker.result.redacted` | 20 each |
+| `first_use` | `agent.first_use` (a tool used on a target for the first time, past the agent's learning period, §6.18) | 6 each |
+| `tool_failed` | `broker.tool_call.failed` | 5 each |
 
-Score = Σ count × weight. Level: `low` under 10, `elevated` from 10, `high` from 30.
+Each signal is capped at 100 points; a call counts once, though its outcome is written to the
+chain and to the trail. Level: `low` under 25, `medium` from 25, `high` from 50, `critical` from
+80. The server's own signals (off-hours work, velocity, a peer outlier among agents, a new target)
+apply to agents too.
 
 ```bash
 curl -s -H "X-API-Key: $KEY" "$PAM/api/risk"              # every agent, highest score first
@@ -1336,8 +1339,9 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/agents/3/risk"     # one agent: score, le
 Both need `read_audit`. The console has the same under menu 9, *Display Agent Risk*, with
 5=Display for the signals behind a number.
 
-**Automatic suspension.** With `PAM_RISK_SUSPEND_AT=N` (default 0, report only), an agent whose
-score reaches N right after a denial, a failure, a rate or budget refusal, a redaction or a first use is
+**Automatic suspension.** With `PAM_RISK_SUSPEND_AT=N` (default 0, report only; on the one
+engine's scale since PAMv2's Phase 13, where two denials are 50), an agent whose response score
+(the score without what a stranger can pin on a name) reaches N right after a denial, a failure, a rate or budget refusal, a redaction or a first use is
 suspended on the spot: its key stops authenticating on every replica, its parked calls are
 withdrawn (the agent would collect `failed: suspended: risk`), the trail records
 `agent.suspended` under `system` with the score and level, and the alert webhook fires. The
@@ -3796,6 +3800,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | PAMv2's Phase 13: §6.9, an agent is scored by the one engine; `PAM_RISK_SUSPEND_AT` on its scale. |
 | 2026-12-10 | PAMv2's Phase 11: agent keys begin `pama_`; `PAM_AGENT_KEY_MAX_DAYS`; menu 17, my API tokens. |
 | 2026-12-10 | PAMv2's Phase 8: `PAM_ALERT_WEBHOOK_SECRET` signs the server's alert webhook too. |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The agent broker runs in `pam-server` alone: §2 installs and runs it there, its flags are `pam-server`'s, its console and API are under `/agents/`, and its Kubernetes examples are the server's. |
