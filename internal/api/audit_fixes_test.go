@@ -261,3 +261,64 @@ func TestAnAdministratorSeesAndEndsAPersonsKey(t *testing.T) {
 	}
 	auditHas(t, st, "ssh_key.remove", "by:administrator")
 }
+
+// The fixes of the audit of 2026-12-12, each proven here to fail without it.
+
+// TestARotationEndsWhatTheOldTokenMade: a rotation is for a token that may
+// be in the wrong hands, and whoever held it could have minted a personal
+// token or registered a key for the SSH proxy, each of which signs the person
+// in without it. Both end with the rotation, on record.
+func TestARotationEndsWhatTheOldTokenMade(t *testing.T) {
+	srv, st := newTestServerStore(t)
+	id, pat := seedUserWithID(t, srv, "pat", "user")
+	code, body := do(t, srv, http.MethodPost, "/api/me/tokens", pat, map[string]any{"name": "ci", "expires_in_days": 30})
+	if code != http.StatusCreated {
+		t.Fatalf("mint: %d %s", code, body)
+	}
+	personal := jsonMap(t, body)["token"].(string)
+	if code, body := do(t, srv, http.MethodPost, "/api/me/ssh-keys", pat, map[string]any{"name": "laptop", "public_key": skED25519Line(t)}); code != http.StatusCreated {
+		t.Fatalf("add a key: %d %s", code, body)
+	}
+	if code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/users/%d/token", id), testAPIKey, nil); code != http.StatusOK {
+		t.Fatalf("rotate: %d %s", code, body)
+	}
+	if code, _ := do(t, srv, http.MethodGet, "/api/targets", pat, nil); code != http.StatusUnauthorized {
+		t.Fatalf("the old token after its rotation: %d", code)
+	}
+	if code, _ := do(t, srv, http.MethodGet, "/api/targets", personal, nil); code != http.StatusUnauthorized {
+		t.Fatalf("a personal token outlived the rotation of the token that made it: %d", code)
+	}
+	if left, _ := st.ListSSHLoginKeys(context.Background(), "pat"); len(left) != 0 {
+		t.Fatalf("a key for the SSH proxy outlived the rotation: %+v", left)
+	}
+	auditHas(t, st, "token.revoke", "reason:token-rotated")
+	auditHas(t, st, "ssh_key.remove", "reason:token-rotated")
+}
+
+// TestRevokingSignInsEndsAPersonsKeys: revoking a person's sign-ins cuts
+// them off entirely, and a key registered for the SSH proxy is a sign-in
+// too. Somebody else's key stays.
+func TestRevokingSignInsEndsAPersonsKeys(t *testing.T) {
+	srv, st := newTestServerStore(t)
+	ctx := context.Background()
+	_, pat := seedUserWithID(t, srv, "pat", "user")
+	_, sam := seedUserWithID(t, srv, "sam", "user")
+	if code, body := do(t, srv, http.MethodPost, "/api/me/ssh-keys", pat, map[string]any{"name": "laptop", "public_key": skED25519Line(t)}); code != http.StatusCreated {
+		t.Fatalf("add pat's key: %d %s", code, body)
+	}
+	if code, body := do(t, srv, http.MethodPost, "/api/me/ssh-keys", sam, map[string]any{"name": "laptop", "public_key": skED25519Line(t)}); code != http.StatusCreated {
+		t.Fatalf("add sam's key: %d %s", code, body)
+	}
+	code, body := do(t, srv, http.MethodPost, "/api/login-sessions/revoke", testAPIKey, map[string]any{"username": "Pat"})
+	m := jsonMap(t, body)
+	if code != http.StatusOK || m["ssh_keys_removed"] != float64(1) {
+		t.Fatalf("revoke: %d %v", code, m)
+	}
+	if left, _ := st.ListSSHLoginKeys(ctx, "pat"); len(left) != 0 {
+		t.Fatalf("a key for the SSH proxy outlived the revocation: %+v", left)
+	}
+	if left, _ := st.ListSSHLoginKeys(ctx, "sam"); len(left) != 1 {
+		t.Fatalf("somebody else's key went with it: %+v", left)
+	}
+	auditHas(t, st, "ssh_key.remove", "reason:login-revoked")
+}

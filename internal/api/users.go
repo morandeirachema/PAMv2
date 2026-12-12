@@ -255,10 +255,11 @@ func (s *Server) unlockUser(w http.ResponseWriter, r *http.Request) {
 // returned once, and invalidates the old one at the same instant — the only
 // way to renew an expired or expiring token without delete + re-mint, which
 // would lose the row's grants, links and history. Everything the old token
-// authenticated is cut (login sessions, live proxied sessions), because a
-// rotation is what an operator reaches for when the old token may be in the
-// wrong hands. The expiry follows token_ttl_hours, else the deployment
-// default, else never.
+// authenticated is cut (login sessions, live proxied sessions), and so is
+// everything it could make that signs the person in without it (their
+// personal tokens, their keys for the SSH proxy), because a rotation is what
+// an operator reaches for when the old token may be in the wrong hands. The
+// expiry follows token_ttl_hours, else the deployment default, else never.
 func (s *Server) rotateUserToken(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
@@ -305,6 +306,12 @@ func (s *Server) rotateUserToken(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), "user.token_rotate", detail)
 	s.cutUserAccess(r.Context(), u.Username, "token-rotated")
+	// What the old token could make stands on its own and is cut too: a
+	// personal token and a key registered for the SSH proxy each sign this
+	// person in without it. A rotation is for a token that may be in the
+	// wrong hands, and those hands could have made either (audit of
+	// 2026-12-12: both outlived the rotation).
+	s.endStandingSignIns(r.Context(), u.Username, "token-rotated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":               u.ID,
 		"username":         u.Username,
@@ -512,9 +519,13 @@ func (s *Server) revokeLoginSessions(w http.ResponseWriter, r *http.Request) {
 	// Cut off entirely: the browsers remembered as having proved their second
 	// factor, and the personal tokens they minted, are sign-ins too (audit of
 	// 2026-12-10: both outlived the revocation).
-	forgotten, tokens := s.endStandingSignIns(r.Context(), in.Username, true)
-	s.audit(r.Context(), "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d remembered:%d tokens:%d", in.Username, n, killed, forgotten, tokens))
-	writeJSON(w, http.StatusOK, map[string]any{"username": in.Username, "revoked": n, "killed": killed, "remembered_forgotten": forgotten, "tokens_revoked": tokens})
+	// A key registered for the SSH proxy is a third (audit of 2026-12-12: it
+	// outlived the revocation, and an account that was taken over could have
+	// registered one).
+	forgotten := s.forgetRememberedBrowsers(r.Context(), in.Username)
+	tokens, keys := s.endStandingSignIns(r.Context(), in.Username, "login-revoked")
+	s.audit(r.Context(), "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d remembered:%d tokens:%d ssh_keys:%d", in.Username, n, killed, forgotten, tokens, keys))
+	writeJSON(w, http.StatusOK, map[string]any{"username": in.Username, "revoked": n, "killed": killed, "remembered_forgotten": forgotten, "tokens_revoked": tokens, "ssh_keys_removed": keys})
 }
 
 // loginScopeName is a login session's scope as an audit detail shows it: the
@@ -714,7 +725,7 @@ func (s *Server) cutUserAccess(ctx context.Context, username, reason string) {
 		return
 	}
 	killed := s.killUserSessions(ctx, username, reason)
-	forgotten, _ := s.endStandingSignIns(ctx, username, false)
+	forgotten := s.forgetRememberedBrowsers(ctx, username)
 	s.audit(ctx, "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d reason:%s remembered:%d", username, n, killed, reason, forgotten))
 }
 
@@ -722,30 +733,50 @@ func (s *Server) cutUserAccess(ctx context.Context, username, reason string) {
 // listed, expired, before the sweep removes it.
 const signInStateKept = 30 * 24 * time.Hour
 
-// endStandingSignIns forgets the browsers remembered for username's second
-// factor and, with tokens, revokes the personal tokens they minted; it says
-// how many of each. Best effort, as the cut it follows: a failure is logged.
-func (s *Server) endStandingSignIns(ctx context.Context, username string, tokens bool) (forgotten int64, revoked int) {
+// forgetRememberedBrowsers forgets the browsers remembered as having proved
+// username's second factor, and says how many. Best effort, as the cut it
+// follows: a failure is logged.
+func (s *Server) forgetRememberedBrowsers(ctx context.Context, username string) int64 {
 	name := auth.CanonicalName(username)
 	forgotten, err := s.store.ForgetMFA(ctx, name)
 	if err != nil {
 		s.log.Error("could not forget remembered browsers", "user", name, "err", err)
 	}
-	if !tokens {
-		return forgotten, 0
+	return forgotten
+}
+
+// endStandingSignIns ends the credentials username made for themselves, each
+// of which signs them in on its own: their personal tokens (PAMv2's Phase 11)
+// and the keys they registered for the SSH proxy (Phase 12). It says how many
+// of each, and records each under reason. Best effort, as the cut it follows:
+// a failure is logged.
+func (s *Server) endStandingSignIns(ctx context.Context, username, reason string) (tokens, keys int) {
+	name := auth.CanonicalName(username)
+	if name == "" {
+		// The two lists below read "" as everyone.
+		return 0, 0
 	}
 	mine, err := s.store.ListPersonalTokens(ctx, name)
 	if err != nil {
 		s.log.Error("could not list personal tokens to revoke", "user", name, "err", err)
-		return forgotten, 0
 	}
 	for _, t := range mine {
 		if err := s.store.DeletePersonalToken(ctx, t.ID); err == nil {
-			revoked++
-			s.audit(ctx, "token.revoke", fmt.Sprintf("token:%d user:%s name:%s reason:login-revoked", t.ID, auditField(name, 128), auditField(t.Name, 128)))
+			tokens++
+			s.audit(ctx, "token.revoke", fmt.Sprintf("token:%d user:%s name:%s reason:%s", t.ID, auditField(name, 128), auditField(t.Name, 128), reason))
 		}
 	}
-	return forgotten, revoked
+	theirs, err := s.store.ListSSHLoginKeys(ctx, name)
+	if err != nil {
+		s.log.Error("could not list SSH sign-in keys to remove", "user", name, "err", err)
+	}
+	for _, k := range theirs {
+		if err := s.store.DeleteSSHLoginKey(ctx, k.ID, k.Username); err == nil {
+			keys++
+			s.audit(ctx, "ssh_key.remove", fmt.Sprintf("user:%s id:%d key:%s reason:%s", auditField(name, 128), k.ID, auditField(k.Fingerprint, 128), reason))
+		}
+	}
+	return tokens, keys
 }
 
 // killUserSessions terminates every live proxied session an actor holds (via the
