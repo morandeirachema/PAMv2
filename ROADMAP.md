@@ -1044,6 +1044,15 @@ nothing new unless a run finds a defect.
   [docs/MAC-MINI.md](docs/MAC-MINI.md) shrinks to what still needs a machine of its own.
 - Not in this phase, because it needs what the maintainer does not have: a FIDO2 key at the
   proxy, and a workload sign-in with a token from a real Entra ID tenant. Both stay listed.
+- **Run on 2026-12-12** ([record](docs/TEST-RUN-2026-12-12-MACOS.md)): the upgrade from the
+  v0.1.1 image, both databases of before, OpenSSH at the proxy, `PAM_MSSQL_TLS=verify` and the
+  per-call tokens on a real cluster pass. They found three defects, each fixed with a test: a
+  second factor enrolled under capitals stopped opening after the upgrade, `pam-server` could not
+  keep a `k8s_token_request` credential, and a v0.1.0 database's `v1:` keys stopped the start
+  without naming `-rewrap`; the upgrade guide's procedure for a database beside a server is
+  rewritten. Left: `strict` (SQL Server on Linux refuses TDS 8.0 connections), SCIM from a real
+  provider, the agent broker's chain from before such a move (its keys share the server's names,
+  a decision), the CI jobs, and the release.
 - **Done when** every box of [docs/MAC-MINI.md](docs/MAC-MINI.md) is ticked with its date or
   has become a CI job, every defect a run found is fixed with a test, and a release carries
   Phases 8 to 15. Tagging it is the maintainer's call.
@@ -1265,6 +1274,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | **Phase 15 run on the Mac mini**: the boxes this machine can run pass, three defects found and fixed with tests; Phase 15 stays open for `strict`, SCIM, a chain decision, the CI jobs and the release. |
 | 2026-12-12 | **Phases 14–22 planned**, after an audit of the whole repository (EC and ED fixed, EE and EF open): what the audits left open, a run on a real deployment, and the seven rows of the comparison that had no phase (groups as grant subjects, the record searched and kept, one account for many targets, certificates at the door, secrets that survive the PAM, raw TCP tunnels, a FIPS build). |
 | 2026-12-10 | Phase 13 shipped: one view of risk; the last rows of Tier 15 struck. All thirteen phases are shipped. |
 | 2026-12-10 | Phase 12 shipped: sign-in depth; four rows of Tier 9 struck. |

@@ -540,22 +540,50 @@ policy file is set (`PAM_POLICY_FILE`).
      broker's tables out of the default schema, as its start used to, and shows who would join
      the server's table of people.
   2. Confirm with `-confirm`.
-  3. Start `pam-server` in that environment, with `PAM_POLICY_FILE`.
+  3. Run `pam-server -rewrap` in the same environment, keeping `PAM_MASTER_KEY`: a database a
+     release before Phase 2 wrote (v0.1.0's `pam-broker` among them) holds `v1:` tokens, its
+     chain's keys included, and `pam-server` refuses to start on them, naming this command. It
+     prints `converted: N`; a second run keeps everything.
+  4. Start `pam-server` in that environment, with `PAM_POLICY_FILE`.
 
   `pam-server` refuses to open a database whose default schema still holds the agent broker's
   tables, as one written before Phase 3 does, and its error names that command. Four of those
   tables have the server's names, and it would take them for its own.
 - **A `pam-broker` on a database of its own, beside a server on another**: move its database into
-  the server's as Phase 3, step 1 says. The first two steps there start `pam-broker` and run
-  `pam-broker -rewrap`, and no release after v0.1.0 has that binary. Build it from the commit
-  before this step:
+  the server's with `pam-server` alone. (This replaces Phase 3, step 1's procedure, which needs a
+  `pam-broker`: the last one, built from the commit before this step, refuses to start or to
+  `-rewrap` on a database that holds people until they merge, and its dump left out the agent
+  broker's migration history. Found on a real move, PAMv2's Phase 15.)
+  1. **Before anything, export and keep the agent broker's evidence**
+     (`GET /api/audit/export` on its listener, and `GET /api/audit/head`): see the warning below.
+  2. Stop it. In its environment, run `pam-server -merge-people` and do **not** confirm: it moves
+     its tables into the `broker` schema and shows a plan; its people stay in `broker.users`.
+  3. Copy its schema, its settings and its migration history into the server's database:
 
-  ```bash
-  git checkout "$(git log -1 --format=%H -- agentbroker/cmd/pam-broker)~1"
-  go build ./agentbroker/cmd/pam-broker
-  ```
+     ```bash
+     pg_dump --format=custom --no-owner --schema=broker --dbname="$BROKER_DATABASE_URL" \
+       | pg_restore --no-owner --dbname="$SERVER_DATABASE_URL"
+     pg_dump --format=custom --no-owner --data-only --table=public.settings --dbname="$BROKER_DATABASE_URL" \
+       | pg_restore --no-owner --data-only --dbname="$SERVER_DATABASE_URL"
+     psql "$BROKER_DATABASE_URL" -c "\copy (SELECT version, applied_at FROM schema_migrations WHERE version LIKE 'broker/%') TO STDOUT" \
+       | psql "$SERVER_DATABASE_URL" -c "\copy schema_migrations (version, applied_at) FROM STDIN"
+     ```
 
-  Follow the procedure, then continue as for a `pam-broker` on the server's database.
+  4. In the server's environment, with `PAM_POLICY_FILE`: `pam-server -merge-people`, then
+     `-confirm` with the digest it prints. Its people join the server's.
+  5. Convert the agent broker's secrets to the server's KEK: `pam-server -rewrap` with
+     `PAM_MASTER_KEY` set to the agent broker's old key (it opens the `v1:` tokens) and
+     `PAM_NEW_MASTER_KEY` (or `PAM_NEW_KEK_*`) set to the server's.
+  6. Start `pam-server` in the server's environment with `PAM_POLICY_FILE`: its inventory and its
+     trail join the server's, as for a `pam-broker` on the server's database.
+
+  **Open: the agent broker's chain from before the move no longer verifies there.** Its keys
+  under custody have the names the server's trail keeps its own under (`audit_hmac_key`,
+  `audit_sign_seed`, Phase 6), so they cannot be copied beside the server's, and a key's
+  sealing binds its name, so they cannot be renamed in SQL. Its `GET /api/audit/verify` answers
+  409 on `before` from then on. The export of step 1, checked with `pam-server -verify-export`
+  against the head you kept, is the record of that chain. The fix needs a decision on how a
+  second chain's keys are kept, and is listed in `docs/MAC-MINI.md`.
 - **Docker Compose.** `agentbroker/deploy/docker` is gone, and with it the agent broker's own
   PostgreSQL service: its database moves as the cases above say. In
   `deploy/docker/docker-compose.yml`, uncomment the agent broker's port (`8081`) and its policy
@@ -724,3 +752,27 @@ them was in a release; a deployment that ran `main` in between should read this.
   name; `GET /api/ssh-keys` and `DELETE /api/ssh-keys/{id}` list and remove anyone's SSH sign-in
   key (menu 45). The privilege ranking lists the people of a directory who are signed in
   (`directory: true`) and what the agent role gives every agent (`every_agent: true`).
+
+## Phase 15: what the runs on real software fixed (2026-12-12)
+
+`docs/MAC-MINI.md` was run on the Mac mini (`docs/TEST-RUN-2026-12-12-MACOS.md`). Nothing of it
+was in a release; a deployment that ran `main` in between should read this.
+
+- **A second factor enrolled under capitals works after the upgrade.** Migration 0083 renamed
+  `Alice`'s enrolment to `alice`, but her TOTP secret is sealed under the name it was enrolled
+  with: every code was refused (`decryption failed`), at the console, at the proxy's per-session
+  MFA and at `POST /api/mfa/verify`, and `pam-server -rotate-kek` stopped at the first such row.
+  0083 now keeps that spelling (`mfa_enrollments.sealed_as`) and the server opens the secret with
+  it; the next enrolment or KEK rotation seals it under the one name and clears it. **If you ran
+  `main` between 2026-12-10 and this fix**, 0083 already renamed your enrolments without the
+  spelling (migration 0090 adds the column, empty): each person who enrolled under capitals
+  enrols again, or is rescued (`POST /api/mfa-rescues`), and a KEK rotation fails at their row
+  until then. `SELECT username FROM mfa_enrollments WHERE sealed_as = ''` lists the rows; the
+  audit trail's `mfa.enroll` rows say which spellings they were enrolled under.
+- **A `k8s_token_request` credential can be kept.** `pam-server` refused one with
+  `cannot create credential`: per-call Kubernetes tokens work now.
+- **A database v0.1.0's `pam-broker` wrote** needs `pam-server -rewrap` before its first start,
+  and the start says so (Phase 7, step 4, above).
+- **Moving an agent broker database beside a server** has a new procedure (Phase 7, step 4,
+  above), with one thing open: its chain from before the move does not verify there.
+

@@ -12,6 +12,39 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 15 on the Mac mini (2026-12-12)
+
+Every CI job was run on the Mac mini against `main`, all green, and then what
+`docs/MAC-MINI.md` lists was run on real software: a populated v0.1.1 upgraded to `main`, a real
+OpenSSH client at the proxy, SQL Server with a certificate of its own, a real Kubernetes cluster,
+and two databases v0.1.0's `pam-broker` wrote. The record is
+`docs/TEST-RUN-2026-12-12-MACOS.md`. Three defects were found, each fixed with a test that fails
+without the fix; what an operator sees is in `deploy/UPGRADING.md`.
+
+- **Fixed: a second factor enrolled under capitals stopped opening after the upgrade.** A TOTP
+  secret is sealed under its owner's name, and migration 0083 renamed the row without it: every
+  code was refused (`decryption failed`), and `pam-server -rotate-kek` stopped at the first such
+  row. 0083 now keeps the spelling it was sealed under (`mfa_enrollments.sealed_as`, migration
+  0090 for a database that ran the earlier 0083), the server opens the secret with it, and the
+  next enrolment or KEK rotation seals it under the one name.
+- **Fixed: `pam-server` could not keep a `k8s_token_request` credential.** The one inventory's
+  list of the agent broker's credential kinds lacked it, so per-call Kubernetes tokens worked in
+  the agent broker's tests and in no deployment. The list is now the agent broker's own
+  (`store.CredKinds`), and the store contract creates one of every kind over the server's
+  inventory too.
+- **Fixed: a database v0.1.0's `pam-broker` wrote did not start after `-merge-people`**, with
+  `wrong master key?`: its keys are `v1:` tokens. The start now names `pam-server -rewrap`, and
+  the upgrade guide has the step.
+- **The upgrade guide's procedure for an agent broker database beside a server is rewritten**:
+  the `pam-broker` it said to build refuses a database with people, and the dump left out the
+  agent broker's migration history. Open: the agent broker's chain keys share their names with
+  the server's, so its chain from before the move no longer verifies there (409 on `before`).
+- **Proven on real software**: the v0.1.1 upgrade (with `-one-name`), OpenSSH key sign-in with
+  `ssh-rsa` refused, `PAM_MSSQL_TLS=verify` against SQL Server's own certificate, and per-call
+  tokens on a real cluster, named in its audit log. Not proven: `strict` (SQL Server on Linux
+  closes TDS 8.0 connections, a known issue of the server), and SCIM from a real provider.
+- **A test fixed**: the PostgreSQL contract suite could not run twice on one database.
+
 ### The audit of 2026-12-12, and Phases 14 to 22 planned
 
 The whole repository was read again before the next phases were planned: every gate, the

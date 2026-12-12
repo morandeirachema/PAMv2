@@ -2939,7 +2939,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 `internal/agents/store/inventory.Over(own, srv)` is this program's store with its targets,
 credentials and grants read and written in the server's (`internal/store`): kinds map to the
-server's protocols (`k8s` is `kubernetes`), credential kinds to its secret types, grants to grants
+server's protocols (`k8s` is `kubernetes`), credential kinds (exactly `store.CredKinds`) to its secret types, grants to grants
 of subject type `agent`; it shows only this program's kinds and types, keeps a target's name
 unique ignoring case, deletes what the own store keeps of a target or credential (pins, pending
 OAuth logins) first, sweeps only agents' grants, and walks the moved credentials in `Rewrap` and
@@ -3164,6 +3164,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | Phase 15's runs: the one inventory admits exactly `store.CredKinds`, which `k8s_token_request` had been missing from, and `storetest` creates one credential of every kind over every store. |
 | 2026-12-12 | The audit of 2026-12-12: §4's listeners are the ones `pam-server` gives (`PAM_LISTEN_ADDR` under `/agents/`, `PAM_AGENT_BROKER_LISTEN_ADDR`, `PAM_MCP_ADDR` a second one). |
 | 2026-12-10 | The audit of Phases 8 to 13: an agent's score reads its own rows and leaves volume out (§2.13); a person named in policy is read in one spelling (§2.4); `program.Options.LoginIdle` holds the server's idle limit at the human door; the server's door reads a stop in `Admit` too. |
 | 2026-12-10 | PAMv2's Phase 11: agent keys `pama_` (`newAgentKey`), people's tokens the server's `pamt_`; `PAM_AGENT_KEY_MAX_DAYS` and `store.SetAgentKeyExpiry`; `/api/me` says `bootstrap`; console menu 17. Phase 10: `db_query` holds the server's allow-list (`api.Options.AllowGuard`, DL). |

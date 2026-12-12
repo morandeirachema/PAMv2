@@ -10,10 +10,13 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-12-07).** The agent broker ships with PAMv2, release v0.1.1. CI runs every live
-suite on every push, PostgreSQL and SQL Server included, and every job is green on `main`.
-**Open here**: §6, what the audit of Phases 8 to 13 (2026-12-10) could not run, and the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a
-real SQL Server, which CI does not run. The Mac mini is for what CI cannot settle, and for any
+**State (2026-12-12).** The agent broker ships with PAMv2, release v0.1.1. CI runs every live
+suite on every push, PostgreSQL and SQL Server included, and every job is green on `main`. On
+2026-12-12 every CI job and every box below that this machine can run was run
+([the record](TEST-RUN-2026-12-12-MACOS.md)); three defects were found and fixed with tests.
+**Open here**: `PAM_MSSQL_TLS=strict` (§1, needs a SQL Server on Windows), SCIM from a real
+provider (§6, needs a tenant), and the agent broker's chain from before a move into a server's
+database (§5, needs a decision). The Mac mini is for what CI cannot settle, and for any
 tool newer than what the MacBook has (nothing is installed there). CI pins `gosec` to v2.30.0 for
 the agent broker's packages (`.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
 `gosec` here are new rules to read, not a regression.
@@ -35,10 +38,15 @@ follow-up commit and record it in the repository's root `CHANGELOG.md`, under `[
   `TestMSSQLLiveQuery` gained one and the `broker-mssql` job passed with it: in read_write the server's
   plan types it `MERGE` and it commits (`MERGE 2`); in read_only it is refused at plan time by the
   reader's permissions (229), like the `UPDATE`.
-- [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `mssql` job (`broker-mssql` until PAMv2's Phase 7) runs with
-  `require` only, because the container's certificate is its self-signed fallback; `verify` (the
-  default) and `strict` (TDS 8.0) are proven only against `mssqltest`. It needs a container with a
-  certificate of its own: the last paragraph of this section says how.
+- [x] `PAM_MSSQL_TLS=verify` against a real SQL Server (2026-12-12): the three live tests pass
+  with SQL Server 2022 (CU28) presenting a certificate of its own, and fail with
+  `x509: certificate signed by unknown authority` when `PAM_TEST_MSSQL_CA` names another CA.
+- [ ] `PAM_MSSQL_TLS=strict` (TDS 8.0) against a real SQL Server. CI's `mssql` job runs with
+  `require` only. On 2026-12-12 SQL Server 2022 on Linux closed every strict connection with
+  error 17821 (`A valid TLS certificate is not configured to accept strict (TDS 8.0 and above)
+  connections`) though it had loaded a certificate for its host name, a known issue of the
+  server on Linux ([mssql-docker #878](https://github.com/microsoft/mssql-docker/issues/878)),
+  and Linux allows TLS 1.2 only. It needs a SQL Server on Windows.
 
 The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
 that proves what the agent broker sends and in what order, but not SQL Server's own behaviour. The live
@@ -80,8 +88,10 @@ docker rm -f pamvmcp-mssql
 
 The fixture (`mssqltest.NewLive`) creates database `pamvmcp_test`, login `pam_mssql_login`, users
 `pam_mssql_login` and `pam_mssql_reader`, and table `dbo.pam_invoices`, and removes all but the
-database afterwards. To prove `PAM_MSSQL_TLS=verify` or `strict` (the open box above), give the
-container a certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`), and set
+database afterwards. To prove `PAM_MSSQL_TLS=verify` or `strict`, give the container a host
+name (`--hostname mssql-test`) and a certificate for it and for `127.0.0.1` (subject `CN=mssql-test`,
+SANs `DNS:mssql-test` and `IP:127.0.0.1`, `extendedKeyUsage=serverAuth`), mounted with an
+`mssql.conf` naming it (`[network]` `tlscert`, `tlskey`, `tlsprotocols = 1.2`), and set
 `PAM_TEST_MSSQL_TLS=verify` (or `strict`) and `PAM_TEST_MSSQL_CA=/path/to/ca.pem`.
 
 ## 2. The PostgreSQL live suites
@@ -128,7 +138,7 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 (cd deploy/docker && cp .env.example .env && docker compose config -q && rm .env)
 ```
 
-## 4. Per-call tokens on a real cluster (pending)
+## 4. Per-call tokens on a real cluster
 
 A `k8s_token_request` credential mints a token per call through the API server's TokenRequest.
 `api.TestKubernetesTokenPerCall` proves it against the in-process API server; CI has no
@@ -138,9 +148,11 @@ cluster, so this runs here, on a kind or k3d cluster:
    (`pamv2-agent-minter`, its Role allowing `create` on `serviceaccounts/token` for
    `pamv2-agent-tools` alone, and the RoleBinding).
 2. `kubectl auth can-i list pods --as=system:serviceaccount:pamv2-agent-tools:pamv2-agent-minter -n payments`
-   answers **no**, and `kubectl auth can-i create serviceaccounts/token --subresource=token
-   --as=system:serviceaccount:pamv2-agent-tools:pamv2-agent-minter -n pamv2-agent-tools` answers **yes**
-   (for `pamv2-agent-tools` only).
+   answers **no**, and `kubectl auth can-i create serviceaccounts/pamv2-agent-tools --subresource=token
+   --as=system:serviceaccount:pamv2-agent-tools:pamv2-agent-minter -n pamv2-agent-tools` answers **yes**,
+   and **no** for any other service account (the Role names `pamv2-agent-tools` in
+   `resourceNames`, so the name goes after the slash: `serviceaccounts/token` asks about an
+   account called `token`, and answers no).
 3. Register the cluster as a `k8s` target; vault the minter's token as `{"kind":
    "k8s_token_request", "username": "pamv2-agent-minter", "template": "pamv2-agent-tools/pamv2-agent-tools"}`;
    grant an agent `payments`.
@@ -150,37 +162,68 @@ cluster, so this runs here, on a kind or k3d cluster:
 5. Ten minutes later the token is refused (`kubectl --token=<it> get pods` → 401, if you copied
    it from a debug session; the agent broker never shows it).
 
-- [ ] Steps 1–5 pass.
+- [x] Steps 1–5 pass (2026-12-12, kind v0.33.0, Kubernetes v1.37.0, the API server's audit log at
+  `Metadata`). Step 3 found that `pam-server` refused a `k8s_token_request` credential (the one
+  inventory lacked the kind); fixed, and the store contract now creates every kind over the
+  server's inventory. Step 4: the trail's `jti` is the credential ID of the cluster's `list`, run
+  as `pamv2-agent-tools`. Step 5, since the agent broker never shows its token: a token of the
+  same request (the minter's, ten minutes) answered `Unauthorized` after its life.
 
-## 5. Moving a database into the server's (PAMv2's Phase 3, pending)
+## 5. Moving a database into the server's (PAMv2's Phase 3)
 
-- [ ] The procedure in `deploy/UPGRADING.md` ("Phase 3, step 1: one database") moves a
+- [x] (2026-12-12) Run as written, the procedure could not be followed: the `pam-broker` it builds
+  refuses to start or to `-rewrap` on a database with people, and its dump left out the agent
+  broker's migration history. `deploy/UPGRADING.md` (Phase 7, step 4) now moves the database with
+  `pam-server` alone, and that procedure was run end to end: a v0.1.0 database with a person, an
+  agent, a target and a call joins a server's, and the agent's call runs there. **Open**: the
+  agent broker's chain keys have the server's names, so its chain from before the move answers
+  409 on `before` there; a fix needs a decision on how a second chain's keys are kept.
+  What the box asked: The procedure in `deploy/UPGRADING.md` ("Phase 3, step 1: one database") moves a
   populated agent broker database, started once on this release so that its tables are in
   `broker`, into a server's database, and the agent broker starts there with every row. CI proves the two programs share a database
   (`TestBothProgramsInOneDatabase`), not the dump and restore, which needs PostgreSQL 19's own
   client tools: run it here, in the `postgres:19-alpine` container of §2. Since PAMv2's Phase 7
   its first two steps need the `pam-broker` of the commit before the one that retired it
   (`deploy/UPGRADING.md`, "Phase 7, step 4").
-- [ ] A database the agent broker wrote alone, before Phase 3 (v0.1.0's `pam-broker`), becomes the
+- [x] (2026-12-12) A v0.1.0 database becomes the one: `-merge-people`, `-confirm`, then
+  `pam-server -rewrap` (its keys are `v1:` tokens; the start refused them as a wrong master key,
+  and now names the command), and `pam-server` starts with its inventory and trail joined; both
+  trails verify, and a rule written as `Dana` matches the owner stored as `dana`.
+  What the box asked: A database the agent broker wrote alone, before Phase 3 (v0.1.0's `pam-broker`), becomes the
   one: `pam-server -merge-people` in its environment moves its tables into `broker` and shows the
   plan, `-confirm` moves its people, and `pam-server` with `PAM_POLICY_FILE` then starts on it,
   with its inventory and trail joined. Before the first step, `pam-server` refuses the database
   (`TestTheAgentBrokersOldTablesStopTheServer` proves the refusal in CI, not the path through).
+- [ ] The agent broker's chain from before a move into a server's database verifies there
+  (`GET /api/audit/verify` on `/agents/`, `before`). Today it answers 409: its keys under custody
+  have the names the server's trail keeps its own under (Phase 6), and a key's sealing binds its
+  name. Until then the evidence export taken before the move is the record of that chain.
 
-## 6. Phases 8 to 13 on a real deployment (pending)
+## 6. Phases 8 to 13 on a real deployment
 
 The audit of 2026-12-10 (`docs/SECURITY-GAPS.md`, "Phases 8 to 13, audited") found a migration
 that stopped every existing deployment with the agent broker from starting (DO), which CI had
 passed: a fresh database applies the migrations in another order than an upgraded one. The fix
 is held by a test that builds the old shape by hand. What only a real deployment settles:
 
-- [ ] A v0.1.1 `pam-server` with `PAM_POLICY_FILE`, populated (people in capitals, an agent with
+- [x] (2026-12-12) The upgrade below, run with the release image `ghcr.io/morandeirachema/pamv2:0.1.1`:
+  the clash (`Bob` and `bob`, two accounts and two grants) refuses the start, `-one-name` lists
+  both, `-keep Bob` deletes the other's account and grant, and `main` starts with 0082 to 0089 and
+  the agent broker's 0056 and 0057 applied; everyone signs in under the one spelling, and the agent
+  acts for its owner through a rule written as `Alice`. **It found a defect**: a second factor
+  enrolled under capitals stopped opening (its secret is sealed under the name), and
+  `-rotate-kek` stopped at it. Fixed (`mfa_enrollments.sealed_as`), and replayed on the fixed
+  build: a code verifies after the upgrade and after a KEK rotation.
+  What the box asked: A v0.1.1 `pam-server` with `PAM_POLICY_FILE`, populated (people in capitals, an agent with
   an owner in capitals, grants, a second factor), upgraded to `main`: it starts, migrations 0082
   to 0089 and the agent broker's 0056 and 0057 apply, every person signs in under the one
   spelling, and the agent still acts for its owner. With two accounts that differ only in
   capitals: the start refuses, `pam-server -one-name` lists them, `-keep` resolves them, and
   the kept person holds nothing of the dropped one's.
-- [ ] `PAM_PROXY_PUBLICKEY_LOGIN=true` from a real OpenSSH client, with ordinary keys: an
+- [x] (2026-12-12, OpenSSH 10.5p1) An `ed25519` key and an RSA 3072 key sign in through the proxy and
+  run on the target, recorded; with `-o PubkeyAcceptedAlgorithms=ssh-rsa` the client finds the
+  algorithm `not supported by server` and is refused; an unregistered key is refused, unrecorded.
+  What the box asked: `PAM_PROXY_PUBLICKEY_LOGIN=true` from a real OpenSSH client, with ordinary keys: an
   `ed25519` key registered (menu 47) signs in with `ssh -p 2222`; an RSA key of 3072 bits or more signs in
   (rsa-sha2), and `-o PubkeyAcceptedAlgorithms=ssh-rsa` is refused.
 - A FIDO2 (`sk-`) key at the proxy has **not been exercised with hardware**, and is not a box

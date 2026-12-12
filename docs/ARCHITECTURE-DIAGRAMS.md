@@ -173,6 +173,7 @@ flowchart LR
   n_inventorycsv --> n_csvcell
   n_k8stest --> n_k8s
   n_keycustody --> n_store
+  n_keycustody --> n_vault
   n_legacy --> n_store
   n_maint --> n_store
   n_maint --> n_vault
