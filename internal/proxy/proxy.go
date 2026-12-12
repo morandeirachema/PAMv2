@@ -605,25 +605,28 @@ func (p *Proxy) authenticateKey(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Per
 	if _, ok := endpointAgentLogin(c.User()); ok {
 		return nil, fmt.Errorf("PAMv2: an endpoint agent signs in with its key as a password")
 	}
-	// The throttle the password path has (audit of 2026-12-10: this path had
-	// none, and every offered key is a read of the store). A key nobody
-	// registered counts; a client is refused once its address used up the
-	// window, before anything is read. A client offers its keys in turn, so
-	// the ones before the right one count too, as wrong passwords do.
+	// The throttle the password path has, counted as it counts: every key a
+	// client offers is one attempt, whoever's it is, and an address that used
+	// up its window is refused before anything is read. The audit of
+	// 2026-12-10 gave this path a throttle that counted only the keys nobody
+	// registered. But a public key is not a secret, and this callback runs
+	// when a key is OFFERED, before the client has signed anything: whoever
+	// knew one registered key could have the store read and a principal
+	// stashed as often as they liked, and never be counted (audit of
+	// 2026-12-12). A client offers its keys in turn, so the ones before the
+	// right one count too, as wrong passwords do.
 	host := remoteHost(c.RemoteAddr())
-	if p.authLimiter.Exceeded(host) {
+	if !p.authLimiter.Allow(host) {
 		p.log.Warn("authentication rate limited", "login", auditField(c.User(), 64), "remote", c.RemoteAddr().String(), "method", "publickey")
 		return nil, fmt.Errorf("PAMv2: too many attempts; try again shortly")
 	}
 	ctx := context.Background()
 	k, err := p.store.GetSSHLoginKeyByFingerprint(ctx, ssh.FingerprintSHA256(key))
 	if err != nil {
-		p.authLimiter.Allow(host)
 		return nil, fmt.Errorf("PAMv2: unknown key")
 	}
 	principal, err := p.resolver.PersonNamed(ctx, k.Username)
 	if err != nil {
-		p.authLimiter.Allow(host)
 		remote := c.RemoteAddr().String()
 		p.log.Warn("public-key login refused", "user", k.Username, "key", k.Fingerprint, "remote", remote)
 		p.audit(ctx, k.Username, "proxy.auth_failed", "method:publickey key:"+k.Fingerprint+" remote:"+remote)
