@@ -12,6 +12,30 @@ kept as it was written:
 
 ## [Unreleased]
 
+### The audit of 2026-12-12, and Phases 14 to 22 planned
+
+The whole repository was read again before the next phases were planned: every gate, the
+sign-in code of Phases 11 and 12 with the fixes of 2026-12-10 on it, and every living document
+against the code. The record is `docs/SECURITY-GAPS.md` (EC and ED fixed, EE and EF open), and
+what an operator sees is in `deploy/UPGRADING.md`.
+
+- **Fixed: a rotation left what the old token made.** Rotating a person's token
+  (`POST /api/users/{id}/token`) now removes their personal tokens and their keys for the SSH
+  proxy, and revoking their sign-ins removes the keys too (`ssh_keys_removed`); each is on
+  record with its reason.
+- **Fixed: a key offered to the SSH proxy was not counted.** Every key a client offers counts
+  against `PAM_PROXY_AUTH_RATE_LIMIT`, registered or not, as every password does.
+- **Open: what a person makes with a time-boxed token outlives it** (EE), and **the image is
+  built with a Go that the vulnerability gate does not check** (EF: Go 1.27.4, six advisories
+  fixed in 1.27.5). Both are Phase 14.
+- **Documents brought back to the code**: the wiki's architecture, configuration, deployment
+  and operations pages described two programs; the audit trail was still called opt-in in
+  three documents; the agent broker's listeners, the tables, migrations and CI jobs counted.
+- **Planned: Phases 14 to 22** in `ROADMAP.md`. What the audits left open; a run on a real
+  deployment; then the seven rows of the comparison with commercial PAM that had no phase:
+  groups as grant subjects, a search of what happened, one account for many targets,
+  certificates at the door, secrets that survive the PAM, raw TCP tunnels, a FIPS build.
+
 ### The audit of Phases 8 to 13 (2026-12-10)
 
 The six phases below were audited the day they merged, before any release. Thirteen defects,

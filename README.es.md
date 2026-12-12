@@ -48,11 +48,12 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 13 de 13 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 13 de 22 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo y una sola vista
-  del riesgo. No hay ninguna fase planificada. La última versión es la v0.1.1, el programa único, firmada y atestiguada
+  del riesgo. Las fases 14 a 22 están planificadas: lo que las auditorías dejaron abierto, una
+  ejecución en un despliegue real y siete filas de la comparación con los PAM comerciales. La última versión es la v0.1.1, el programa único, firmada y atestiguada
   ([changelog](CHANGELOG.md)): lleva las fases 2 a 7. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
@@ -164,7 +165,11 @@ Para que nadie lo dé por hecho:
   `pam-server` ejecuta en su lugar el bróker de agentes en su propio proceso, y
   [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) dice qué cambia un despliegue que lo usaba.
 - Nadie ajeno al proyecto ha auditado PAMv2. Las [autoauditorías](docs/SECURITY-GAPS.md)
-  recogen lo que el proyecto encontró en sí mismo, incluidos sus errores.
+  recogen lo que el proyecto encontró en sí mismo, incluidos sus errores. Hay cinco hallazgos
+  abiertos (DM, DN, EB, EE, EF), y cerrarlos es la fase 14 de la hoja de ruta.
+- Las fases 8 a 13 no se han ejecutado en un despliegue real con datos: una actualización real
+  desde la v0.1.1, un cliente OpenSSH real, un proveedor SCIM real. Eso es la fase 15, y va
+  antes de una versión.
 
 ## Destinos compatibles
 
@@ -272,6 +277,15 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 11 | **Claves que dicen lo que son.** Claves de agente con prefijo, un límite a su vida, tokens que cada persona crea para sí | ✅ |
 | 12 | **Inicio de sesión a fondo.** Duración e inactividad de la sesión, una ventana para el segundo factor, recuperación del factor, claves SSH en el proxy | ✅ |
 | 13 | **Una vista del riesgo.** Personas y agentes ordenados juntos por privilegio, hallazgos filtrados, un motor de puntuación | ✅ |
+| 14 | **Lo que las auditorías dejaron abierto.** Los cinco hallazgos abiertos de la autoauditoría, cada uno cerrado con una prueba | Planificada |
+| 15 | **Ejecutarlo donde va a ejecutarse.** La actualización, las bases de datos antiguas y clientes reales, en un despliegue real; después, una versión | Planificada |
+| 16 | **Grupos como sujetos de un permiso.** Un permiso y una pertenencia a una caja fuerte nombran un grupo del directorio | Planificada |
+| 17 | **El registro, buscado y conservado.** Sesiones pasadas y ejecuciones de agentes por quién, objetivo y cuándo; una retención que la cadena admita | Planificada |
+| 18 | **Una cuenta, muchos objetivos.** Una cuenta compartida guardada una vez y rotada una vez | Planificada |
+| 19 | **Certificados en la puerta.** El certificado X.509 de una persona en la consola, el X.509-SVID de un agente en `/mcp` | Planificada |
+| 20 | **Secretos que sobreviven al PAM.** Una exportación de custodia programada, sellada para una clave que PAMv2 no tiene | Planificada |
+| 21 | **Túneles hacia lo que no habla un protocolo que PAMv2 conozca.** Un objetivo `tcp` tras las mismas puertas, capturado | Planificada |
+| 22 | **Una compilación FIPS.** El mismo código compilado con el módulo FIPS 140-3 de la herramienta de Go | Planificada |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.
 

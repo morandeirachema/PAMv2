@@ -1,7 +1,8 @@
 # Deployment
 
-The two programs deploy separately today. Everything below is in the repository as code; none
-of it asks you to click through a console.
+PAMv2 deploys as one program, `pam-server`, which also runs the agent broker when its policy
+file is set. Everything below is in the repository as code; none of it asks you to click
+through a console.
 
 > Pick strong values for every key, and keep `PAM_MASTER_KEY` somewhere safe and separate from
 > the database backup. Without it the vault cannot be opened, by you or by anyone.
@@ -21,8 +22,8 @@ flowchart TD
     q4 -- "no, a VM" --> ova["Virtual appliance"]
 ```
 
-Terraform drives the same Kubernetes deployment as code. The agent broker offers Docker Compose
-and Kubernetes manifests.
+Terraform drives the same Kubernetes deployment as code. Every way but the appliance can turn
+the agent broker on: see [the agent broker](#the-agent-broker) below.
 
 ## The server
 
@@ -122,14 +123,15 @@ under "Phase 7, step 4".
 
 ## Before you call it deployed
 
-- [ ] **TLS.** Give each program a certificate (`PAM_TLS_CERT`, `PAM_TLS_KEY`) and set
+- [ ] **TLS.** Give the program a certificate (`PAM_TLS_CERT`, `PAM_TLS_KEY`) and set
   `PAM_REQUIRE_HTTPS=true` so it refuses to start without one; or put it behind a proxy that
   terminates TLS, and leave that setting off, because it demands the program's own certificate.
 - [ ] **Pin target host keys.** `PAM_SSH_KNOWN_HOSTS` makes the gateway refuse a target whose SSH
   host key it does not know.
-- [ ] **Turn on the audit chain.** For the server, set `PAM_AUDIT_HMAC_KEY`. The agent broker chains
-  its tool-call trail whenever the MCP front door is on.
-- [ ] **Use PostgreSQL 19.** Both compose files do. A data volume left by 17 or 18 is refused
+- [ ] **Archive the audit chain's signed head.** The trail is chained always; fetch
+  `GET /api/audit/head` on a schedule and keep it somewhere else, because only an archived head
+  catches a trail whose newest rows were deleted.
+- [ ] **Use PostgreSQL 19.** The compose file does. A data volume left by 17 or 18 is refused
   by the 19 image and moves by dump and restore, described in the
   [Docker notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
 - [ ] **Back up both the database and the key**, separately. See [Operations](Operations).

@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -268,7 +268,10 @@ Shared by `api` and `proxy` so both enforce the same identities and roles.
 `PersonalTokens` (both stores do) resolves a token a person made for themselves
 (`store.PersonalTokenStore`, migration `0084`, owned by the `users` row and cascading with it):
 refused once expired or once its owner's row is gone, inactive or locked; otherwise its owner,
-with their rights, IP allowlist and device binding, and `Principal.PersonalToken` set. The API
+with their rights, IP allowlist and device binding, and `Principal.PersonalToken` set. A
+revocation of its owner's sign-ins and a rotation of their token remove it, and their keys for
+the SSH proxy with it (`endStandingSignIns` in `api/users.go`); it does not read the expiry of
+its owner's token (SECURITY-GAPS, EE). The API
 (`api/personal_tokens.go`): `POST`, `GET /api/me/tokens`, `DELETE /api/me/tokens/{id}` for a
 person with a local row, not presenting a personal token; `GET`, `DELETE /api/tokens`
 (`manage_users`) for everyone's; `token.create` (before the token is handed over) and
@@ -1548,6 +1551,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The audit of 2026-12-12 (SECURITY-GAPS, EC and ED): a rotation of a person's token and a revocation of their sign-ins remove their personal tokens and their SSH sign-in keys (`endStandingSignIns`, `forgetRememberedBrowsers`; `token.revoke` and `ssh_key.remove` carry `reason:`); `authenticateKey` counts every offered key against the proxy's limiter. |
 | 2026-12-10 | The audit of Phases 8 to 13 (SECURITY-GAPS, DO to EA): migration `0089` (rescues and remembered browsers by name, managers and live requesters in one spelling), `0083` no longer needs `agent_keys`; `POST /api/mfa-rescues`, `GET /api/ssh-keys`, `DELETE /api/ssh-keys/{id}`; store: `ExportAuditActor`, `ForgetMFA`, `DeleteExpiredSignInState` (285 methods), `ListSSHLoginKeys("")`; no narrow session reaches `/api/me/tokens` or `/api/me/ssh-keys`; `session.revoked` gains `remembered:` and, on a revocation, `tokens:`; `token.revoke … reason:login-revoked`; `ssh_key.remove … by:administrator`; the key path at the proxy is throttled and takes no `ssh-rsa`; `analytics.VolumeSignals`, a call keyed with its actor; `AgentDoor.Admit` reads a stop; the ranking's `directory` and `every_agent` rows. |
 | 2026-12-10 | Phase 13: one engine for people and agents (the agent broker's signals, a call counted once), findings filtered, `GET /api/access/ranking`, `Insights`; `access.ranking_query`. |
 | 2026-12-10 | Phase 12: login lifetime and idle timeout, the second-factor window, rescues, SSH and FIDO2 keys at the proxy (migrations `0085`–`0088`, five settings, `PersonNamed`, `admitPrincipal`); the audit vocabulary's new actions. |

@@ -59,14 +59,14 @@ be followed by a new key.
 
 ## Watch it
 
-- **Health**: `/healthz` and `/readyz` on each program; the containers use the binary's own
-  `-healthcheck`.
+- **Health**: `/healthz` and `/readyz`, and the agent broker's half at `/agents/healthz` and
+  `/agents/readyz`; the container uses the binary's own `-healthcheck`.
 - **Metrics**: the server exposes Prometheus metrics, including the version it is running.
 - **Logs**: structured, to standard output.
-- **Audit to a SIEM**: both programs map their audit trail to OCSF. The server forwards audit
-  events over syslog (UDP, TCP or TLS) as RFC 5424, CEF or LEEF (`PAM_AUDIT_FORWARD_ADDR`) and
-  exports OCSF from its API. The agent broker streams OCSF to an HTTPS collector or to syslog
-  over TLS, and ships
+- **Audit to a SIEM**: there is one trail, with people's rows and agents' rows in it, and one
+  mapping of it to OCSF. It is forwarded over syslog (UDP, TCP or TLS) as RFC 5424, CEF or LEEF
+  (`PAM_AUDIT_FORWARD_ADDR`), streamed as OCSF to an HTTPS collector or to syslog over TLS
+  (`PAM_SIEM_URL`, `PAM_SIEM_SYSLOG`), and exported from the API. The repository ships
   [detection rules](https://github.com/morandeirachema/PAMv2/tree/main/deploy/agent-broker/detections)
   in Sigma format.
 - **Verify the chain** regularly. A broken chain is an incident, not a warning.

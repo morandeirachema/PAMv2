@@ -3,7 +3,7 @@
 > Every protocol PAMv2 speaks or brokers, and every cryptographic mechanism it
 > relies on — with the file that implements each one.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 **A note on runtime secret refresh, because it looks like cryptography and is not.** The Conjur
 refresher fingerprints each secret as the first 8 bytes of its SHA-256 to notice
@@ -126,8 +126,8 @@ rows written before stay as they were, the keyed ones verifiable with `PAM_AUDIT
 
 | Mechanism | Algorithm | Protects against | Where |
 |---|---|---|---|
-| Primary audit chain (opt-in) | **HMAC-SHA-256** over `prev ‖ canonical(actor, action, detail)` | Editing or deleting a row — **only when `PAM_AUDIT_HMAC_KEY` is set** | `internal/store/store.go`, `pgstore`, `memstore` |
-| Signed head (opt-in) | **Ed25519** over the running head | **Truncating the tail** — which a hash chain alone cannot detect. Needs `PAM_AUDIT_SIGN_SEED` **and** the HMAC key | `internal/auditchain/legacy`, `internal/api/handlers.go` |
+| Primary audit chain (always on) | **HMAC-SHA-256** over the previous row's HMAC and the row's content (not its timestamp), under a key in shared custody | Editing, reordering or deleting a row | `internal/auditchain` (the rows chained before Phase 6, under `PAM_AUDIT_HMAC_KEY`: `internal/auditchain/legacy`) |
+| Signed head (always on) | **Ed25519** over the running head, by a signer in shared custody with a signed handover on rotation | **Truncating the tail** — which a hash chain alone cannot detect, once the head is archived out of band | `internal/auditchain` (`signers.go`), `GET /api/audit/head` |
 | Broker chain (agents) | HMAC-SHA-256 + **in-chain Ed25519 checkpoints** every N events | Same, for the chain the server's own broker wrote until PAMv2's Phase 5 (read-only since); forging a checkpoint needs the signing key too | `internal/auditchain/legacy` |
 | Truncation floor | `?min_entries=N` against an archived checkpoint's count | Truncation with no out-of-band anchor | `internal/auditchain/legacy` (`VerifyFloor`) |
 | Signer publication | **JWKS** (`OKP`/Ed25519, `EdDSA`) at `GET /v1/audit/jwks` | Lets an external verifier check checkpoints, including across a signer rotation | `internal/api/broker_chain_handlers.go` |
@@ -599,6 +599,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The audit of 2026-12-12: §2.3's table says what its prose said since Phase 6 (the chain and its signed head are always on, and the chain library's). |
 | 2026-12-07 | Phase 6, step 3a: the primary trail is chained always. |
 | 2026-12-07 | Phase 5, step 4: agent identity and proof of possession are the agent broker's. |
 | 2026-12-07 | The agent broker's `v1:` tokens, which the shared vault reads since Phase 2 and never writes. |

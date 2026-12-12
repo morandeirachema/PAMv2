@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–13 are shipped.**
+**Phases 0–13 are shipped. Phases 14–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -967,12 +967,244 @@ Findings filtered by actor, signal, theme, technique, tactic, NIST control and r
 and traced to its grants. (4) The administration MCP's `pam___findings` and
 `pam___privilege_ranking`. (5) These documents.
 
-**Not yet a phase.** The comparison's other open rows wait for a phase of their own: directory
-groups as grant subjects, search of past sessions by metadata, one credential shared by many
-targets, X.509 client certificates, credential escrow export, raw TCP tunnel targets, a FIPS
-build. What needs infrastructure this repository cannot exercise honestly (connector breadth,
-web and SaaS session proxying, live cloud CIEM) stays in
-[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md).
+## After Phase 13
+
+Phases 8 to 13 finished the merge and took the first rows of the comparison. On 2026-12-12 the
+repository was audited again ([self-audit](docs/SECURITY-GAPS.md#the-repository-audited-2026-12-12)),
+and what is open is three things: five findings no phase has closed, a list of checks that only
+a real deployment settles, and the seven rows of the
+[comparison with commercial PAM](docs/SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-)
+that had no phase. The phases below take them in that order: first what is known to be wrong,
+then proof that what is built runs where it will run, then what is missing.
+
+Each is planned here by what it delivers and when it is done, and is planned in steps from the
+code when it begins. Three rules hold for all of them, beside the rules of the merge:
+
+- **Every door.** PAMv2 has several ways to a target or a secret: the gateway and its database
+  proxies, checkout and reveal, the application API, a signed certificate, and the agents' door
+  with every tool behind it. A phase that adds a control, or a new kind of thing to control,
+  decides it at each of them and says so in its tests.
+- **People and agents.** Where a row of the comparison is about people, the phase says what it
+  means for agents too, even when the answer is "nothing, and here is why".
+- **Off unless set.** A deployment that sets nothing new behaves as before, and a test proves
+  it, as Phase 12 did for each of its parts.
+
+## Phase 14 — What the audits left open ⬜
+
+The five open findings of the [self-audit](docs/SECURITY-GAPS.md#open-findings), each closed
+with a test that fails without its fix.
+
+- **The bootstrap key means one thing (DM).** `PAM_API_KEY_MODE` is read by the server too, so
+  under `bootstrap` the key stops at both halves' doors once an administrator exists, and under
+  `always` it works at both. Which of the two an existing deployment gets when it sets nothing
+  is the maintainer's decision, taken when the phase begins; whichever it is,
+  `deploy/UPGRADING.md` says what a deployment's key does after the upgrade, and the start logs
+  it.
+- **One command rotates the KEK (DN).** `pam-server -rotate-kek` runs the agent broker's walk
+  (`-rewrap`) in the same run, in one transaction per half, and refuses to finish while either
+  half holds a token under the old key. `-rewrap` stays for the tokens sealed before Phase 2.
+- **The ranking reads the estate once (EB).** `GET /api/access/ranking` resolves everyone's
+  reach in one pass over the grants and the memberships, in place of one pass per subject; a
+  test with a thousand subjects holds the number of store reads.
+- **A time-boxed token boxes what it makes (EE).** A credential a person makes while signed in
+  with a token that expires carries that expiry: a personal token is capped by it, and a key for
+  the SSH proxy gains an expiry of its own (a column, its migration, and a test that reads a key
+  registered before). A person who signs in through a directory or single sign-on is not held
+  to the expiry of a row's token they never used.
+- **The gate checks the Go the image is built with (EF).** `toolchain go1.27.5` and
+  `golang.org/x/net` v0.64.0, both build images re-pinned, and a test that holds the Go inside
+  each Dockerfile's build image to the module's toolchain line, so a green vulnerability gate
+  is a statement about the binary a release ships.
+- **Done when** `docs/SECURITY-GAPS.md` lists no open finding, each of the five is in its index
+  of fixed ones with the test that holds it, and the release that carries them names all five
+  in its notes.
+
+## Phase 15 — Run where it will run ⬜
+
+Two audits ended with the same sentence: not run on a real deployment. One of them had found a
+migration that stopped every existing deployment from starting, which CI had passed. This
+phase runs what [docs/MAC-MINI.md](docs/MAC-MINI.md) lists, on real software, and builds
+nothing new unless a run finds a defect.
+
+- **The upgrade.** A populated v0.1.1 `pam-server` with the agent broker on (people in
+  capitals, an agent whose owner is in capitals, grants, a second factor) upgrades to `main`:
+  every migration applies, every person signs in under the one spelling, the agent still acts
+  for its owner, and two accounts that differ only in capitals stop the start until
+  `-one-name` resolves them.
+- **The databases of before.** An agent broker's database written before Phase 3 becomes the
+  one (`-merge-people`, then `pam-server` with `PAM_POLICY_FILE`), and the dump and restore of
+  `deploy/UPGRADING.md` moves a populated one into the server's.
+- **Real clients and servers.** An OpenSSH client signs in to the proxy with a registered key
+  and is refused with `ssh-rsa`; SCIM from a real provider updates and deactivates a person
+  created in capitals; `PAM_MSSQL_TLS=verify` and `strict` run against a SQL Server with a
+  certificate of its own; a `k8s_token_request` credential mints a token per call on a real
+  cluster and the cluster's audit log names it.
+- **What CI can learn from it.** Each run that can be a CI job becomes one (the upgrade from the
+  last release's image first, since that is the defect CI missed), and
+  [docs/MAC-MINI.md](docs/MAC-MINI.md) shrinks to what still needs a machine of its own.
+- Not in this phase, because it needs what the maintainer does not have: a FIDO2 key at the
+  proxy, and a workload sign-in with a token from a real Entra ID tenant. Both stay listed.
+- **Done when** every box of [docs/MAC-MINI.md](docs/MAC-MINI.md) is ticked with its date or
+  has become a CI job, every defect a run found is fixed with a test, and a release carries
+  Phases 8 to 15. Tagging it is the maintainer's call.
+
+## Phase 16 — Groups as grant subjects ⬜
+
+From Tier 9 of the comparison (WALLIX Bastion's user groups and target groups). A grant
+names a person, a role or an agent; a directory's groups map onto the four roles and nothing
+else, so "the DBAs reach the databases" is one grant per DBA.
+
+- A grant and a safe membership take a **group** as their subject. A person's groups are the
+  ones on their row (the approver groups of Phase 4, which SCIM can set) and the ones their
+  sign-in asserted (a directory's, an OIDC or SAML claim), kept with the session and read at
+  every use, so leaving a group at the directory ends the reach at the next sign-in, and
+  `POST /api/identity/reconcile` ends it sooner.
+- One spelling per group, as Phase 9 gave people, and one vocabulary: the groups a policy
+  rule's `approvers:` admits are the same groups.
+- Every question about reach answers for groups too: the connect gates and the two store
+  queries behind "what can this subject reach" (held in step by the test that holds them), the
+  access review, the certification campaigns, the privilege ranking, which traces a person's
+  reach to the group that gives it, and deny rules, which can name a group.
+- For agents: an agent is still granted by name or by the agent role. A group of people never
+  matches an agent, as a person's grant never does (Phase 5).
+- **Done when** the row is struck in Tier 9, a person who joins a group at the directory
+  reaches its targets at their next sign-in and loses them when they leave it, with no grant
+  written for them, and a deployment with no group grant decides every connection as before.
+
+## Phase 17 — The record, searched and kept ⬜
+
+From Tier 9 of the comparison (search of past sessions by metadata), and from what Phase 6 left
+behind: the trail is chained always, so `PAM_AUDIT_RETENTION_DAYS` archives aged rows and
+deletes none, and the table only grows.
+
+- **One search of what happened.** Past sessions are found by who, target, protocol, window,
+  outcome and whether a recording exists; people's sessions and agents' runs answer the same
+  query and show in one list, as Phase 13 did for risk. The audit list takes the same filters
+  and pages, in place of a limit alone.
+- **Indexed, not scanned.** The search reads session rows the store keeps (a migration builds
+  them for the sessions already in the trail, with a test that reads a trail written before),
+  not the trail from its start.
+- **Retention the chain allows.** The worker cuts the trail behind a signed anchor: a row that
+  names the head of what was archived, as the trail's first row names the chain written before
+  it. `GET /api/audit/verify` verifies from the anchor, `pam-server -verify-export` verifies an
+  archive against it, and the cut runs only after the archive succeeded, as today.
+- An auditor's read: `read_audit`, every search a row of the trail, and a person without it
+  finds only their own sessions.
+- **Done when** the row is struck in Tier 9, one console screen lists people's sessions and
+  agents' runs under one filter, and a trail cut by retention verifies from its anchor while a
+  deployment that sets no retention keeps every row.
+
+## Phase 18 — One account, many targets ⬜
+
+From Tier 9 of the comparison (WALLIX Bastion's global domains). A credential belongs to one
+target. A domain account that signs in to two hundred servers is two hundred credentials, kept
+equal by a credential group; the account itself is not modelled.
+
+- A **shared account**: vaulted once, attached to many targets, opened just in time at each,
+  and rotated once, where it lives (the directory, or the one host that owns it).
+- The vault's AAD binds a secret to its target and credential row
+  (`store.CredentialAAD`). A shared account is sealed under an AAD that names the account, by
+  the same one function on both sides; the format change ships with its migration and a test
+  that opens a credential sealed before.
+- Every door decides it: the gateway and both database proxies, checkout and reveal, the
+  application API, the agents' door (`AdmitIDs`, `usableCredentials`), rotation, reconcile and
+  discovery, credential dependencies. A grant still names a target: holding the account at one
+  target opens it at no other.
+- A credential group whose members are one account on many targets can be made a shared
+  account, with the operator's consent and a plan shown first, as `-merge-people` did.
+- **Done when** the row is struck in Tier 9, one rotation changes what two targets inject, a
+  person granted one of them cannot use the account at the other, and an agent's call through
+  the door opens it under the same rule.
+
+## Phase 19 — Certificates at the door ⬜
+
+From Tier 9 of the comparison (X.509 client-certificate login). `PAM_DEVICE_HEADER` binds a
+device and authenticates nobody; a person with a smart card has nowhere to present it.
+
+- **A person's certificate signs them in** to the console and the API on the server's own TLS
+  listener: a client CA the deployment names, the certificate's subject or SAN mapped to one
+  person in the one spelling, revocation by a CRL file re-read as it changes, and expiry read
+  at every request. It is a sign-in source beside the others: the same second half (lock,
+  deactivation, IP allowlist, device binding), and a deployment chooses whether it also
+  satisfies the second factor.
+- **An agent's certificate signs it in** at the agents' door: an X.509-SVID from an issuer the
+  policy file declares `spiffe:`, beside the JWT-SVIDs it verifies today, bound to an agent as
+  those are, and recorded on every row as `proof:mtls`.
+- Behind a proxy that terminates TLS, a certificate is taken from a header only from a trusted
+  hop (`PAM_TRUSTED_PROXY_HOPS`) and only when the deployment says so; otherwise the header is
+  ignored, and a test presents one.
+- **Done when** the row is struck in Tier 9, a revoked certificate is refused at its next
+  request, and a deployment that names no client CA asks no client for a certificate.
+
+## Phase 20 — Secrets that survive the PAM ⬜
+
+From Tier 10 of the comparison (credential escrow export). A database backup carries the vault,
+and opening it needs the KEK and a running PAMv2: the day both are gone, so is every password.
+
+- **An escrow export**: on a schedule, every current secret sealed to a recipient's public key
+  the deployment names, written to a directory (a WORM mount, as the retention archive), never
+  mailed. The private half is not PAMv2's to hold: PAMv2 can write an export and cannot read one.
+- Opened offline by a command that needs only the file and the private key, and that says which
+  secret is which without a database.
+- Each export is a row of the trail before it is written (how many secrets, for which key, the
+  file's digest) and an alert; a failed export is an alert too. Secrets a deployment marks as
+  never leaving (an SSH CA's key, a credential with no stored secret) are not in it, and the
+  export says which it left out.
+- For agents: the credentials the agents' door opens are the one inventory's, so they are in
+  the same export; the agent broker's own sealed state (call outcomes, retained results) is
+  history, not a secret to recover, and is not.
+- **Done when** the row is struck in Tier 10, a test restores every secret of an export with
+  nothing but the file and the key, and a deployment that names no recipient writes nothing.
+
+## Phase 21 — Tunnels to what speaks no protocol PAMv2 knows ⬜
+
+From Tier 10 of the comparison (WALLIX's Universal Tunneling). The gateway forwards a port only
+to the host of the SSH target a person is connected to (`ssh -L`), and an appliance that
+speaks its own protocol on its own port is not a target at all.
+
+- A **`tcp` target**: a host and a port, reached through the gateway by a forwarded port after
+  the same sign-in and the same gates as a session (grant, approval, time window, reason,
+  per-session MFA), with no credential injected, because PAMv2 does not speak the protocol.
+- Recorded as what it is: the connection's start and end, its two byte counts, and, when the
+  deployment asks, the bytes themselves as a `.pcap` sealed and chained like a recording, with
+  a size ceiling that ends the session rather than drop silently.
+- Supervised like a session: listed while it is open, killed by the same route, ended by the
+  grant's expiry and the idle timeout.
+- For agents: no tool opens a raw tunnel. A call is a discrete operation with a result the
+  agent broker can bound and redact, and a byte stream is neither; the agent threat model says so.
+- **Done when** the row is struck in Tier 10, a test reaches an in-process server that speaks a
+  made-up protocol through the gateway and reads its capture back, and a person with no grant
+  on the target cannot open the port.
+
+## Phase 22 — A FIPS build ⬜
+
+From Tier 8 of the comparison (Teleport's FIPS binaries). The Go toolchain carries a FIPS 140-3
+cryptographic module of its own, and nothing in PAMv2 says which of its algorithms stay
+outside it.
+
+- **A second build of the same source**, made with the toolchain's FIPS module and run in its
+  enforcing mode: an image tag and a binary of their own from the same release, signed and
+  attested as the others are.
+- **An inventory first.** Every algorithm PAMv2 uses, by where it is used
+  ([protocols and cryptography](docs/PROTOCOLS-AND-CRYPTO.md)), marked approved or not, and for
+  each that is not, what the FIPS build does: an SSH key exchange or cipher it does not offer, a
+  TOTP it verifies only if the module allows HMAC-SHA-1 there, an NTLM or RADIUS exchange
+  (MD4, MD5) it refuses with a message that names the reason. What is stored must read the
+  same in both builds (the vault's AES-256-GCM, the trail's HMAC-SHA-256 and Ed25519), so a
+  database moves between them, and a test moves one.
+- CI runs the whole suite under the FIPS build; a test that needs a refused algorithm says so
+  and is skipped there by name, not by failing.
+- This is a build with a validated module, not a validated product: the documents say which
+  module, which certificate, and that PAMv2 itself holds none.
+- **Done when** the row is struck in Tier 8, `pam-server -version` says which build it is, and
+  the FIPS image starts, signs a person in, opens a session and verifies its trail in CI.
+
+**Not a phase.** Multi-tenancy stays a scope decision: one deployment serves one organisation.
+Endpoint privilege management stays a non-goal. What needs infrastructure this repository
+cannot exercise honestly (connector breadth, web and SaaS session proxying, live cloud CIEM)
+stays in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md). The comparison itself is
+kept current by the weekly watch (CONTRIBUTING, *Keeping up with the market*): a new row is
+checked against the code and planned here before it is built.
 
 ---
 
@@ -1021,7 +1253,7 @@ its part of the code is next touched, or as a phase of its own.
 
 - **`PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server.** CI runs the SQL Server
   suites with `require`; the two stricter modes have not been run against a real server
-  ([`agentbroker/MAC-MINI.md`](docs/MAC-MINI.md)).
+  ([`docs/MAC-MINI.md`](docs/MAC-MINI.md)).
 
 **A scope decision the merge supersedes**
 
@@ -1033,6 +1265,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | **Phases 14–22 planned**, after an audit of the whole repository (EC and ED fixed, EE and EF open): what the audits left open, a run on a real deployment, and the seven rows of the comparison that had no phase (groups as grant subjects, the record searched and kept, one account for many targets, certificates at the door, secrets that survive the PAM, raw TCP tunnels, a FIPS build). |
 | 2026-12-10 | Phase 13 shipped: one view of risk; the last rows of Tier 15 struck. All thirteen phases are shipped. |
 | 2026-12-10 | Phase 12 shipped: sign-in depth; four rows of Tier 9 struck. |
 | 2026-12-10 | Phase 11 shipped: keys that say what they are; two rows of Tier 15 struck. |

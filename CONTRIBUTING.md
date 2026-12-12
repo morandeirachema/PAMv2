@@ -12,7 +12,7 @@ flowchart LR
     b --> c["Change the code<br/>and its docs together"]
     c --> d["Run the checks<br/>locally"]
     d --> e["Open a PR"]
-    e --> f{"CI green?<br/>all 12 jobs"}
+    e --> f{"CI green?<br/>all 8 jobs"}
     f -- "no" --> c
     f -- "yes" --> g["Review and merge"]
 ```
@@ -82,8 +82,8 @@ weaker is deleted, and shared code goes to the root `internal/`.
 Go ≥ 1.26 (`go.mod` names toolchain go1.27.4: an older Go fetches it on first use, unless `GOTOOLCHAIN=local`) and no Makefile — raw Go tooling, from the repository root:
 
 ```bash
-go build ./...                # build everything: both programs
-go test -race ./...           # what CI runs (the two trees in two jobs)
+go build ./...                # build everything: pam-server, pam-agent, archgen
+go test -race ./...           # what CI runs, over the whole module
 go test -race ./internal/agents/...   # the agent broker's packages only
 gofmt -l .                    # must print nothing
 go vet ./...
@@ -178,9 +178,9 @@ The workflow reads nothing; a pass is a person's work:
 
 - Branch from `main`; keep one topic per PR.
 - CI must be green: gofmt, vet, staticcheck, govulncheck, gosec, build, the
-  architecture-diagram drift gate, `go test -race` for each tree (with
-  live-Postgres, live-SQL-Server, SoftHSM, image and manifest-validation jobs
-  alongside: twelve jobs in all).
+  architecture-diagram drift gate, `go test -race` over the whole module (with
+  the live-Postgres, live-SQL-Server, SoftHSM, image, manifest-validation,
+  Terraform and SOPS jobs alongside: eight jobs in all).
 - PRs are squash-merged; write the PR title as the commit subject you want in
   history.
 - Never include a real credential, hostname or key in code, tests, issues or

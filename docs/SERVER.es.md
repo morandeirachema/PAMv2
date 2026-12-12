@@ -211,9 +211,9 @@ Lo que hace el servidor, agrupado por área. Cada capacidad está cubierta por t
 - **Registro de auditoría** — un registro de solo adición de cada acción sensible, con atribución de actor, más una exportación a prueba de manipulación (`GET /api/audit/export`, JSON/CSV + resumen SHA-256) para el reporte de incidentes.
 - **Logs operativos** — [slog](https://pkg.go.dev/log/slog) estructurado a stdout, una línea por petición HTTP y por sesión del proxy, etiquetado por servicio (`server`/`api`/`proxy`/`store`); JSON para un SIEM o texto para humanos (`PAM_LOG_LEVEL`, `PAM_LOG_FORMAT`). Separado de la auditoría; los secretos nunca se registran.
 - **Break-glass (v2)** — una clave de emergencia sellada, o **apertura por quórum M-de-N** ([shares de Shamir](https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing) divididos con `-split-key`; los custodios envían sus shares para reconstruirla). En ambos casos obtienes una sesión de admin **de corta duración y autoexpiración**, y cada acceso/apertura break-glass se audita con fuerza y se **alerta en tiempo real** (webhook, syslog o correo).
-- **Registro de auditoría a prueba de manipulación** — con `PAM_AUDIT_HMAC_KEY` cada evento encadena un HMAC sobre el anterior, de modo que alterar o borrar una fila rompe la cadena de forma detectable (`GET /api/audit/verify`), y un **checkpoint de cabeza firmado con ed25519** detecta el truncamiento de la cola, que una cadena por sí sola no ve.
+- **Registro de auditoría a prueba de manipulación** — cada evento encadena un HMAC sobre el anterior, siempre (desde la Fase 6 de PAMv2; las claves están en custodia compartida, selladas por el vault, y `PAM_AUDIT_HMAC_KEY` solo las siembra), de modo que alterar o borrar una fila rompe la cadena de forma detectable (`GET /api/audit/verify`), y un **checkpoint de cabeza firmado con ed25519** detecta el truncamiento de la cola, que una cadena por sí sola no ve.
 - **Reenvío continuo de auditoría al SIEM** — `PAM_AUDIT_FORWARD_ADDR` transmite cada evento desde un cursor duradero como **syslog RFC 5424**, **CEF** o **LEEF** sobre UDP/TCP/**TLS**, con exportación **OCSF** para las plataformas que la esperan. La evidencia sale del edificio sin depender de que alguien recuerde exportarla.
-- **Retención con archivado WORM** — `PAM_RETENTION_ARCHIVE_DIR` archiva grabaciones y auditoría envejecidas, con digest, **antes** de purgar; el borrado solo se ejecuta si el archivado tuvo éxito. Con la cadena HMAC activada las filas se archivan pero **no** se purgan, porque purgarlas rompería la verificación.
+- **Retención con archivado WORM** — `PAM_RETENTION_ARCHIVE_DIR` archiva grabaciones y auditoría envejecidas, con digest, **antes** de purgar; el borrado solo se ejecuta si el archivado tuvo éxito. Las filas de auditoría se archivan pero **no** se purgan: el registro está siempre encadenado y purgarlas rompería la verificación (la Fase 17 de la hoja de ruta planifica una retención que la cadena admita).
 - **Grabaciones protegidas en reposo** — `PAM_RECORDING_ENCRYPT` sella cada grabación con el mismo cifrado en sobre y la misma KEK que las credenciales, y `PAM_RECORDING_OPAQUE_NAMES` saca los metadatos del nombre de fichero al registro de auditoría, para que el volumen de respaldo no filtre quién accedió a qué. Ojo: la clave de datos de una grabación sellada va envuelta **dentro del fichero**, así que conserva la KEK antigua mientras conserves grabaciones.
 
 ### Configuración y la consola de gestión
@@ -556,7 +556,7 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   PAMv2 es el modo upstream del [bróker de agentes](AGENT-BROKER.md).
 - **[Nivel 15](SERVER.md#tier-15--beyondtrusts-december-changelogs-2026-2026-12-08)** (los registros
   de cambios de diciembre de BeyondTrust: la API y el MCP de Identity Security Insights 26.12 y
-  el MCP de Pathfinder, ya sin acceso anticipado): cinco filas, ninguna planificada aún. Filtrar los
+  el MCP de Pathfinder, ya sin acceso anticipado): cinco filas, todas entregadas (Fases 11 y 13 de PAMv2). Filtrar los
   hallazgos de riesgo por lo que son (actor, señal, tema, técnica, control NIST, estado de
   revisión); ordenar a las personas y agentes del servidor por cuánto alcanzan; tokens que una
   persona crea, lista y revoca por sí misma; claves de agente con un prefijo reconocible y un
@@ -572,10 +572,13 @@ por diseño.
 
 ### Dónde está, y qué viene después
 
-Lo que sigue abierto está en la [hoja de ruta](../ROADMAP.md#open-items-carried-over) de PAMv2:
-las filas sin tachar de los Niveles 8–10, las cinco del Nivel 15 (ninguna planificada aún), un hallazgo de la autoauditoría
-([SECURITY-GAPS.md](SECURITY-GAPS.md)), una prueba intermitente y un inicio de sesión de carga de
-trabajo aún sin ejercitar contra un tenant real de Entra ID. Lo que necesita infraestructura
+Lo que sigue abierto está planificado en la [hoja de ruta](../ROADMAP.md#after-phase-13) de PAMv2,
+Fases 14 a 22: los cinco hallazgos abiertos de la autoauditoría
+([SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB, EE, EF) son la Fase 14, una ejecución en un
+despliegue real es la Fase 15, y las siete filas sin tachar de los Niveles 8–10 son las Fases 16
+a 22, una cada una (el Nivel 15 está entregado entero). La multitenencia sigue siendo una
+decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
+tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)
 en lugar de fingirse.
 

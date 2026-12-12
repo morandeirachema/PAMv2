@@ -696,7 +696,14 @@ them was in a release; a deployment that ran `main` in between should read this.
 - **Revoking a person's sign-ins** (`POST /api/login-sessions/revoke`) now also revokes the
   personal tokens they made and forgets the browsers remembered for their second factor; the
   answer counts both (`tokens_revoked`, `remembered_forgotten`). Locking, deactivating or
-  deleting a person forgets the browsers too.
+  deleting a person forgets the browsers too. Since the audit of 2026-12-12 it also removes the
+  keys they registered for the SSH proxy (`ssh_keys_removed`), and **rotating a person's token**
+  (`POST /api/users/{id}/token`) removes their personal tokens and those keys as well: a script
+  that rotates tokens on a schedule now ends them each time.
+- **Every key offered to the SSH proxy counts against `PAM_PROXY_AUTH_RATE_LIMIT`**
+  (`PAM_PROXY_PUBLICKEY_LOGIN`), registered or not. An OpenSSH client that offers several keys
+  before the right one spends one attempt on each: name the key with `-i` and
+  `-o IdentitiesOnly=yes`, or raise the limit for an address many people share.
 - **An agent's risk score no longer counts volume.** `high_velocity`, `peer_outlier`,
   `off_hours` and `new_target` are left out of an agent's score at the agent broker (they stay in
   the server's findings). A busy agent that read `critical` for its work reads what was refused
