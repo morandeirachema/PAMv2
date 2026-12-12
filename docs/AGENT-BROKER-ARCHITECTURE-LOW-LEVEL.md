@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -2448,8 +2448,9 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
-| `PAM_MCP_ADDR` | *(empty)* | Separate listener for `/mcp`; `off` disables the front door |
+| `PAM_LISTEN_ADDR` | `:8080` | The server's listener (a shared setting, read by the server): this program's REST API and console are on it, under `/agents/` (`Options.Mount`) |
+| `PAM_AGENT_BROKER_LISTEN_ADDR` | `:8081` | The agents' door, `/mcp` alone (the server's setting, handed over as `Options.ListenAddr`) |
+| `PAM_MCP_ADDR` | *(empty)* | A second listener for `/mcp`, beside the one above; `off` disables the front door |
 | `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Browser origins allowed to speak to `/mcp` and `/admin/mcp`; any other `Origin` is 403 (`mcp.NormalizeOrigin`, a bad entry refuses to start) |
 | `PAM_OAUTH_PRIVATE_HOSTS` | *(empty)* | Hosts on a private network that a URL named by an upstream or its authorization server may reach (§2.41; `netguard.NormalizeHost`, a bad entry refuses to start) |
 | `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
@@ -3163,6 +3164,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The audit of 2026-12-12: §4's listeners are the ones `pam-server` gives (`PAM_LISTEN_ADDR` under `/agents/`, `PAM_AGENT_BROKER_LISTEN_ADDR`, `PAM_MCP_ADDR` a second one). |
 | 2026-12-10 | The audit of Phases 8 to 13: an agent's score reads its own rows and leaves volume out (§2.13); a person named in policy is read in one spelling (§2.4); `program.Options.LoginIdle` holds the server's idle limit at the human door; the server's door reads a stop in `Admit` too. |
 | 2026-12-10 | PAMv2's Phase 11: agent keys `pama_` (`newAgentKey`), people's tokens the server's `pamt_`; `PAM_AGENT_KEY_MAX_DAYS` and `store.SetAgentKeyExpiry`; `/api/me` says `bootstrap`; console menu 17. Phase 10: `db_query` holds the server's allow-list (`api.Options.AllowGuard`, DL). |
 | 2026-12-10 | PAMv2's Phase 9: migration `0057` (agents' owners in the one spelling); people and owners stored and looked up canonical. |

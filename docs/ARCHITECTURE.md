@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -296,7 +296,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 48 tables, 79 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 44 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
+| **Database** | PostgreSQL, 52 tables, 89 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 47 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
@@ -365,6 +365,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 | Date | Change |
 |---|---|
 | 2026-12-10 | Phase 13: one risk engine; 28 of the agent broker's packages. |
+| 2026-12-12 | The audit of 2026-12-12: the tables and migrations are counted again (52 and 89 of the server's since Phases 9, 11 and 12; 47 migrations of the agent broker's since Phases 5 and 9). |
 | 2026-12-10 | Phase 8, step 8: four package names are shared, each a layer and said why; the import rule names what the agent broker now imports; 29 of its packages; eight CI jobs. |
 | 2026-12-07 | Phase 7 shipped, step 5: `agentbroker/` is gone; the agent broker's documents are `AGENT-BROKER-*` here and its examples `deploy/agent-broker/`. |
 | 2026-12-07 | Phase 7, step 4: one binary. `pam-broker` is retired; the at-a-glance table says what the two halves share, the code map has no `agentbroker/cmd/`. |

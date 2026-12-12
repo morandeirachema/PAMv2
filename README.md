@@ -43,10 +43,12 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 13 of 13 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 13 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
-  say what they are, sign-in depth, and one view of risk. No phase is planned. The
+  say what they are, sign-in depth, and one view of risk. Phases 14 to 22 are planned: what the
+  audits left open, a run on a real deployment, then seven rows of the comparison with
+  commercial PAM. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -160,7 +162,10 @@ So nobody assumes it:
   agent broker in its own process instead, and [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) says what a
   deployment that used it changes.
 - No outside party has audited PAMv2. The [self-audits](docs/SECURITY-GAPS.md) record what the
-  project found in itself, including what it got wrong.
+  project found in itself, including what it got wrong. Five findings are open (DM, DN, EB, EE,
+  EF), and closing them is the roadmap's Phase 14.
+- Phases 8 to 13 have not run on a real deployment with data: a real upgrade from v0.1.1, a
+  real OpenSSH client, a real SCIM provider. That is Phase 15, and it comes before a release.
 
 ## Supported targets
 
@@ -281,6 +286,15 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | ✅ |
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | ✅ |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | ✅ |
+| 14 | **What the audits left open.** The five open findings of the self-audit, each closed with a test | Planned |
+| 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | Planned |
+| 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | Planned |
+| 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | Planned |
+| 18 | **One account, many targets.** A shared account vaulted once and rotated once | Planned |
+| 19 | **Certificates at the door.** A person's X.509 certificate at the console, an agent's X.509-SVID at `/mcp` | Planned |
+| 20 | **Secrets that survive the PAM.** A scheduled escrow export sealed to a key PAMv2 does not hold | Planned |
+| 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | Planned |
+| 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | Planned |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

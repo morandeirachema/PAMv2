@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -446,7 +446,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_AUDIT_HMAC_KEY` | | (custody) | base64 32-byte key: seeds the audit trail's chain key in shared custody (`audit_hmac_key`) when it holds none, and verifies the keyed chain written before PAMv2's Phase 6. The trail is chained whether or not it is set (`GET /api/audit/verify`). |
 | `PAM_AUDIT_SIGN_SEED` | | (custody) | base64 32-byte ed25519 seed: seeds the trail's head signer in shared custody (`audit_sign_seed`) when it holds none. The signed head is `GET /api/audit/head`. |
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
-| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is skipped while the HMAC chain is on. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
+| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is refused: the trail is chained always since PAMv2's Phase 6, so the worker archives aged rows and deletes none. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
 | `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable as a record (`GET /v1/audit`, `/verify`, `/head`, `/jwks`), and the one trail names its head since Phase 6. Loaded only when that chain holds a row. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
@@ -1278,10 +1278,18 @@ ssh -i ~/.ssh/id_ed25519_sk -p 2222 root@web-01@pam-host
 ```
 
 The key's owner is read from their row at every login: a lock, a deactivation or a deletion
-stops their keys at once. Past sign-in, a key login is a token login: the same gates, the same
-per-session MFA, the same recording. A key nobody registered is not recorded (a client offers
-every key it holds); a registered key whose owner is refused is `proxy.auth_failed` with
-`method:publickey`. `ssh_key.add` and `ssh_key.remove` record each change.
+stops their keys at once, and an administrator who revokes their sign-ins or rotates their token
+removes them. A key has no expiry of its own, and does not read the expiry of its owner's token
+(open finding EE of the [self-audit](SECURITY-GAPS.md#open-findings)). Past sign-in, a key login
+is a token login: the same gates, the same per-session MFA, the same recording. A key nobody
+registered is not recorded (a client offers every key it holds); a registered key whose owner is
+refused is `proxy.auth_failed` with `method:publickey`. `ssh_key.add` and `ssh_key.remove`
+record each change.
+
+Every key a client offers counts against `PAM_PROXY_AUTH_RATE_LIMIT`, as every password does,
+whether or not it is registered: a public key is not a secret, and the proxy is asked about a
+key before the client signs with it. A client that holds many keys should name the right one
+(`ssh -i … -o IdentitiesOnly=yes`), or the ones it offers first use up the window.
 
 ### In-portal SSH terminal
 
@@ -2198,8 +2206,14 @@ curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/login-sessions
 # deprovisioned account) — takes effect immediately, not at TTL expiry
 curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/login-sessions/revoke \
   -d '{"username":"bob"}'
-# → {"username":"bob","revoked":2}
+# → {"username":"bob","revoked":2,"killed":0,"remembered_forgotten":1,"tokens_revoked":1,"ssh_keys_removed":1}
 ```
+
+It cuts the person off entirely: their live sessions through the gateway are ended, the browsers
+remembered for their second factor are forgotten, and the credentials they made for themselves
+are removed, each on record (`token.revoke`, `ssh_key.remove`, with `reason:login-revoked`):
+their personal tokens and the keys they registered for the SSH proxy. They register a key again
+after they sign in again.
 
 **One login, not all of them.** The list shows where each login was
 made from — `remote`, the client address as PAMv2 resolved it, and `user_agent`,
@@ -2303,7 +2317,9 @@ curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/lock \
 curl -X DELETE -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/lock   # unlock
 
 # rotate: a fresh token, shown once; the old one dies at that instant and
-# everything it authenticated is cut. token_ttl_hours is optional.
+# everything it authenticated is cut, and so is what it could make: the
+# person's personal tokens and their keys for the SSH proxy. token_ttl_hours
+# is optional.
 curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/token \
   -d '{"token_ttl_hours":168}'
 ```
@@ -2345,7 +2361,11 @@ curl -s -H "X-API-Key: $MY_KEY" -X DELETE https://pam.example/api/me/tokens/7
 A personal token acts as its owner, with exactly their rights, IP allowlist and device binding,
 at the server's doors and the agent broker's. It always expires, at most
 `PAM_PERSONAL_TOKEN_MAX_DAYS` days after it was made (default 90), and it stops at once when
-its owner is deleted, deactivated or locked. It cannot make or manage another token, so a leaked
+its owner is deleted, deactivated or locked. An administrator who revokes its owner's sign-ins or
+rotates their token removes it. It does not read the expiry of the token its owner signed in
+with: a person whose own token stops in a day can make one that lasts
+`PAM_PERSONAL_TOKEN_MAX_DAYS` (open finding EE of the [self-audit](SECURITY-GAPS.md#open-findings)),
+so end a person's time by locking or deleting them. It cannot make or manage another token, so a leaked
 one cannot outlive itself; nor can the bootstrap or break-glass key make one. An administrator
 (`manage_users`) sees everyone's and revokes any: menu 45, `GET /api/tokens`,
 `DELETE /api/tokens/{id}`. `token.create` is written before the token is handed over and
@@ -6195,6 +6215,7 @@ entitlement.
 |---|---|
 | 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |
 | 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |
+| 2026-12-12 | The audit of 2026-12-12: revoking a person's sign-ins and rotating their token both remove their personal tokens and their SSH sign-in keys; every key offered to the proxy counts against its rate limit; a personal token and a key do not read their owner's token expiry (EE, open). |
 | 2026-12-10 | The audit of Phases 8 to 13: §4 lists the six settings of Phases 11 and 12 it lacked; a rescue is issued by name for a directory's person; revoking sign-ins ends personal tokens and remembered browsers; an administrator sees and removes anyone's SSH sign-in key (menu 45). |
 | 2026-12-10 | Phase 11: tokens a person makes for themselves (menus 44, 45; `/api/me/tokens`, `/api/tokens`; `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes and the gitleaks rules. |
 | 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |

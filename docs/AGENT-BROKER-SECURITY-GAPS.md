@@ -7,7 +7,7 @@
 > lists the known boundaries, which are not repeated here. The server keeps
 > [its own](SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 ## Open findings
 
@@ -29,6 +29,15 @@ findings were this half's, all fixed: the one risk engine scored a busy agent cr
 alone (DR); the server's idle limit on a login was not held at this half's human door (DT); a
 stop placed while a call was on its way held for `ssh_exec` and `winrm_exec` only (DU); and a
 person named in policy in capitals stopped matching once every owner had one spelling (DV).
+
+**The repository, audited (2026-12-12).** The audit before Phases 14 to 22 were planned is in
+the server's [self-audit](SECURITY-GAPS.md#the-repository-audited-2026-12-12) as well. It read
+this half's human door only, and found nothing of this half's own. Two of its findings reach
+this door because a person's personal token acts here as it does at the server's: a rotation
+of a person's token now removes the personal tokens it could have made (EC, fixed), and a
+personal token does not read the expiry of the token its owner signed in with (EE, open,
+Phase 14). Three of the documents of this half still described its listeners as they were
+before Phase 7, and are corrected.
 
 ## Residual risks
 
@@ -215,6 +224,7 @@ the predecessor's record is [PAMvMCP's roadmap](history/PAMvMCP-ROADMAP.md).
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The repository audited: nothing of this half's own; EC (fixed) and EE (open) reach its human door through a personal token. |
 | 2026-12-10 | Phases 8 to 13 audited: DR, DT, DU and DV fixed here. |
 | 2026-12-10 | PAMv2's Phase 10: the merge reviewed, with the server; DK and DL fixed here, DM and DN open. |
 | 2026-12-07 | Rewritten for PAMv2: open findings (none), the residual risks in full, and every closed finding as one line of an index. The full text of each is in git history. |

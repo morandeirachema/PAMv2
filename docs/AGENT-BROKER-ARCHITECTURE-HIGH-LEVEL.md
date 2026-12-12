@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ Educational project — see the note at the top of [AGENT-BROKER.md](AGENT-BROKER.md).
 
@@ -134,8 +134,10 @@ flowchart TB
 | **2 · data** | restricted; holds ciphertext and the audit trail | the vault KEK is **not** here — a database dump alone yields nothing |
 | **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names; one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec; WinRM over HTTPS to a Windows host, one shell per call, deleted after it; TDS under TLS to a SQL Server database, one connection and one statement per call |
 
-The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
-network interface than Zone H traffic: agents never see the administration surface.
+The two listeners are **separate** since PAMv2's Phase 7: Zone H is the server's listener
+(`PAM_LISTEN_ADDR`, under `/agents/`) and Zone 0 is `PAM_AGENT_BROKER_LISTEN_ADDR`, which serves
+`/mcp` alone, so Zone 0 traffic can land on a different network interface and agents never see
+the administration surface.
 
 One flow leaves the control plane outward without being a target: the **SIEM export**
 carries the primary trail, as OCSF, from Zone 2 through Zone 1 to the operator's SIEM, over HTTPS
@@ -497,6 +499,7 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The audit of 2026-12-12: the two listeners are separate since Phase 7, not separable by `PAM_MCP_ADDR`. |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The deployment shapes are the server's, with the agent broker on. |
 | 2026-12-07 | Phase 2: the vault is the server's, with its KEK providers. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |

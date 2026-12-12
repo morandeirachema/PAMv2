@@ -1,6 +1,6 @@
 # Configuration
 
-Both programs are configured by environment variables named `PAM_…`. There is no configuration
+`pam-server`, and the agent broker it runs, are configured by environment variables named `PAM_…`. There is no configuration
 file to keep in step, apart from the files a variable points to (a policy, a deny list, a
 certificate). The server also keeps some identity, single sign-on and policy settings in its
 database, editable from the console and applied at the next start. A security setting with a
@@ -8,20 +8,20 @@ value that makes no sense stops the program at startup rather than being ignored
 
 ## The ones you set first
 
-**Both programs**
+**Read once, for both halves**
 
 | Variable | Meaning |
 |---|---|
 | `PAM_MASTER_KEY` | The vault's root key. Generate one with the binary's `-genkey` flag. |
-| `PAM_API_KEY` | The bootstrap administrator's key: use it to create real users. The server accepts it for as long as it is set. The agent broker requires at least 16 characters and accepts it only until the first `admin` user exists (`PAM_API_KEY_MODE=bootstrap`, the default; `always` keeps it). |
+| `PAM_API_KEY` | The bootstrap administrator's key: use it to create real users. The server's doors accept it for as long as it is set. The agent broker's doors, under `/agents/`, accept it only until the first `admin` user exists (`PAM_API_KEY_MODE=bootstrap`, the default; `always` keeps it). One key that means two things is an open finding, DM, and the roadmap's Phase 14. |
 | `PAM_DATABASE_URL` | A PostgreSQL URL, or `memory` for a demo with no database. |
-| `PAM_LISTEN_ADDR` | Where the console and REST API listen. Default `:8080`. |
+| `PAM_LISTEN_ADDR` | Where the console and REST API listen, the agent broker's under `/agents/`. Default `:8080`. |
 | `PAM_TLS_CERT`, `PAM_TLS_KEY` | Serve HTTPS natively. |
 | `PAM_REQUIRE_HTTPS` | Refuse to start without TLS. |
 | `PAM_COMMAND_DENY_FILE` | A file of patterns for commands that are never run. |
 | `PAM_SSH_KNOWN_HOSTS` | Pin the SSH host keys of targets. |
 | `PAM_LOG_LEVEL`, `PAM_LOG_FORMAT` | Logging. |
-| `PAM_AUDIT_HMAC_KEY` | The key of the audit hash chain. The server chains its audit trail only when this is set. The agent broker chains its tool-call trail whenever the MCP front door is on, and generates and seals a key itself when this is not given. |
+| `PAM_AUDIT_HMAC_KEY` | Optional. The audit trail is chained always (Phase 6), under a key the program generates and seals in the vault; this only seeds that key the first time, and keeps verifying the rows chained under it before Phase 6. |
 
 **The server only**
 
@@ -37,8 +37,9 @@ value that makes no sense stops the program at startup rather than being ignored
 
 | Variable | Meaning |
 |---|---|
-| `PAM_POLICY_FILE` | The policy. Required while the MCP front door is on. |
-| `PAM_MCP_ADDR` | A separate listener for `/mcp`. Empty serves it on `PAM_LISTEN_ADDR`; `off` disables it. |
+| `PAM_POLICY_FILE` | The policy. Setting it is what turns the agent broker on. |
+| `PAM_AGENT_BROKER_LISTEN_ADDR` | Where agents reach `/mcp`, and nothing else. Default `:8081`. |
+| `PAM_MCP_ADDR` | A second listener for `/mcp`; `off` disables the front door. |
 | `PAM_MCP_ALLOWED_ORIGINS` | Browser origins allowed to speak to `/mcp`. Any other is refused. |
 | `PAM_RESULT_RETENTION_DAYS` | How long each executed result is kept, sealed, for auditors. `0` is off. |
 
@@ -49,19 +50,20 @@ is explained above or in [Deployment](Deployment):
 
 - [ ] `PAM_DATABASE_URL` points at PostgreSQL, not `memory`
 - [ ] `PAM_TLS_CERT` and `PAM_TLS_KEY` are set, with `PAM_REQUIRE_HTTPS=true` (or TLS ends at a proxy)
-- [ ] `PAM_KEK_PROVIDER` is not `local`: the wrapping key lives in a KMS, Vault or an HSM (the server only; the agent broker gains key providers in roadmap Phase 2)
-- [ ] `PAM_AUDIT_HMAC_KEY` is set (the server only; the agent broker chains by default)
+- [ ] `PAM_KEK_PROVIDER` is not `local`: the wrapping key lives in a KMS, Vault or an HSM (one vault seals both halves' secrets)
+- [ ] The signed head of the audit chain (`GET /api/audit/head`) is fetched and archived somewhere else on a schedule: the chain is on always, and only an archived head catches a truncated tail
 - [ ] `PAM_SSH_KNOWN_HOSTS` pins your targets' host keys
 - [ ] `PAM_COMMAND_DENY_FILE` names a file that yields at least one usable pattern
 - [ ] `PAM_BREAK_GLASS_KEY_HASH` is set, and the emergency key is split among people (the server only)
 - [ ] If people sign in through RADIUS: the server answers with a Message-Authenticator, so `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` can stay at its default (the server only)
 
-## Fourteen names, two programs
+## One name, one meaning
 
-Fourteen variables have the same name in both programs, the twelve in the first table among
-them. While they run as two processes that is harmless: each reads its own environment. It
-matters only if you put both in one container or one `.env` file. The roadmap's last phase makes
-each name mean one thing in one program.
+Before Phase 7 the two halves were two programs, and fourteen variables had the same name in
+both. Now the server reads each of them once and hands the agent broker its value, so a name
+means one thing, and a test holds the list. One exception is recorded as an open finding:
+`PAM_API_KEY` is honoured for longer at the server's doors than at the agent broker's (DM,
+Phase 14 of the roadmap).
 
 ## The full tables
 
@@ -72,14 +74,18 @@ each name mean one thing in one program.
 
 ## Commands that do one job and exit
 
-| | Flag | Does |
+All are flags of `pam-server`:
+
+| For | Flag | Does |
 |---|---|---|
-| Both | `-genkey` | Prints a new master key |
-| Both | `-version` | Prints the version and the commit it was built from |
-| Both | `-healthcheck` | Probes the local health endpoint; exit status 0 means healthy |
-| Server | `-hashkey` | Reads an emergency key on standard input, prints the hash to configure |
-| Server | `-split-key` | Splits an emergency key into shares for a quorum (3 of 5 unless told otherwise) |
-| Server | `-rotate-kek` | Re-encrypts every vaulted secret under a new key. Run it offline |
-| Agent broker | `-checkpolicy` | Validates a policy file; for CI |
-| Agent broker | `-rewrap` | Converts the tokens sealed before Phase 2, or moves every token to a new KEK (`PAM_NEW_KEK_*`, as `-rotate-kek`), in one transaction. Run it with the broker stopped |
-| Agent broker | `-verify-export` | Verifies an exported evidence pack offline |
+| Both halves | `-genkey` | Prints a new master key |
+| Both halves | `-version` | Prints the version and the commit it was built from |
+| Both halves | `-healthcheck` | Probes the local health endpoint; exit status 0 means healthy |
+| Both halves | `-verify-export` | Verifies an exported evidence pack offline |
+| The server | `-hashkey` | Reads an emergency key on standard input, prints the hash to configure |
+| The server | `-split-key` | Splits an emergency key into shares for a quorum (3 of 5 unless told otherwise) |
+| The server | `-rotate-kek` | Re-encrypts every vaulted secret of the server's tables under a new key. Run it offline, and run `-rewrap` too (below) |
+| The server | `-one-name` | Lists the accounts that one name per person would make one; with `-keep`, resolves them |
+| The agent broker | `-checkpolicy` | Validates a policy file; for CI |
+| The agent broker | `-rewrap` | Converts the tokens sealed before Phase 2, or moves the agent broker's own tokens to a new KEK (`PAM_NEW_KEK_*`), in one transaction. Run it with the program stopped. A KEK rotation needs this and `-rotate-kek` both, until the roadmap's Phase 14 makes them one command |
+| The agent broker | `-merge-people` | Shows, then with `-confirm` makes, the move of people from a database written before Phase 4 |

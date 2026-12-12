@@ -6,7 +6,7 @@
 > [low-level](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -89,13 +89,15 @@ are written on the standard library.
 | `web` | the console: one embedded page in the AS/400 green-screen idiom |
 | `repodocs` | no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code |
 
-Two HTTP listeners:
+Two HTTP listeners, both `pam-server`'s since PAMv2's Phase 7:
 
-- **Administration** (`PAM_LISTEN_ADDR`, default `:8080`): the REST API under `/api`, the console
-  at `/`, health at `/healthz` and `/readyz`.
-- **MCP front door** (`PAM_MCP_ADDR`): `/mcp`, what agents speak to. Unset, it shares the
-  administration listener; set, it gets its own (so agents can sit on another network); `off`
-  makes an administration-only instance with no broker at all.
+- **Administration**, on the server's own listener (`PAM_LISTEN_ADDR`, default `:8080`), under
+  `/agents/`: the REST API at `/agents/api`, the console at `/agents/`, and this half's health
+  at `/agents/healthz` and `/agents/readyz`, beside the server's own.
+- **MCP front door** (`PAM_AGENT_BROKER_LISTEN_ADDR`, default `:8081`): `/mcp` alone, what
+  agents speak to, so agents can sit on another network and never see the administration
+  surface. `PAM_MCP_ADDR` adds a second listener for it; `PAM_MCP_ADDR=off` makes an
+  administration-only instance with no broker at all.
 
 The routes are registered on two separate `http.ServeMux` values (`api.Server.mux` and
 `mcpMux`), so with split listeners the agent port has no route to the console or to `/api`
@@ -1548,6 +1550,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The audit of 2026-12-12: §2 says where the two listeners are since Phase 7 (the server's, under `/agents/`, and `PAM_AGENT_BROKER_LISTEN_ADDR`). |
 | 2026-12-10 | PAMv2's Phase 8: the alert webhook and the identity files are the root's (`internal/alert`, `internal/auth/gate.go`). |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `pam-server` runs the agent broker; the parts, the offline commands and the deployment say so. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program`, which pam-server runs too. |

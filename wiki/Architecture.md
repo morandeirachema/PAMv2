@@ -7,7 +7,7 @@ half is made of, the path a request takes through it, and where the code is. The
 says the same at more depth: the trust zones both programs share, the properties every request
 keeps, data and keys, and where each question is answered in detail.
 
-## The two programs
+## The two halves
 
 ```mermaid
 flowchart TB
@@ -60,8 +60,12 @@ flowchart TB
 | Store | PostgreSQL, or in memory for a demo | PostgreSQL, or in memory for a demo |
 | Came from | PAMv1 | PAMvMCP |
 
-They do not talk to each other yet. Since Phase 3's first step they can share one PostgreSQL
-database, each in its own schema, but not its tables.
+They are one process. The agent broker's targets, credentials and grants are the server's one
+inventory, and an agent reaches a target through the server's own door, with the server's gates
+(Phase 5). Its audit rows are rows of the server's one trail (Phase 6), its people are the
+server's `users` table and sign in once (Phase 4), and its secrets are sealed by the server's
+vault (Phase 2). In PostgreSQL the agent broker's own tables (the chain's history, runs, budgets,
+parked calls) live in a schema of their own, `broker`, in the same database.
 
 ## Where the code is
 
@@ -70,16 +74,17 @@ One Go module, `github.com/morandeirachema/pamv2`, with one `go.mod` at the root
 | | The server | The agent broker |
 |---|---|---|
 | Programs | `cmd/pam-server`, `cmd/pam-agent` | none of its own since Phase 7: `cmd/pam-server` runs it |
-| Packages | `internal/`, 61 of them | `internal/agents/`, 37 of them |
-| Database | 48 tables, 79 migrations | 30 tables, 44 migrations, in its own schema; its people, keys and settings in the server's tables |
+| Packages | `internal/`, 58 of them | `internal/agents/`, 28 of them |
+| Database | 52 tables, 89 migrations | 30 tables, 47 migrations, in its own schema; its people, keys and settings in the server's tables |
 
-Fourteen packages have the same name in both trees (`store`, `auth`, `policy`, `broker`, `mcp`,
-`api` and eight more), and no file is identical. `vault`, `auditchain` and `ocsf` were the other
-three: since Phase 2 there is one vault, since Phase 6 one chain library and one OCSF mapping. Until Phase 5, Go's `internal` rule set the direction of the merge: the agent broker's packages
-were `agentbroker/internal/`, which the server could not import. Since Phase 5's first step they
-are `internal/agents/`, which it can, and that is how `pam-server` comes to serve the agent
-broker; the shared core still grows in the server's packages, and the agent broker's only shrink
-as each merges with the server's of the same purpose.
+Seventeen packages once had the same name in both trees. Phase 2 made one vault, Phase 6 one
+chain library and one OCSF mapping, and Phase 8 finished: no two packages do one job. Four names
+are still shared, `api`, `store`, `config` and `web`, and each is a layer of the agent broker's
+half (its HTTP surface, its schema, its settings, its console screens), not a copy; a test
+fails if a fifth appears. Until Phase 5, Go's `internal` rule set the direction of the merge:
+the agent broker's packages were `agentbroker/internal/`, which the server could not import.
+Since Phase 5's first step they are `internal/agents/`, which it can, and that is how
+`pam-server` comes to run the agent broker.
 
 ## A person's session, step by step
 
@@ -128,10 +133,10 @@ sequenceDiagram
 A call that ran straight through returns its output on the same request. A call that was parked
 returns it when the agent asks for it with `collect_result` and its handle.
 
-## What they will share
+## What they share
 
-The [roadmap](Roadmap-and-Status) moves the duplicated parts into a shared core, one phase at a
-time. The stronger copy of each wins:
+The [roadmap](Roadmap-and-Status) moved the duplicated parts into a shared core, one phase at a
+time, and that work is done. The stronger copy of each won:
 
 | Part | Kept from | Phase |
 |---|---|---|
@@ -141,9 +146,11 @@ time. The stronger copy of each wins:
 | Agent identity, policy, MCP, the upstream gateway | the agent broker | 5 |
 | Audit chain, OCSF, SIEM stream | both, reconciled | 6 |
 | Console, configuration, the binary | one of each | 7 |
+| Command guard, Kubernetes client, alerts, rate limiting, logging | one of each | 8 |
+| Risk scoring | the server's engine, with the agent broker's signals | 13 |
 
-Shared code lives in the root `internal/`; the agent broker's packages, `internal/agents/` since
-Phase 5, shrink until none is left.
+Shared code lives in the root `internal/`; what is left in `internal/agents/` is what only the
+agent broker does.
 
 ## Where to read more
 

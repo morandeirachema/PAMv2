@@ -3,7 +3,7 @@
 > **Living document.** Update when the operator-facing behavior or the runbook
 > recipes change. See the [change log](#change-log).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
 > nobody outside the project has audited it, and it is not production-ready.
@@ -243,7 +243,7 @@ That `v2:` string is what lands in the database. Three things make it robust:
 |---|---|
 | **PAM tokens, agent & app keys** | 24 random bytes (192-bit); stored only as a **SHA-256 hex**, looked up by hash, compared in **constant time** (`crypto/subtle`). The plaintext is shown once, never persisted. |
 | **Bootstrap / break-glass key** | Only the **SHA-256** is stored; constant-time compare. Break-glass can be split into **M-of-N Shamir shares** (over GF(2⁸)) so no one custodian can invoke it. |
-| **Audit chain** (opt-in) | Each event's `hmac = HMAC-SHA256(key, prev_hash ‖ canonical(actor,action,detail))`; verify with `/api/audit/verify`. **ed25519-signed checkpoints** (`/api/audit/head`) catch tail-truncation. |
+| **Audit chain** (always on since PAMv2's Phase 6) | Each event's HMAC-SHA-256 covers the previous event's HMAC and its own content, under a key in shared custody; verify with `/api/audit/verify`. The **ed25519-signed head** (`/api/audit/head`), archived out of band, catches tail-truncation. |
 | **MFA** | TOTP = **HMAC-SHA1** (RFC 6238); the TOTP secret is itself vault-encrypted (AAD `mfa:<user>`); each time-step is single-use; recovery codes are stored as SHA-256. |
 | **Zero Standing Privilege** | An **ed25519 SSH CA** signs a short-lived user *certificate* per session — the account has no stored secret at all. |
 | **Session recordings** | asciicast v2 with a **SHA-256** over the exact bytes, chained recording-to-recording and anchored in the audit trail. |
@@ -570,5 +570,6 @@ Postgres), and Terraform. Full detail is in the [Administrator Guide](ADMIN-GUID
 
 | Date | Change |
 |---|---|
+| 2026-12-12 | The audit of 2026-12-12: §5.3 no longer calls the audit chain opt-in (always on since PAMv2's Phase 6). |
 | 2026-12-07 | The example names the server as PAMv2. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |
