@@ -3122,6 +3122,24 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if e, err := st.GetMFAEnrollment(ctx, "u1"); err != nil || e.LastTOTPStep != 101 {
 		t.Fatalf("GetMFAEnrollment last step = %d err %v; want 101", e.LastTOTPStep, err)
 	}
+	// The spelling a secret was sealed under (PAMv2's Phase 15) is kept by a
+	// write and read back by both reads, and a write without it clears it, as
+	// an enrolment or a KEK rotation that seals under the one name does.
+	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "u1", SecretEnc: "v2:totp", Confirmed: true, LastTOTPStep: 101, SealedAs: "U1"}); err != nil {
+		t.Fatalf("UpsertMFAEnrollment(sealed as): %v", err)
+	}
+	if e, err := st.GetMFAEnrollment(ctx, "u1"); err != nil || e.SealedAs != "U1" {
+		t.Fatalf("GetMFAEnrollment sealed as = %+v err %v; want U1", e, err)
+	}
+	if es, err := st.ListMFAEnrollments(ctx); err != nil || len(es) != 1 || es[0].SealedAs != "U1" {
+		t.Fatalf("ListMFAEnrollments sealed as = %+v err %v; want U1", es, err)
+	}
+	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "u1", SecretEnc: "v2:totp", Confirmed: true, LastTOTPStep: 101}); err != nil {
+		t.Fatalf("UpsertMFAEnrollment(resealed): %v", err)
+	}
+	if e, err := st.GetMFAEnrollment(ctx, "u1"); err != nil || e.SealedAs != "" {
+		t.Fatalf("GetMFAEnrollment after a reseal = %+v err %v; want no spelling", e, err)
+	}
 	if err := st.ReplaceMFARecoveryCodes(ctx, "u1", []string{"h1", "h2"}); err != nil {
 		t.Fatalf("ReplaceMFARecoveryCodes: %v", err)
 	}

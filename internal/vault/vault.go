@@ -91,6 +91,10 @@ func (v *Vault) ReadsV1(masterKey string) (*Vault, error) {
 // opens but is not current is one a re-wrap converts.
 func IsCurrent(token string) bool { return strings.HasPrefix(token, tokenPrefix) }
 
+// IsV1 reports whether token is one the agent broker sealed before PAMv2's
+// Phase 2: only a vault built with ReadsV1 opens it, and -rewrap converts it.
+func IsV1(token string) bool { return strings.HasPrefix(token, v1Prefix) }
+
 // Encrypt seals plaintext bound to aad (e.g. "target:42") under a fresh data
 // key wrapped by the KEK. The token only decrypts with the same aad, so a token
 // copied onto another record fails authentication.

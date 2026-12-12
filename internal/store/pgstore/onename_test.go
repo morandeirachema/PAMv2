@@ -129,4 +129,45 @@ func TestOneNamePerPersonFromBefore(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT username FROM mfa_enrollments`).Scan(&factor); err != nil || factor != "alice.smith@corp.example" {
 		t.Fatalf("the second factor: %q %v", factor, err)
 	}
+	// Its secret is still sealed under the spelling it was enrolled with, and
+	// the row says which (PAMv2's Phase 15: without it, every factor enrolled
+	// under capitals stopped opening after a real upgrade from v0.1.1).
+	if e, err := st.GetMFAEnrollment(ctx, "alice.smith@corp.example"); err != nil || e.SealedAs != "Alice.Smith@Corp.example" || e.SecretEnc != "v2:x" {
+		t.Fatalf("the factor's sealing spelling: %+v %v", e, err)
+	}
+}
+
+// TestSealedAsAfterAnEarlier0083 is a database that applied migration 0083
+// before it kept the sealing spelling (a deployment that ran main between the
+// audit of 2026-12-10 and PAMv2's Phase 15): 0090 gives it the column, empty,
+// and the server reads and writes second factors on it.
+func TestSealedAsAfterAnEarlier0083(t *testing.T) {
+	dsn := scratchDB(t)
+	ctx := context.Background()
+	before := pgstore.ServerTrack()
+	before.Last = "0089"
+	if err := pgstore.MigrateTracks(ctx, dsn, before); err != nil {
+		t.Fatal(err)
+	}
+	db, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(ctx)
+	for _, q := range []string{
+		`ALTER TABLE mfa_enrollments DROP COLUMN sealed_as`, // 0083 as it was
+		`INSERT INTO mfa_enrollments (username, secret_enc, confirmed) VALUES ('carol', 'v2:z', true)`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	st, err := pgstore.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("the server does not start: %v", err)
+	}
+	defer st.Close()
+	if e, err := st.GetMFAEnrollment(ctx, "carol"); err != nil || e.SealedAs != "" || e.SecretEnc != "v2:z" {
+		t.Fatalf("a factor written before: %+v %v", e, err)
+	}
 }

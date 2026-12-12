@@ -3,8 +3,10 @@ package pgstore_test
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/pgstore"
@@ -35,13 +37,21 @@ func TestPGStoreContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx,
-		`TRUNCATE targets, credentials, target_grants, access_requests, checkouts,
-		 audit_events, users, sessions, mfa_enrollments, mfa_recovery_codes, oidc_states,
-		 settings, profiles, agent_keys, broker_audit_events, broker_tokens, safes, safe_members,
-		 credential_dependencies, campaigns, campaign_items, app_keys, app_secret_grants, agent_call_reservations,
-		 ssh_certificates, vendors, vendor_grants, key_material, live_sessions, stepups, sso_subjects
-		 RESTART IDENTITY CASCADE`); err != nil {
+	// Every table of the server's schema but its migration history: a list
+	// kept by hand missed the tables added after it (session_share_invites
+	// among them), and a second run on the same database failed on the first
+	// run's rows (found on the Mac mini, PAMv2's Phase 15; CI's database is
+	// new every time).
+	rows, err := pool.Query(ctx, `SELECT quote_ident(tablename) FROM pg_tables
+		WHERE schemaname = current_schema() AND tablename <> 'schema_migrations' ORDER BY tablename`)
+	if err != nil {
+		t.Fatalf("list tables: %v", err)
+	}
+	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(tables) == 0 {
+		t.Fatalf("list tables: %v %v", tables, err)
+	}
+	if _, err := pool.Exec(ctx, "TRUNCATE "+strings.Join(tables, ", ")+" RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 

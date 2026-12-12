@@ -2899,15 +2899,15 @@ func (s *PGStore) DeleteExpiredSessions(ctx context.Context, now time.Time) (int
 // UpsertMFAEnrollment creates or replaces a user's TOTP enrollment, populating CreatedAt.
 func (s *PGStore) UpsertMFAEnrollment(ctx context.Context, e *store.MFAEnrollment) error {
 	return s.pool.QueryRow(ctx,
-		`INSERT INTO mfa_enrollments (username, secret_enc, confirmed, last_totp_step)
-		 VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (username) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, confirmed = EXCLUDED.confirmed, last_totp_step = EXCLUDED.last_totp_step
+		`INSERT INTO mfa_enrollments (username, secret_enc, confirmed, last_totp_step, sealed_as)
+		 VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (username) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, confirmed = EXCLUDED.confirmed, last_totp_step = EXCLUDED.last_totp_step, sealed_as = EXCLUDED.sealed_as
 		 RETURNING created_at`,
-		e.Username, e.SecretEnc, e.Confirmed, e.LastTOTPStep,
+		e.Username, e.SecretEnc, e.Confirmed, e.LastTOTPStep, e.SealedAs,
 	).Scan(&e.CreatedAt)
 }
 
-const mfaEnrollmentCols = `username, secret_enc, confirmed, created_at, last_totp_step`
+const mfaEnrollmentCols = `username, secret_enc, confirmed, created_at, last_totp_step, sealed_as`
 
 // scanMFAEnrollment scans one mfa_enrollments row (mfaEnrollmentCols).
 //
@@ -2917,7 +2917,7 @@ const mfaEnrollmentCols = `username, secret_enc, confirmed, created_at, last_tot
 // Get and the List each scanned it, and only the List said so.
 func scanMFAEnrollment(row pgx.CollectableRow) (store.MFAEnrollment, error) {
 	var m store.MFAEnrollment
-	err := row.Scan(&m.Username, &m.SecretEnc, &m.Confirmed, &m.CreatedAt, &m.LastTOTPStep)
+	err := row.Scan(&m.Username, &m.SecretEnc, &m.Confirmed, &m.CreatedAt, &m.LastTOTPStep, &m.SealedAs)
 	return m, err
 }
 

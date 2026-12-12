@@ -1535,6 +1535,24 @@ type MFAEnrollment struct {
 	// LastTOTPStep is the highest TOTP time-step counter accepted for this user,
 	// used to reject a code replayed within the skew window.
 	LastTOTPStep int64 `json:"-"`
+	// SealedAs is the spelling of the name SecretEnc was sealed under, when it
+	// is not Username: migration 0083 (PAMv2's Phase 9) renamed the row into
+	// the one spelling, and SQL cannot re-seal a vaulted secret. Read it
+	// through MFASecretAAD; an enrolment or a KEK rotation seals the secret
+	// again under Username and clears it. Empty for every row sealed since.
+	SealedAs string `json:"-"`
+}
+
+// MFASecretAAD is the AAD username's TOTP secret is sealed under: MFAAAD of
+// the spelling the enrolment kept (sealedAs) when that is a spelling of
+// username, and MFAAAD(username) otherwise. A spelling that names someone else
+// is ignored, so the secret stays bound to its person: an envelope moved into
+// another person's row does not open there.
+func MFASecretAAD(username, sealedAs string) string {
+	if sealedAs != "" && strings.ToLower(strings.TrimSpace(sealedAs)) == username {
+		return MFAAAD(sealedAs)
+	}
+	return MFAAAD(username)
 }
 
 // WebAuthnCredential is one registered FIDO2/WebAuthn authenticator (a

@@ -9,8 +9,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault/vaulttest"
 )
 
 // newVault builds a real local-KEK vault, so the tests exercise the actual
@@ -174,5 +176,41 @@ func TestGeneratorFailurePropagates(t *testing.T) {
 	if _, _, err := Ensure(context.Background(), st, v, NameSSHHostKey, "",
 		func() ([]byte, error) { return nil, want }); !errors.Is(err, want) {
 		t.Fatalf("err = %v, want %v", err, want)
+	}
+}
+
+// TestAV1KeyNamesRewrap: a key the agent broker sealed before PAMv2's Phase 2
+// (a v1: token, in a database v0.1.0's pam-broker wrote) is refused with the
+// command that converts it, not with "wrong master key?", which sent the
+// operator after the wrong cause on a real v0.1.0 database (Phase 15).
+func TestAV1KeyNamesRewrap(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	key, err := vault.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.New(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := vaulttest.SealV1(key, "the chain's key", store.KeyMaterialAAD(NameTrailKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EnsureKeyMaterial(ctx, NameTrailKey, old); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = Ensure(ctx, st, v, NameTrailKey, "", func() ([]byte, error) { return []byte("fresh"), nil })
+	if err == nil || !strings.Contains(err.Error(), "pam-server -rewrap") || strings.Contains(err.Error(), "wrong master key") {
+		t.Fatalf("a v1: key: %v", err)
+	}
+	// Built with ReadsV1, as the agent broker's vault is, the same key opens.
+	r, err := v.ReadsV1(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := Ensure(ctx, st, r, NameTrailKey, "", func() ([]byte, error) { return []byte("fresh"), nil }); err != nil || string(got) != "the chain's key" {
+		t.Fatalf("through ReadsV1: %q %v", got, err)
 	}
 }

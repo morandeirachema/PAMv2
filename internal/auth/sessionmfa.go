@@ -65,7 +65,7 @@ type SecondFactorStore interface {
 // replay guard refuses and is returned so the caller can log it: the guard is
 // a security control, so failing to record the step must not accept the code.
 func VerifySecondFactor(ctx context.Context, st SecondFactorStore, dec Decrypter, enr *store.MFAEnrollment, username, code string, now time.Time) (string, error) {
-	if secret, err := dec.Decrypt(ctx, enr.SecretEnc, store.MFAAAD(username)); err == nil {
+	if secret, err := dec.Decrypt(ctx, enr.SecretEnc, store.MFASecretAAD(username, enr.SealedAs)); err == nil {
 		if step, ok := mfa.ValidateStep(secret, code, now); ok {
 			consumed, cerr := st.ConsumeTOTPStep(ctx, username, step)
 			if cerr != nil {

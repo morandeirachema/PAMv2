@@ -29,6 +29,14 @@ DELETE FROM mfa_webauthn_challenges WHERE username <> lower(btrim(username));
 
 UPDATE users            SET username = lower(btrim(username)) WHERE username <> lower(btrim(username));
 UPDATE sessions         SET username = lower(btrim(username)) WHERE username <> lower(btrim(username));
+-- A TOTP secret is sealed under its owner's name (store.MFAAAD), and SQL
+-- cannot open the vault to seal it again: the row keeps the spelling it was
+-- sealed under, which the server reads it with (store.MFASecretAAD) until the
+-- next enrolment or KEK rotation seals it under the one name. Without it every
+-- second factor enrolled under capitals stopped opening (found on a real
+-- upgrade from v0.1.1, PAMv2's Phase 15).
+ALTER TABLE mfa_enrollments ADD COLUMN IF NOT EXISTS sealed_as text NOT NULL DEFAULT '';
+UPDATE mfa_enrollments  SET sealed_as = username WHERE username <> lower(btrim(username)) AND sealed_as = '';
 UPDATE mfa_enrollments  SET username = lower(btrim(username)) WHERE username <> lower(btrim(username));
 UPDATE mfa_recovery_codes SET username = lower(btrim(username)) WHERE username <> lower(btrim(username));
 UPDATE webauthn_credentials SET username = lower(btrim(username)) WHERE username <> lower(btrim(username));

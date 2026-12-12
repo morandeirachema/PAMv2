@@ -135,6 +135,14 @@ const (
 	CredK8sTokenRequest = "k8s_token_request"
 )
 
+// CredKinds is every kind of credential above. The one inventory admits
+// exactly these (inventory.credKinds), and the store contract creates one of
+// each through every store, the inventory over the server's tables included:
+// k8s_token_request was missing from the inventory's own list, and pam-server
+// refused to keep one until a real cluster showed it (PAMv2's Phase 15).
+var CredKinds = []string{CredPassword, CredSSHKey, CredBearer, CredHeader, CredOAuthClient, CredOAuthLogin,
+	CredSSHCA, CredEphemeralRole, CredK8sTokenRequest}
+
 // Credential is a vaulted secret for a target. SecretEnc is the vault token and
 // is NEVER serialized: the JSON model cannot carry the ciphertext, let alone the
 // plaintext, which exists only inside a tool's Execute.

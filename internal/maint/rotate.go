@@ -19,7 +19,7 @@ import (
 // after the switch:
 //
 //  1. credentials          (store.CredentialAAD)
-//  2. TOTP enrollments     (store.MFAAAD)
+//  2. TOTP enrollments     (store.MFAAAD; opened with store.MFASecretAAD)
 //  3. secret config values (store.ConfigAAD) — LDAP bind password, SSO secrets
 //  4. key custody          (store.KeyMaterialAAD) — SSH host key, ZSP CA key,
 //     and the broker audit-chain HMAC key + signing seed when they are
@@ -118,11 +118,16 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		return n, fmt.Errorf("list mfa: %w", err)
 	}
 	for _, e := range enrollments {
+		// A secret migration 0083 renamed is opened under the spelling it was
+		// sealed with (SealedAs) and sealed again under the one name, which
+		// clears it: a rotated row is always under MFAAAD(Username).
 		aad := store.MFAAAD(e.Username)
-		if _, err := to.Decrypt(ctx, e.SecretEnc, aad); err == nil {
-			continue // already rotated under the new KEK
+		if e.SealedAs == "" {
+			if _, err := to.Decrypt(ctx, e.SecretEnc, aad); err == nil {
+				continue // already rotated under the new KEK
+			}
 		}
-		plain, err := from.Decrypt(ctx, e.SecretEnc, aad)
+		plain, err := from.Decrypt(ctx, e.SecretEnc, store.MFASecretAAD(e.Username, e.SealedAs))
 		if err != nil {
 			return n, fmt.Errorf("mfa %s decrypt: %w", e.Username, err)
 		}
@@ -130,7 +135,7 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		if err != nil {
 			return n, fmt.Errorf("mfa %s encrypt: %w", e.Username, err)
 		}
-		e.SecretEnc = enc
+		e.SecretEnc, e.SealedAs = enc, ""
 		if err := st.UpsertMFAEnrollment(ctx, &e); err != nil {
 			return n, fmt.Errorf("mfa %s update: %w", e.Username, err)
 		}

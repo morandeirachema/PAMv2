@@ -75,10 +75,13 @@ func osTypeOf(kind string) string {
 }
 
 // credKinds are the credential types the agent broker uses.
-var credKinds = map[string]bool{
-	store.CredPassword: true, store.CredSSHKey: true, store.CredSSHCA: true, store.CredBearer: true,
-	store.CredHeader: true, store.CredOAuthClient: true, store.CredOAuthLogin: true, store.CredEphemeralRole: true,
-}
+var credKinds = func() map[string]bool {
+	m := make(map[string]bool, len(store.CredKinds))
+	for _, k := range store.CredKinds {
+		m[k] = true
+	}
+	return m
+}()
 
 func fromServerTarget(t *serverstore.Target) (*store.Target, bool) {
 	kind, ok := kindOf(t.Protocol)

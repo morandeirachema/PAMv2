@@ -79,7 +79,7 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "no MFA enrollment; call /api/mfa/enroll first")
 		return
 	}
-	secret, err := s.vault.Decrypt(r.Context(), e.SecretEnc, store.MFAAAD(p.Name))
+	secret, err := s.vault.Decrypt(r.Context(), e.SecretEnc, store.MFASecretAAD(p.Name, e.SealedAs))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "decryption failed")
 		return

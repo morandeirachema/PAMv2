@@ -35,6 +35,7 @@ import (
 	"os"
 
 	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // Names of the keys under custody. They are stable strings: changing one would
@@ -109,6 +110,13 @@ func Ensure(ctx context.Context, st Store, v Vault, name, path string, generate 
 		return nil, false, fmt.Errorf("keycustody: claim %s: %w", name, err)
 	}
 	storedPEM, err := v.Decrypt(ctx, storedToken, store.KeyMaterialAAD(name))
+	if err != nil && vault.IsV1(storedToken) {
+		// The agent broker sealed it before PAMv2's Phase 2 (a database v0.1.0's
+		// pam-broker wrote, made the one by -merge-people): -rewrap converts it,
+		// and the error says so rather than suggest a wrong master key (found
+		// on a real v0.1.0 database, PAMv2's Phase 15).
+		return nil, false, fmt.Errorf("keycustody: unwrap %s: the agent broker sealed it before PAMv2's Phase 2 (a v1: token): convert it with pam-server -rewrap in this environment, then start (deploy/UPGRADING.md, Phase 7, step 4): %w", name, err)
+	}
 	if err != nil {
 		// A key we cannot unwrap is fatal, never a reason to fall back to a fresh
 		// one: silently rotating the host key or the CA would break every target.

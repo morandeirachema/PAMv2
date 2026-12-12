@@ -9,6 +9,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/mfa"
 	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // plainSecret is a Decrypter over an unsealed value, so the second-factor test
@@ -150,5 +151,57 @@ func TestVerifySecondFactor(t *testing.T) {
 	}
 	if f, _ := VerifySecondFactor(ctx, st, plainSecret{}, enr, "alice", "not-a-code", now); f != "" {
 		t.Fatalf("garbage must be refused, got %q", f)
+	}
+}
+
+// TestVerifySecondFactorSealedAs: through a real vault, a second factor whose
+// row migration 0083 renamed (PAMv2's Phase 15) opens under the spelling it
+// was sealed with, which SealedAs keeps, and under nothing else. Without the
+// spelling the code is refused, as every such factor was after a real upgrade
+// from v0.1.1; a spelling that names another person does not open it either,
+// so an envelope moved into someone else's row stays shut.
+func TestVerifySecondFactorSealedAs(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	key, err := vault.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.New(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := mfa.GenerateSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := v.Encrypt(ctx, secret, store.MFAAAD("Alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "alice", SealedAs: "Alice", SecretEnc: sealed, Confirmed: true}); err != nil {
+		t.Fatal(err) // the replay guard advances the stored row's step
+	}
+	now := time.Now()
+	for i, c := range []struct {
+		sealedAs string
+		want     string
+	}{
+		{"", ""},    // the rename without the spelling: refused
+		{"bob", ""}, // a spelling of another person is ignored
+		{"Alice", FactorTOTP},
+	} {
+		at := now.Add(time.Duration(i) * time.Minute) // a fresh time step each, past the replay guard
+		code, err := mfa.Code(secret, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enr := &store.MFAEnrollment{Username: "alice", SealedAs: c.sealedAs, SecretEnc: sealed, Confirmed: true}
+		if f, err := VerifySecondFactor(ctx, st, v, enr, "alice", code, at); f != c.want || err != nil {
+			t.Fatalf("sealed as %q: %q %v, want %q", c.sealedAs, f, err, c.want)
+		}
+	}
+	if got := store.MFASecretAAD("alice", " ALICE "); got != store.MFAAAD(" ALICE ") {
+		t.Fatalf("a spelling with spaces and capitals is the person's: %q", got)
 	}
 }

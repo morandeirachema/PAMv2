@@ -29,6 +29,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"httpTarget", testHTTPTarget},
 		{"credentialSSHCA", testCredentialSSHCA},
 		{"credentialTemplate", testCredentialTemplate},
+		{"credentialKinds", testCredentialKinds},
 		{"credentialRotation", testCredentialRotation},
 		{"approvalLinks", testApprovalLinks},
 		{"auditStream", testAuditStream},

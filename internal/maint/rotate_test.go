@@ -365,3 +365,32 @@ func TestRotateVaultKEKSecretVersions(t *testing.T) {
 		t.Fatalf("second run rotated %d with err %v; want 0, nil (idempotent)", n, err)
 	}
 }
+
+// TestRotateVaultKEKReseal: a second factor migration 0083 renamed is still
+// sealed under the spelling it was enrolled with (PAMv2's Phase 15, found on a
+// real upgrade from v0.1.1). The rotation opens it under that spelling, seals
+// it under the one name and clears SealedAs, and a second run keeps it. Before,
+// the rotation stopped at the first such row: a deployment whose people had
+// enrolled under capitals could not rotate its KEK at all.
+func TestRotateVaultKEKReseal(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	from, to := newVault(t), newVault(t)
+	enc, _ := from.Encrypt(ctx, "TOTPSECRET", store.MFAAAD("Alice"))
+	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "alice", SealedAs: "Alice", SecretEnc: enc, Confirmed: true, LastTOTPStep: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 1 {
+		t.Fatalf("rotate: %d %v", n, err)
+	}
+	enr, _ := st.GetMFAEnrollment(ctx, "alice")
+	if enr.SealedAs != "" || !enr.Confirmed || enr.LastTOTPStep != 7 {
+		t.Fatalf("after the rotation: %+v", enr)
+	}
+	if pt, err := to.Decrypt(ctx, enr.SecretEnc, store.MFAAAD("alice")); err != nil || pt != "TOTPSECRET" {
+		t.Fatalf("not sealed under the one name: %q %v", pt, err)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
+		t.Fatalf("second run: %d %v", n, err)
+	}
+}
