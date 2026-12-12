@@ -5,6 +5,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -180,5 +182,67 @@ func TestKeySignInIsThrottledAndTakesNoSHA1(t *testing.T) {
 	}
 	if err := dialKey(throttled, mine); err == nil {
 		t.Fatal("the key path is not throttled")
+	}
+}
+
+// offeredOnly is a client that knows a public key and not its private half:
+// it can offer the key, and it cannot sign with it.
+type offeredOnly struct{ pub ssh.PublicKey }
+
+func (o offeredOnly) PublicKey() ssh.PublicKey { return o.pub }
+func (o offeredOnly) Sign(io.Reader, []byte) (*ssh.Signature, error) {
+	return nil, errors.New("no private key")
+}
+
+// TestAnOfferedKeyCountsBeforeItSigns is the audit of 2026-12-12. A public
+// key is not a secret, and the proxy is asked whether it would take a key
+// before the client signs anything. The throttle counted only the keys nobody
+// registered, so whoever knew one registered key could ask without end, each
+// time a read of the store and a principal stashed, and never be counted.
+// Every offer counts now, as every password does.
+func TestAnOfferedKeyCountsBeforeItSigns(t *testing.T) {
+	host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+	st := memstore.New()
+	v := mustVault(t)
+	seedTarget(t, st, v, host, port)
+	ctx := context.Background()
+	if err := st.CreateUser(ctx, &store.User{Username: "ada", Role: "admin", Active: true, TokenHash: auth.TokenHash("ada-token")}); err != nil {
+		t.Fatal(err)
+	}
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	mine, _ := ssh.NewSignerFromKey(priv)
+	if err := st.CreateSSHLoginKey(ctx, &store.SSHLoginKey{Username: "ada", Name: "laptop", Fingerprint: ssh.FingerprintSHA256(mine.PublicKey()),
+		PublicKey: string(ssh.MarshalAuthorizedKey(mine.PublicKey()))}); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := auth.NewResolver(st, proxyAPIKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	px, err := proxy.New(st, v, resolver, proxy.Config{HostKey: mustSigner(t), RecordingDir: t.TempDir(), DialTimeout: 5 * time.Second, PublicKeyLogin: true, AuthRatePerMin: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := serveProxy(t, px)
+	dial := func(key ssh.Signer) error {
+		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+			User: upstreamUser + "@web-01", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+			HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second,
+		})
+		if err == nil {
+			_ = c.Close()
+		}
+		return err
+	}
+	// Two offers of ada's key by someone who cannot sign with it.
+	for i := 0; i < 2; i++ {
+		if err := dial(offeredOnly{mine.PublicKey()}); err == nil {
+			t.Fatal("a key was taken without a signature")
+		}
+	}
+	// The window is used up: the third attempt from that address is refused,
+	// whoever makes it.
+	if err := dial(mine); err == nil {
+		t.Fatal("an offered key was not counted: the address was never throttled")
 	}
 }
