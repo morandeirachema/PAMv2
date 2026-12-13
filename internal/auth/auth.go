@@ -636,6 +636,13 @@ type Principal struct {
 	// (PAMv2's Phase 11), 0 for any other key. It acts as its owner, and may
 	// not make another: a leaked one must not be able to outlive itself.
 	PersonalToken int64
+	// KeyExpiresAt is the expiry of the row's token this principal presented
+	// (PAMv2's Phase 14, finding EE): what the person makes with it (a
+	// personal token, a key for the SSH proxy) ends by then. nil for a token
+	// with no expiry and for every other way in: a person who signs in
+	// through a directory or single sign-on is not held to a row's token they
+	// never used.
+	KeyExpiresAt *time.Time
 }
 
 // SessionScope names the narrow purposes a session token can be minted for.
@@ -1126,6 +1133,10 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
 				p.Groups = u.Groups
+				if u.TokenExpiresAt != nil {
+					at := *u.TokenExpiresAt
+					p.KeyExpiresAt = &at
+				}
 			}
 			return p, perr
 		}

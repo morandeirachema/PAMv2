@@ -625,6 +625,14 @@ func (p *Proxy) authenticateKey(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Per
 	if err != nil {
 		return nil, fmt.Errorf("PAMv2: unknown key")
 	}
+	// A key registered with a token that expires ends with it (PAMv2's Phase
+	// 14, finding EE); one registered before has no expiry.
+	if k.Expired(time.Now()) {
+		remote := c.RemoteAddr().String()
+		p.log.Warn("public-key login refused: the key has expired", "user", k.Username, "key", k.Fingerprint, "remote", remote)
+		p.audit(ctx, k.Username, "proxy.auth_failed", "method:publickey reason:key-expired key:"+k.Fingerprint+" remote:"+remote)
+		return nil, fmt.Errorf("PAMv2: authentication failed")
+	}
 	principal, err := p.resolver.PersonNamed(ctx, k.Username)
 	if err != nil {
 		remote := c.RemoteAddr().String()

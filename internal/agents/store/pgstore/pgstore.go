@@ -39,6 +39,27 @@ func Open(ctx context.Context, url string) (*Store, error) { return OpenIn(ctx, 
 // database's default schema, public, where the tables both programs share go.
 const DefaultSchema = "broker"
 
+// HasTables reports whether url's database holds this program's tables in
+// schema (DefaultSchema when empty), without creating or migrating anything:
+// pam-server -rotate-kek asks it before it walks this program's tokens, so a
+// deployment that never ran the agent broker gains no schema (PAMv2's Phase 14).
+func HasTables(ctx context.Context, url, schema string) (bool, error) {
+	if schema == "" {
+		schema = DefaultSchema
+	}
+	if !ValidSchema(schema) {
+		return false, fmt.Errorf("pgstore: %q is not a schema name this store uses", schema)
+	}
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return false, fmt.Errorf("pgstore: %w", err)
+	}
+	defer conn.Close(ctx)
+	var has bool
+	err = conn.QueryRow(ctx, `SELECT to_regclass(quote_ident($1) || '.call_outcomes') IS NOT NULL`, schema).Scan(&has)
+	return has, err
+}
+
 // OpenIn is Open inside the PostgreSQL schema named, DefaultSchema when it is
 // empty, created if it is missing; a database written before PAMv2's Phase 3,
 // step 2 has its tables moved there first (leaveDefaultSchema). Every pooled

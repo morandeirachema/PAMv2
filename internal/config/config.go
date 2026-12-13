@@ -17,6 +17,12 @@ type Config struct {
 	DatabaseURL string
 	MasterKey   string
 	APIKey      string
+	// APIKeyMode says when the bootstrap key is accepted (PAM_API_KEY_MODE,
+	// shared with the agent broker): APIKeyModeBootstrap, the default, accepts
+	// it until a person with the admin role exists, at every door of
+	// pam-server; APIKeyModeAlways keeps it a permanent administrator.
+	// Before PAMv2's Phase 14 the server read only the latter (finding DM).
+	APIKeyMode string
 	// BreakGlassKeyHash is the hex SHA-256 of the sealed emergency key
 	// (optional; empty disables the break-glass path). Only the hash lives
 	// in config so the plaintext key can be kept sealed offline.
@@ -850,6 +856,7 @@ func Load() (*Config, error) {
 		DatabaseURL:             sharedSetting("PAM_DATABASE_URL", ""),
 		MasterKey:               sharedSetting("PAM_MASTER_KEY", ""),
 		APIKey:                  sharedSetting("PAM_API_KEY", ""),
+		APIKeyMode:              strings.ToLower(sharedSetting("PAM_API_KEY_MODE", APIKeyModeBootstrap)),
 		BreakGlassKeyHash:       os.Getenv("PAM_BREAK_GLASS_KEY_HASH"),
 		SSHAddr:                 getenv("PAM_SSH_ADDR", ":2222"),
 		DBAddr:                  getenv("PAM_DB_ADDR", "off"),
@@ -1164,6 +1171,9 @@ func validate(cfg *Config) []string {
 	// factory validates provider-specific settings at startup.
 	if cfg.KEKProvider == "local" && cfg.MasterKey == "" {
 		errs = append(errs, "PAM_MASTER_KEY is required for the local KEK (generate one with: pam-server -genkey), or set PAM_KEK_PROVIDER")
+	}
+	if cfg.APIKeyMode != APIKeyModeBootstrap && cfg.APIKeyMode != APIKeyModeAlways {
+		errs = append(errs, fmt.Sprintf("PAM_API_KEY_MODE must be %s or %s, got %q", APIKeyModeBootstrap, APIKeyModeAlways, cfg.APIKeyMode))
 	}
 	if cfg.APIKey == "" {
 		errs = append(errs, "PAM_API_KEY is required")
@@ -1659,11 +1669,19 @@ func sharedSetting(key, def string) string {
 	return def
 }
 
+// The two PAM_API_KEY_MODE values (PAMv2's Phase 14, finding DM, as the agent
+// broker has read them since PAMvMCP Phase 29): the bootstrap key mints the
+// first administrator and then stops working, or it stays one.
+const (
+	APIKeyModeBootstrap = "bootstrap"
+	APIKeyModeAlways    = "always"
+)
+
 // SharedSettings are the settings both programs read. In pam-server the
 // server's configuration reads them once and the agent broker takes their
 // values from it (PAMv2's Phase 7): each means one thing.
 var SharedSettings = []string{
-	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_AUDIT_HMAC_KEY", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
+	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_API_KEY_MODE", "PAM_AUDIT_HMAC_KEY", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
 	"PAM_DEVICE_HEADER", "PAM_K8S_CA_FILE", "PAM_LISTEN_ADDR", "PAM_LOG_FORMAT",
 	"PAM_LOG_LEVEL", "PAM_MASTER_KEY", "PAM_REQUIRE_HTTPS", "PAM_SSH_KNOWN_HOSTS",
 	"PAM_TLS_CERT", "PAM_TLS_KEY", "PAM_TRUSTED_PROXY_HOPS", "PAM_USER_TOKEN_TTL_HOURS",

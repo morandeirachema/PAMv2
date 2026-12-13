@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -57,6 +58,13 @@ func (s *Server) addSSHLoginKey(w http.ResponseWriter, r *http.Request) {
 	}
 	k := store.SSHLoginKey{Username: u.Username, Name: in.Name, Fingerprint: ssh.FingerprintSHA256(key),
 		PublicKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}
+	// A key registered with a token that expires stops signing in with it
+	// (PAMv2's Phase 14, finding EE); before, a key had no expiry at all.
+	expires := ""
+	if at := principalFrom(r.Context()).KeyExpiresAt; at != nil {
+		utc := at.UTC()
+		k.ExpiresAt, expires = &utc, " expires:"+utc.Format(time.RFC3339)
+	}
 	if err := s.store.CreateSSHLoginKey(r.Context(), &k); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, http.StatusConflict, "this key, or a key of this name of yours, is registered already")
@@ -65,7 +73,7 @@ func (s *Server) addSSHLoginKey(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "ssh_key.add", fmt.Sprintf("user:%s key:%s type:%s name:%s", auditField(u.Username, 128), k.Fingerprint, key.Type(), auditField(k.Name, 128)))
+	s.audit(r.Context(), "ssh_key.add", fmt.Sprintf("user:%s key:%s type:%s name:%s%s", auditField(u.Username, 128), k.Fingerprint, key.Type(), auditField(k.Name, 128), expires))
 	writeJSON(w, http.StatusCreated, k)
 }
 

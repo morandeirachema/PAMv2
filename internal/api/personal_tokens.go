@@ -88,6 +88,12 @@ func (s *Server) createPersonalToken(w http.ResponseWriter, r *http.Request) {
 	}
 	t := store.PersonalToken{Username: u.Username, Name: in.Name, TokenHash: hashHex(token),
 		ExpiresAt: time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)}
+	// A token made with a token that expires ends with it (PAMv2's Phase 14,
+	// finding EE): a person given a day does not keep three months.
+	capped := ""
+	if at := principalFrom(r.Context()).KeyExpiresAt; at != nil && t.ExpiresAt.After(*at) {
+		t.ExpiresAt, capped = at.UTC(), " capped_by:token"
+	}
 	if err := s.store.CreatePersonalToken(r.Context(), &t); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, http.StatusConflict, "you already have a token of that name")
@@ -98,8 +104,8 @@ func (s *Server) createPersonalToken(w http.ResponseWriter, r *http.Request) {
 	}
 	// Recorded before the token is handed over; without the record it is
 	// taken back.
-	if err := s.auditAs(r.Context(), actorFrom(r.Context()), "token.create", fmt.Sprintf("token:%d user:%s name:%s expires:%s",
-		t.ID, auditField(u.Username, 128), auditField(t.Name, 128), t.ExpiresAt.Format(time.RFC3339))); err != nil {
+	if err := s.auditAs(r.Context(), actorFrom(r.Context()), "token.create", fmt.Sprintf("token:%d user:%s name:%s expires:%s%s",
+		t.ID, auditField(u.Username, 128), auditField(t.Name, 128), t.ExpiresAt.Format(time.RFC3339), capped)); err != nil {
 		_ = s.store.DeletePersonalToken(r.Context(), t.ID)
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; no token was made")
 		return

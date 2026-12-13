@@ -2882,6 +2882,16 @@ type SSHLoginKey struct {
 	Fingerprint string    `json:"fingerprint"`
 	PublicKey   string    `json:"public_key"`
 	CreatedAt   time.Time `json:"created_at"`
+	// ExpiresAt is when the key stops signing in (PAMv2's Phase 14, finding
+	// EE): the expiry of the token its owner was signed in with when they
+	// registered it, nil when that token had none or they signed in another
+	// way, and for every key registered before.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// Expired reports whether k has an expiry and now is not before it.
+func (k *SSHLoginKey) Expired(now time.Time) bool {
+	return k != nil && k.ExpiresAt != nil && !now.Before(*k.ExpiresAt)
 }
 
 // SSHLoginKeyStore keeps the keys people sign in to the proxy with.

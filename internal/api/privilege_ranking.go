@@ -117,18 +117,25 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 			}
 		}
 	}
-	var out []rankedSubject
+	// Every subject is gathered first and the estate read once for all of
+	// them (PAMv2's Phase 14, finding EB): before, each person and each agent
+	// read the targets, the safes and the grants anew.
+	type candidate struct {
+		kind      string
+		p         *auth.Principal
+		active    bool
+		ungated   auth.UngatedDefault
+		directory bool
+		every     bool
+	}
+	var cands []candidate
 	for _, u := range users {
 		p, err := s.resolver.PrincipalForRole(ctx, u.Username, u.Role)
 		if err != nil {
 			continue // a role that no longer resolves reaches nothing at login either
 		}
 		p.Groups = u.Groups
-		rs, err := s.rankOne(ctx, "person", p, u.Active, s.rt().ungated, creds)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rs)
+		cands = append(cands, candidate{kind: "person", p: p, active: u.Active, ungated: s.rt().ungated})
 	}
 	// A directory's people have no row, and their roles are decided when
 	// they sign in: the ones signed in now are ranked by the roles their
@@ -174,28 +181,34 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 		if len(d.roles) > 1 {
 			p.Roles = d.roles
 		}
-		rs, err := s.rankOne(ctx, "person", p, true, s.rt().ungated, creds)
-		if err != nil {
-			return nil, err
-		}
-		rs.Directory = true
-		out = append(out, rs)
+		cands = append(cands, candidate{kind: "person", p: p, active: true, ungated: s.rt().ungated, directory: true})
 	}
 	for name := range agents {
-		rs, err := s.rankOne(ctx, "agent", agentPrincipal(name), true, auth.UngatedDeny, creds)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rs)
+		cands = append(cands, candidate{kind: "agent", p: agentPrincipal(name), active: true, ungated: auth.UngatedDeny})
 	}
 	// What a grant to the agent role gives every agent: an agent no grant
 	// names reaches it too, and this server does not keep the agents (they
 	// are the agent broker's), so it is one row for all of them (audit of
 	// 2026-12-10: such an agent was absent).
-	if rs, err := s.rankOne(ctx, "agent", agentPrincipal(everyAgentName), true, auth.UngatedDeny, creds); err != nil {
+	cands = append(cands, candidate{kind: "agent", p: agentPrincipal(everyAgentName), active: true, ungated: auth.UngatedDeny, every: true})
+	var subjects []store.GrantSubject
+	for _, c := range cands {
+		subjects = append(subjects, auth.GrantSubjects(c.p)...)
+	}
+	estate, err := auth.LoadReachEstate(ctx, s.store, subjects)
+	if err != nil {
 		return nil, err
-	} else if rs.Targets > 0 {
-		rs.EveryAgent = true
+	}
+	var out []rankedSubject
+	for _, c := range cands {
+		rs := rankOne(estate, c.kind, c.p, c.active, c.ungated, creds)
+		rs.Directory = c.directory
+		if c.every {
+			if rs.Targets == 0 {
+				continue
+			}
+			rs.EveryAgent = true
+		}
 		out = append(out, rs)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -226,22 +239,16 @@ const everyAgentName = "(every agent)"
 // administrativeCaps are the capabilities that change who may do what.
 var administrativeCaps = []auth.Capability{auth.CapManageUsers, auth.CapManageTargets, auth.CapManageCredentials, auth.CapManageAgents}
 
-// rankOne is one subject's entry.
-func (s *Server) rankOne(ctx context.Context, kind string, p *auth.Principal, active bool, ungated auth.UngatedDefault, creds map[int64]int) (rankedSubject, error) {
+// rankOne is one subject's entry, from the estate read once for everyone.
+func rankOne(estate *auth.ReachEstate, kind string, p *auth.Principal, active bool, ungated auth.UngatedDefault, creds map[int64]int) rankedSubject {
 	rs := rankedSubject{Kind: kind, Name: p.Name, Active: active, Role: string(p.Role), Reaches: []rankedReach{}}
 	for _, c := range administrativeCaps {
 		if p.Can(c) {
 			rs.Administrative = true
 		}
 	}
-	reaches, err := auth.ReachableTargets(ctx, s.store, p, ungated)
-	if err != nil {
-		return rs, err
-	}
-	grants, _, err := s.store.ReachGrantSnapshot(ctx, auth.GrantSubjects(p))
-	if err != nil {
-		return rs, err
-	}
+	reaches := estate.Reach(p, ungated)
+	grants := estate.Grants(p)
 	bounded := map[int64]bool{} // target → every admitting grant ends
 	unbounded := map[int64]bool{}
 	for _, g := range grants {
@@ -277,5 +284,5 @@ func (s *Server) rankOne(ctx context.Context, kind string, p *auth.Principal, ac
 			}
 		}
 	}
-	return rs, nil
+	return rs
 }

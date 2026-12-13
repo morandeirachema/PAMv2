@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,4 +246,81 @@ func TestAnOfferedKeyCountsBeforeItSigns(t *testing.T) {
 	if err := dial(mine); err == nil {
 		t.Fatal("an offered key was not counted: the address was never throttled")
 	}
+}
+
+// TestAnExpiredKeySignsNobodyIn is finding EE (PAMv2's Phase 14): a key
+// registered with a token that expires carries that expiry, and after it the
+// proxy refuses the key, on record; a key with an expiry still ahead, and one
+// registered before keys had expiries (none), sign in as before.
+func TestAnExpiredKeySignsNobodyIn(t *testing.T) {
+	host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+	st := memstore.New()
+	v := mustVault(t)
+	seedTarget(t, st, v, host, port)
+	ctx := context.Background()
+	if err := st.CreateUser(ctx, &store.User{Username: "ada", Role: "admin", Active: true, TokenHash: auth.TokenHash("ada-token")}); err != nil {
+		t.Fatal(err)
+	}
+	register := func(name string, expires *time.Time) ssh.Signer {
+		t.Helper()
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := ssh.NewSignerFromKey(priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateSSHLoginKey(ctx, &store.SSHLoginKey{Username: "ada", Name: name, Fingerprint: ssh.FingerprintSHA256(s.PublicKey()),
+			PublicKey: string(ssh.MarshalAuthorizedKey(s.PublicKey())), ExpiresAt: expires}); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	past, future := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
+	expired, current, before := register("expired", &past), register("current", &future), register("before", nil)
+	resolver, err := auth.NewResolver(st, proxyAPIKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	px, err := proxy.New(st, v, resolver, proxy.Config{HostKey: mustSigner(t), RecordingDir: t.TempDir(), DialTimeout: 5 * time.Second, PublicKeyLogin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := serveProxy(t, px)
+	dial := func(key ssh.Signer) error {
+		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{User: upstreamUser + "@web-01", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+			HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second})
+		if err == nil {
+			_ = c.Close()
+		}
+		return err
+	}
+	if err := dial(expired); err == nil {
+		t.Fatal("an expired key signed in")
+	}
+	for name, key := range map[string]ssh.Signer{"a key whose expiry is ahead": current, "a key registered before expiries": before} {
+		if err := dial(key); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	evs, _ := st.ListAudit(ctx, 100)
+	found := false
+	for _, ev := range evs {
+		if ev.Action == "proxy.auth_failed" && ev.Actor == "ada" && containsAll(ev.Detail, "method:publickey", "reason:key-expired", ssh.FingerprintSHA256(expired.PublicKey())) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the expired key's refusal is not on record")
+	}
+}
+
+func containsAll(s string, parts ...string) bool {
+	for _, p := range parts {
+		if !strings.Contains(s, p) {
+			return false
+		}
+	}
+	return true
 }

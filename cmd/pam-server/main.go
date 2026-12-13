@@ -24,6 +24,7 @@ import (
 	"fmt"
 	agentconfig "github.com/morandeirachema/pamv2/internal/agents/config"
 	"github.com/morandeirachema/pamv2/internal/agents/program"
+	agentpg "github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 	"io"
 	"log/slog"
 	"net"
@@ -461,13 +462,43 @@ func runRotateKEK() error {
 	if err != nil {
 		return fmt.Errorf("rotation failed after %d secrets: %w", n, err)
 	}
+	// The agent broker's half in the same run (PAMv2's Phase 14, finding DN):
+	// its call outcomes and retained results are sealed under the same KEK, and
+	// before this a rotation took a second command, -rewrap. Its walk is one
+	// transaction, reads the v1: tokens it sealed before Phase 2 under
+	// PAM_MASTER_KEY, and checks every token under the new KEK after; the
+	// server's walk is checked again too, so the rotation is reported finished
+	// only when neither half holds a token the new KEK cannot open.
+	agents := ""
+	schema := strings.TrimSpace(os.Getenv("PAM_DATABASE_SCHEMA"))
+	has, err := agentpg.HasTables(ctx, dbURL, schema)
+	if err != nil {
+		return fmt.Errorf("rotated %d of the server's secrets; the agent broker's tables could not be looked for, so they are not rotated: %w", n, err)
+	}
+	if has {
+		from := oldV
+		if mk := strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")); mk != "" {
+			if from, err = oldV.ReadsV1(mk); err != nil {
+				return fmt.Errorf("rotated %d of the server's secrets; the agent broker's v1: tokens: %w", n, err)
+			}
+		}
+		conv, rew, kept, err := program.RotationWalk(ctx, dbURL, schema, newV, from)
+		if err != nil {
+			return fmt.Errorf("rotated %d of the server's secrets; the agent broker's half did not finish, nothing of it was changed: %w", n, err)
+		}
+		agents = fmt.Sprintf(" agent_broker:converted=%d,rewrapped=%d,kept=%d", conv, rew, kept)
+		fmt.Printf("the agent broker's tokens: converted %d, rewrapped %d, kept %d\n", conv, rew, kept)
+	}
+	if again, err := maint.RotateVaultKEK(ctx, st, oldV, newV); err != nil || again != 0 {
+		return fmt.Errorf("the server's secrets, checked after the rotation: %d were still under the old KEK (now moved): run -rotate-kek again with the server stopped: %v", again, err)
+	}
 	fmt.Printf("rotated %d secrets from KEK %q to %q; now point PAM_KEK_*/PAM_MASTER_KEY at the new KEK and restart\n", n, oldKEK.ID(), newKEK.ID())
 	// Record the completed rotation in the system-of-record. The secrets are
 	// under the new KEK whatever happens here; a missing record is reported.
 	if err := st.AppendAudit(ctx, &store.AuditEvent{
 		Actor:  "kek-rotation",
 		Action: "vault.kek_rotated",
-		Detail: fmt.Sprintf("from:%s to:%s secrets:%d", oldKEK.ID(), newKEK.ID(), n),
+		Detail: fmt.Sprintf("from:%s to:%s secrets:%d%s", oldKEK.ID(), newKEK.ID(), n, agents),
 	}); err != nil {
 		return fmt.Errorf("rotated %d secrets to the new KEK, but the rotation's record could not be written: %w", n, err)
 	}
@@ -1023,6 +1054,16 @@ func run() error {
 		return err
 	}
 	resolver.WithProfiles(st) // Phase 12: resolve custom permission profiles
+	// The bootstrap key means one thing at every door (PAMv2's Phase 14,
+	// finding DM): under PAM_API_KEY_MODE=bootstrap, the default, it mints the
+	// first administrator and stops working once one exists, here as at the
+	// agent broker's doors, which take the same setting (takeShared).
+	if cfg.APIKeyMode == config.APIKeyModeBootstrap {
+		resolver.BootstrapOnly(serverBootstrapGate(st))
+		log.Info("bootstrap key is bootstrap only: refused at every door once an administrator exists (PAM_API_KEY_MODE=always keeps it)")
+	} else {
+		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator at every door")
+	}
 	// A portal login's idle timeout (PAMv2's Phase 12): off unless set.
 	resolver.WithLoginIdle(time.Duration(cfg.LoginIdleMin) * time.Minute)
 
@@ -1862,7 +1903,7 @@ func takeShared(a *agentconfig.Config, s *config.Config) {
 	a.LogFormat, a.LogLevel, a.MasterKey, a.RequireHTTPS = s.LogFormat, s.LogLevel, s.MasterKey, s.RequireHTTPS
 	a.SSHKnownHosts, a.TLSCert, a.TLSKey = s.SSHKnownHosts, s.TLSCert, s.TLSKey
 	a.TrustedProxyHops, a.UserTokenTTL = s.TrustedProxyHops, s.UserTokenTTL
-	a.AlertWebhookSecret = s.AlertWebhookSecret
+	a.AlertWebhookSecret, a.APIKeyMode = s.AlertWebhookSecret, s.APIKeyMode
 }
 
 // serveProxy runs one session listener until ctx ends, closing done when it
@@ -2288,4 +2329,39 @@ func (m *agentsMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Error(w, "the agent broker is starting", http.StatusServiceUnavailable)
+}
+
+// bootstrapRefusedNote is the detail of the row a refused bootstrap key writes,
+// the agent broker's words (internal/agents/api/resolver.go), so one refusal
+// reads one way in the one trail.
+const bootstrapRefusedNote = "reason:an administrator exists and PAM_API_KEY is bootstrap only (PAM_API_KEY_MODE=always keeps it)"
+
+// serverBootstrapGate is the bootstrap-only rule over the server's people
+// (PAMv2's Phase 14): an administrator exists when a person's row has the
+// admin role, as the agent broker's gate reads it, and on PostgreSQL both read
+// the one table of people (Phase 4). A refusal is auth.bootstrap_refused.
+func serverBootstrapGate(st store.Store) auth.BootstrapGate {
+	return auth.BootstrapGate{
+		AdminExists: func(ctx context.Context) (bool, error) {
+			var after int64
+			for {
+				users, err := st.ListUsers(ctx, 500, after)
+				if err != nil {
+					return true, err
+				}
+				for _, u := range users {
+					if u.Role == string(auth.RoleAdmin) {
+						return true, nil
+					}
+				}
+				if len(users) < 500 {
+					return false, nil
+				}
+				after = users[len(users)-1].ID
+			}
+		},
+		Refused: func(ctx context.Context) {
+			_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "bootstrap", Action: "auth.bootstrap_refused", Detail: bootstrapRefusedNote})
+		},
+	}
 }

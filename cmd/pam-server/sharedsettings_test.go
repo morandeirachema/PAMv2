@@ -71,6 +71,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		"PAM_DEVICE_HEADER":        " X-Client-Cert-Fingerprint ",
 		"PAM_LISTEN_ADDR":          " 127.0.0.1:18080 ",
 		"PAM_ALERT_WEBHOOK_SECRET": " shh\n",
+		"PAM_API_KEY_MODE":         " Always\n",
 	} {
 		t.Setenv(k, v)
 	}
@@ -85,6 +86,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 	pairs := map[string][2]any{
 		"PAM_ALERT_WEBHOOK_SECRET": {cfg.AlertWebhookSecret, a.AlertWebhookSecret},
 		"PAM_API_KEY":              {cfg.APIKey, a.APIKey},
+		"PAM_API_KEY_MODE":         {cfg.APIKeyMode, a.APIKeyMode},
 		"PAM_AUDIT_HMAC_KEY":       {cfg.AuditHMACKey, a.AuditHMACKey},
 		"PAM_COMMAND_DENY_FILE":    {cfg.CommandDenyFile, a.CommandDenyFile},
 		"PAM_DATABASE_URL":         {cfg.DatabaseURL, a.DatabaseURL},
@@ -112,7 +114,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		}
 	}
 	if cfg.APIKey != "short-key" || cfg.DatabaseURL != "memory" || cfg.LogLevel != "debug" || cfg.ListenAddr != "127.0.0.1:18080" ||
-		cfg.TrustedProxyHops != 2 || cfg.UserTokenTTL != 12*time.Hour || cfg.DeviceHeader != "X-Client-Cert-Fingerprint" {
+		cfg.TrustedProxyHops != 2 || cfg.UserTokenTTL != 12*time.Hour || cfg.DeviceHeader != "X-Client-Cert-Fingerprint" || cfg.APIKeyMode != config.APIKeyModeAlways {
 		t.Fatalf("the shared settings are not read trimmed: %+v", cfg)
 	}
 }

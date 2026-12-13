@@ -75,11 +75,15 @@ func validName(s string) error {
 // that prefix is reserved whole and a new one needs no entry here.
 var builtInActors = map[string]bool{
 	"bootstrap-admin": true,
-	"break-glass":     true,
-	"system":          true,
-	"kek-rotation":    true,
-	"relay":           true,
-	"unknown":         true,
+	// The actor of a refused bootstrap key (auth.bootstrap_refused, PAMv2's
+	// Phase 14), the agent broker's word for it, which reserves it for its
+	// people already: on PostgreSQL they are this server's.
+	"bootstrap":    true,
+	"break-glass":  true,
+	"system":       true,
+	"kek-rotation": true,
+	"relay":        true,
+	"unknown":      true,
 }
 
 // builtInActor reports whether name is one PAMv1 acts under, in whatever

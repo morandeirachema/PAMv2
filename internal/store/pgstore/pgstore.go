@@ -3717,19 +3717,19 @@ func (s *PGStore) MFARemembered(ctx context.Context, username, tokenHash string,
 	return ok, err
 }
 
-const sshLoginKeyColumns = `id, username, name, fingerprint, public_key, created_at`
+const sshLoginKeyColumns = `id, username, name, fingerprint, public_key, created_at, expires_at`
 
 func scanSSHLoginKey(row pgx.Row) (store.SSHLoginKey, error) {
 	var k store.SSHLoginKey
-	err := row.Scan(&k.ID, &k.Username, &k.Name, &k.Fingerprint, &k.PublicKey, &k.CreatedAt)
+	err := row.Scan(&k.ID, &k.Username, &k.Name, &k.Fingerprint, &k.PublicKey, &k.CreatedAt, &k.ExpiresAt)
 	return k, err
 }
 
 // CreateSSHLoginKey registers a person's key (PAMv2's Phase 12).
 func (s *PGStore) CreateSSHLoginKey(ctx context.Context, k *store.SSHLoginKey) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO ssh_login_keys (username, name, fingerprint, public_key) VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
-		k.Username, k.Name, k.Fingerprint, k.PublicKey).Scan(&k.ID, &k.CreatedAt)
+		`INSERT INTO ssh_login_keys (username, name, fingerprint, public_key, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		k.Username, k.Name, k.Fingerprint, k.PublicKey, k.ExpiresAt).Scan(&k.ID, &k.CreatedAt)
 	switch pgCode(err) {
 	case pgUniqueViolation:
 		return store.ErrConflict

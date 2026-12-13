@@ -4046,7 +4046,12 @@ func (m *Memstore) CreateSSHLoginKey(_ context.Context, k *store.SSHLoginKey) er
 	}
 	k.ID = m.id()
 	k.CreatedAt = time.Now().UTC()
-	m.sshLoginKeys[k.ID] = *k
+	kept := *k
+	if k.ExpiresAt != nil {
+		at := *k.ExpiresAt
+		kept.ExpiresAt = &at
+	}
+	m.sshLoginKeys[k.ID] = kept
 	return nil
 }
 

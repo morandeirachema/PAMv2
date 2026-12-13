@@ -164,8 +164,24 @@ func sshLoginKeyContract(t *testing.T, st store.Store) {
 	if got, err := st.GetSSHLoginKeyByFingerprint(ctx, k.Fingerprint); err != nil || got.Username != who.Username || got.ID != k.ID {
 		t.Fatalf("GetSSHLoginKeyByFingerprint: %+v %v", got, err)
 	}
-	if keys, err := st.ListSSHLoginKeys(ctx, who.Username); err != nil || len(keys) != 1 {
+	if keys, err := st.ListSSHLoginKeys(ctx, who.Username); err != nil || len(keys) != 1 || keys[0].ExpiresAt != nil {
 		t.Fatalf("ListSSHLoginKeys: %+v %v", keys, err)
+	}
+	// A key's expiry (PAMv2's Phase 14, finding EE) is kept and read back by
+	// both reads, to the second; a key without one has none.
+	until := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+	boxed := &store.SSHLoginKey{Username: who.Username, Name: "boxed", Fingerprint: "SHA256:boxed-" + stamp, PublicKey: "ssh-ed25519 AAAA… boxed", ExpiresAt: &until}
+	if err := st.CreateSSHLoginKey(ctx, boxed); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.GetSSHLoginKeyByFingerprint(ctx, boxed.Fingerprint); err != nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(until) || got.Expired(time.Now()) || !got.Expired(until) {
+		t.Fatalf("a key's expiry: %+v %v", got, err)
+	}
+	if keys, err := st.ListSSHLoginKeys(ctx, who.Username); err != nil || len(keys) != 2 || keys[1].ExpiresAt == nil || !keys[1].ExpiresAt.Equal(until) {
+		t.Fatalf("a key's expiry, listed: %+v %v", keys, err)
+	}
+	if err := st.DeleteSSHLoginKey(ctx, boxed.ID, who.Username); err != nil {
+		t.Fatal(err)
 	}
 	// Everyone's, for an administrator (audit of 2026-12-10).
 	if all, err := st.ListSSHLoginKeys(ctx, ""); err != nil || !slices.ContainsFunc(all, func(k store.SSHLoginKey) bool { return k.Username == who.Username }) {

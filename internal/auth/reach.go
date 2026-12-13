@@ -121,6 +121,36 @@ func ReachableTargets(ctx context.Context, st ReachStore, p *Principal, ungated 
 	if st == nil || p == nil {
 		return nil, errors.New("auth: reach needs a store and a principal")
 	}
+	e, err := LoadReachEstate(ctx, st, GrantSubjects(p))
+	if err != nil {
+		return nil, err
+	}
+	return e.Reach(p, ungated), nil
+}
+
+// ReachEstate is one read of what reach is computed from: the targets, the
+// safes, and the grants of a set of subjects with the gated targets, from one
+// consistent view (store.ReachGrantSnapshot). Reach and Grants answer for any
+// principal whose grant subjects were among those read, in memory, so a
+// question about many subjects reads the estate once (PAMv2's Phase 14,
+// finding EB: the privilege ranking read it once per subject). Filtering the
+// union by a principal's own subjects gives exactly the rows, in the same
+// order, that a read for that principal alone returns: the store matches a
+// grant on its (subject type, subject) pair, and every row carries its pair.
+type ReachEstate struct {
+	targets  []store.Target
+	personal map[int64]bool
+	safeName map[int64]string
+	grants   []store.SubjectGrant
+	gated    map[int64]struct{}
+}
+
+// LoadReachEstate reads the estate for the grant subjects given (duplicates
+// are read once).
+func LoadReachEstate(ctx context.Context, st ReachStore, subjects []store.GrantSubject) (*ReachEstate, error) {
+	if st == nil {
+		return nil, errors.New("auth: reach needs a store")
+	}
 	targets, err := st.ListTargets(ctx, 0, 0)
 	if err != nil {
 		return nil, err
@@ -129,11 +159,18 @@ func ReachableTargets(ctx context.Context, st ReachStore, p *Principal, ungated 
 	if err != nil {
 		return nil, err
 	}
-	personal := make(map[int64]bool, len(safes))
-	safeName := make(map[int64]string, len(safes))
+	e := &ReachEstate{targets: targets, personal: make(map[int64]bool, len(safes)), safeName: make(map[int64]string, len(safes))}
 	for _, sf := range safes {
-		personal[sf.ID] = sf.Personal
-		safeName[sf.ID] = sf.Name
+		e.personal[sf.ID] = sf.Personal
+		e.safeName[sf.ID] = sf.Name
+	}
+	seen := make(map[store.GrantSubject]bool, len(subjects))
+	unique := make([]store.GrantSubject, 0, len(subjects))
+	for _, sub := range subjects {
+		if !seen[sub] {
+			seen[sub] = true
+			unique = append(unique, sub)
+		}
 	}
 	// ONE CONSISTENT VIEW, not two reads in a lucky order. These two answers are
 	// only meaningful against each other — "this target is gated" plus "these are
@@ -148,14 +185,39 @@ func ReachableTargets(ctx context.Context, st ReachStore, p *Principal, ungated 
 	// agentVisibleTargets runs on this path, that named a just-revoked target in
 	// an agent's own inventory. Ordering trades one window for the other;
 	// ReachGrantSnapshot takes both from one snapshot and closes both.
-	grants, gatedIDs, err := st.ReachGrantSnapshot(ctx, GrantSubjects(p))
+	grants, gatedIDs, err := st.ReachGrantSnapshot(ctx, unique)
 	if err != nil {
 		return nil, err
 	}
-	gated := make(map[int64]struct{}, len(gatedIDs))
+	e.grants = grants
+	e.gated = make(map[int64]struct{}, len(gatedIDs))
 	for _, id := range gatedIDs {
-		gated[id] = struct{}{}
+		e.gated[id] = struct{}{}
 	}
+	return e, nil
+}
+
+// Grants are the rows of the estate whose subject is one of p's grant
+// subjects, in the store's order.
+func (e *ReachEstate) Grants(p *Principal) []store.SubjectGrant {
+	mine := make(map[store.GrantSubject]bool)
+	for _, sub := range GrantSubjects(p) {
+		mine[sub] = true
+	}
+	out := make([]store.SubjectGrant, 0)
+	for _, g := range e.grants {
+		if mine[store.GrantSubject{Type: g.SubjectType, Name: g.Subject}] {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Reach is what p reaches in the estate: ReachableTargets' answer, computed
+// from the one read.
+func (e *ReachEstate) Reach(p *Principal, ungated UngatedDefault) []Reach {
+	targets, personal, safeName, gated := e.targets, e.personal, e.safeName, e.gated
+	grants := e.Grants(p)
 	// Only a grant live NOW is a reach (Phase 240); an expired or out-of-frame
 	// row still gates its target (gatedIDs counts it) but admits nobody —
 	// the same reading CanConnectTargetAt makes.
@@ -233,7 +295,7 @@ func ReachableTargets(ctx context.Context, st ReachStore, p *Principal, ungated 
 			out = append(out, rc)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // reachPermissions is the union of the target actions a set of admitting

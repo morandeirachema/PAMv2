@@ -4,7 +4,13 @@
 # describes what the other shipped. Dependabot watches this directory weekly and
 # raises the digest, so the pin is maintained rather than merely frozen — which is
 # the same bargain the deployment manifests make with the server's image tag itself.
-FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+#
+# The tag names Go's patch release, and it is the `toolchain` line of go.mod:
+# CI's vulnerability gate reads the module under that Go, and the binary a release
+# ships is compiled by this image, so the two must be one Go
+# (TestTheBuildImagesAreTheToolchain, internal/releasedocs; finding EF, Phase 14).
+# Raise both together.
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 # VERSION and COMMIT are stamped into the binary so a running container can say
 # what it is (`pam-server -version`, the startup log, and the pam_build_info
 # metric). They default to a local-build marker; the release workflow passes the

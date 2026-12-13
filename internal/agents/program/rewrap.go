@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/config"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -183,4 +185,35 @@ func RunRewrap() error {
 		fmt.Printf("now point PAM_KEK_* and PAM_MASTER_KEY at the new KEK (%s) and restart\n", to.KEKID())
 	}
 	return nil
+}
+
+// RotationWalk is the agent broker's half of pam-server -rotate-kek (PAMv2's
+// Phase 14, finding DN): -rewrap's walk over this program's tables in schema
+// (its call outcomes, retained results, any credential and key it holds), from
+// the KEK in use (from, which reads v1: tokens when it was built with
+// ReadsV1) to the new one, in one transaction; then every token is checked
+// under the new KEK, and a token that does not open there is an error, so the
+// rotation is not reported finished while this half holds one. It changes
+// nothing in a database where this program has no tables: the caller asks
+// first (pgstore.HasTables).
+func RotationWalk(ctx context.Context, dbURL, schema string, to, from *vault.Vault) (converted, rewrapped, kept int, err error) {
+	octx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	st, err := pgstore.OpenIn(octx, dbURL, schema)
+	cancel()
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("the agent broker's store: %w", err)
+	}
+	defer st.Close()
+	res, err := rewrap(ctx, st, to, from)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	bad, err := checkVault(ctx, st, to)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("the agent broker's tokens, checked: %w", err)
+	}
+	if bad > 0 {
+		return res.Converted, res.Rewrapped, res.Kept, fmt.Errorf("%d of the agent broker's tokens still do not open under the new KEK", bad)
+	}
+	return res.Converted, res.Rewrapped, res.Kept, nil
 }
