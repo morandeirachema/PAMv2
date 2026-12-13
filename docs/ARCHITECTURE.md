@@ -298,7 +298,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 56 tables, 95 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 47 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
+| **Database** | PostgreSQL, 56 tables, 96 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
@@ -367,6 +367,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 | Date | Change |
 |---|---|
 | 2026-12-10 | Phase 13: one risk engine; 28 of the agent broker's packages. |
+| 2026-12-13 | Phase 19: 96 migrations of the server's (`sessions.cert_sha256`, 0096) and 48 of the agent broker's (`parked_calls.proof`, 0058). |
 | 2026-12-13 | Phase 18: 56 tables and 95 migrations of the server's (`shared_accounts`, 0095); a credential's secret may be its shared account's, sealed under the account (`store.SecretAAD`). |
 | 2026-12-13 | Phase 17: 55 tables and 94 migrations of the server's (`session_index` and `session_index_state`, 0093; `audit_anchor`, 0094). |
 | 2026-12-13 | Phase 16: 92 migrations of the server's (`0092`, groups as grant subjects: `sessions.groups`, a group in label and restriction rules). |

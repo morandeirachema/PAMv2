@@ -13,12 +13,16 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -48,6 +52,59 @@ type Issuer struct {
 	// once hinted is set.
 	hint   atomic.Int64
 	hinted atomic.Bool
+	// x509CA is the trust domain's X.509 authority (PAMv2's Phase 19), in
+	// the bundle once X509Authority made it.
+	x509CA    *x509.Certificate
+	x509CAKey *ecdsa.PrivateKey
+}
+
+// X509Authority makes the bundle publish an X.509 authority, with its
+// certificate, from now on.
+func (is *Issuer) X509Authority(t testing.TB) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "spire-ca"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := x509.ParseCertificate(der)
+	is.mu.Lock()
+	is.x509CA, is.x509CAKey = c, k
+	is.mu.Unlock()
+}
+
+// SVID mints an X.509-SVID for id from the X.509 authority (X509Authority
+// first): a leaf that names id as its one URI SAN, for client authentication.
+func (is *Issuer) SVID(t testing.TB, id string) tls.Certificate {
+	t.Helper()
+	is.mu.Lock()
+	ca, caKey := is.x509CA, is.x509CAKey
+	is.mu.Unlock()
+	if ca == nil {
+		t.Fatal("jwtidtest: SVID before X509Authority")
+	}
+	u, err := url.Parse(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, URIs: []*url.URL{u}}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, ca, &k.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k, Leaf: leaf}
 }
 
 // New starts an issuer serving its JWKS at <URL>/jwks.
@@ -138,7 +195,16 @@ func (is *Issuer) Bundle() []byte {
 			published = append(published, k)
 		}
 	}
-	doc := map[string]any{"keys": published, "spiffe_sequence": 1}
+	var all []any
+	for _, k := range published {
+		all = append(all, k)
+	}
+	// An X.509 authority with its certificate (PAMv2's Phase 19), once a
+	// test has asked for one (X509Authority): it verifies X.509-SVIDs.
+	if is.x509CA != nil {
+		all = append(all, map[string]any{"kty": "EC", "use": "x509-svid", "x5c": []string{base64.StdEncoding.EncodeToString(is.x509CA.Raw)}})
+	}
+	doc := map[string]any{"keys": all, "spiffe_sequence": 1}
 	if is.hinted.Load() {
 		doc["spiffe_refresh_hint"] = is.hint.Load()
 	}

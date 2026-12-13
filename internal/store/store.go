@@ -1551,6 +1551,11 @@ type Session struct {
 	// members until they sign in again without it. Empty for a token.
 	Groups    []string `json:"groups,omitempty"`
 	UserAgent string   `json:"user_agent,omitempty"`
+	// CertSHA256 is the fingerprint of the client certificate a sign-in by
+	// certificate was made with (PAMv2's Phase 19); "" for every other kind.
+	// Every use of such a session presents that certificate, still good, or
+	// is refused; and a door that cannot see one refuses it.
+	CertSHA256 string `json:"cert_sha256,omitempty"`
 	// LastUsedAt is when the session was last used (PAMv2's Phase 12),
 	// stamped at most once a minute; nil when unused since it was made. A
 	// portal login idle past PAM_LOGIN_IDLE_MIN is refused.

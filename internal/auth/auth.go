@@ -641,6 +641,11 @@ type Principal struct {
 	// row (PAMv2's Phase 4): the agent broker matches a policy rule's
 	// `approvers:` against them. The server decides nothing on them.
 	Groups []string
+	// CertSHA256 is the fingerprint of the client certificate this login was
+	// made with (PAMv2's Phase 19), "" otherwise. A door serving such a
+	// principal must see that certificate presented again, still good, at
+	// every request (the server's API does); a door that cannot refuses it.
+	CertSHA256 string
 	// Bootstrap marks a program's bootstrap key (PAM_API_KEY), which has no
 	// users row behind it.
 	Bootstrap bool
@@ -1175,6 +1180,7 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 			// every use: leaving a group at the directory ends what it gives
 			// at the next sign-in, or when the session is revoked.
 			p.Groups = CanonicalGroups(s.Groups)
+			p.CertSHA256 = s.CertSHA256
 			p.TunnelOnly = IsViewerScope(s.Scope)
 			p.MFAPending = s.Scope == SessionScopeMFAPending
 			p.ExtensionOnly = s.Scope == SessionScopeExtension

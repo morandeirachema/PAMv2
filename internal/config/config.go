@@ -379,6 +379,20 @@ type Config struct {
 	// setting this without that proxy in place lets a caller self-assert any
 	// device identity.
 	DeviceHeader string
+	// Sign-in by client certificate (PAMv2's Phase 19). ClientCAFile is the
+	// PEM bundle of the CAs that issue people's certificates; set, the TLS
+	// listener asks for a certificate and POST /api/login/certificate signs
+	// its person in; empty, no client is asked for one. ClientCRLFile is a
+	// CRL (PEM or DER) re-read whenever it changes. ClientCertName says what
+	// names the person: cn (default), email or dns. ClientCertMFA makes the
+	// certificate the second factor too. ClientCertHeader names the header a
+	// TLS-terminating proxy forwards the certificate in (URL-escaped PEM),
+	// read only with PAM_TRUSTED_PROXY_HOPS above 0.
+	ClientCAFile     string
+	ClientCRLFile    string
+	ClientCertName   string
+	ClientCertMFA    bool
+	ClientCertHeader string
 	// CheckoutTTL is the lifetime of a credential checkout lease.
 	CheckoutTTL time.Duration
 	// UserTokenTTL is the default lifetime of a per-user access token (Phase
@@ -885,6 +899,11 @@ func Load() (*Config, error) {
 		SourceAllowlist:         os.Getenv("PAM_SOURCE_ALLOWLIST"),
 		ProxyAuthRatePerMin:     integer("PAM_PROXY_AUTH_RATE_LIMIT", 10),
 		RequireHTTPS:            boolean("PAM_REQUIRE_HTTPS", false),
+		ClientCAFile:            os.Getenv("PAM_CLIENT_CA_FILE"),
+		ClientCRLFile:           os.Getenv("PAM_CLIENT_CRL_FILE"),
+		ClientCertName:          os.Getenv("PAM_CLIENT_CERT_NAME"),
+		ClientCertMFA:           boolean("PAM_CLIENT_CERT_MFA", false),
+		ClientCertHeader:        sharedSetting("PAM_CLIENT_CERT_HEADER", ""),
 		RequireDBClientTLS:      boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
 		DBUpstreamCA:            os.Getenv("PAM_DB_UPSTREAM_CA"),
 		DBUpstreamTLSVerify:     boolean("PAM_DB_UPSTREAM_TLS_VERIFY", false),
@@ -1192,6 +1211,20 @@ func validate(cfg *Config) []string {
 	// silently downgrade the control plane to plaintext HTTP.
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		errs = append(errs, "PAM_TLS_CERT and PAM_TLS_KEY must both be set (HTTPS) or both empty (HTTP)")
+	}
+	// A certificate reaches the server over its own TLS, or in the header of
+	// a proxy the deployment trusts; a client CA with neither signs nobody in
+	// (PAMv2's Phase 19), and a header with no trusted hop would let anyone
+	// assert a certificate they hold no key for.
+	switch {
+	case cfg.ClientCAFile != "" && cfg.TLSCert == "" && cfg.ClientCertHeader == "":
+		errs = append(errs, "PAM_CLIENT_CA_FILE needs PAM_TLS_CERT and PAM_TLS_KEY, or PAM_CLIENT_CERT_HEADER behind a trusted proxy")
+	case cfg.ClientCertHeader != "" && cfg.ClientCAFile == "":
+		errs = append(errs, "PAM_CLIENT_CERT_HEADER needs PAM_CLIENT_CA_FILE: a forwarded certificate is still verified")
+	case cfg.ClientCertHeader != "" && cfg.TrustedProxyHops <= 0:
+		errs = append(errs, "PAM_CLIENT_CERT_HEADER needs PAM_TRUSTED_PROXY_HOPS above 0: the header is believed only from a trusted proxy")
+	case (cfg.ClientCRLFile != "" || cfg.ClientCertName != "" || cfg.ClientCertMFA) && cfg.ClientCAFile == "":
+		errs = append(errs, "PAM_CLIENT_CRL_FILE, PAM_CLIENT_CERT_NAME and PAM_CLIENT_CERT_MFA need PAM_CLIENT_CA_FILE")
 	}
 	// Break-glass quorum needs a threshold of at least 2; 1 or a negative value
 	// would pass startup yet leave the M-of-N unseal path permanently disabled.
@@ -1681,7 +1714,7 @@ const (
 // server's configuration reads them once and the agent broker takes their
 // values from it (PAMv2's Phase 7): each means one thing.
 var SharedSettings = []string{
-	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_API_KEY_MODE", "PAM_AUDIT_HMAC_KEY", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
+	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_API_KEY_MODE", "PAM_AUDIT_HMAC_KEY", "PAM_CLIENT_CERT_HEADER", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
 	"PAM_DEVICE_HEADER", "PAM_K8S_CA_FILE", "PAM_LISTEN_ADDR", "PAM_LOG_FORMAT",
 	"PAM_LOG_LEVEL", "PAM_MASTER_KEY", "PAM_REQUIRE_HTTPS", "PAM_SSH_KNOWN_HOSTS",
 	"PAM_TLS_CERT", "PAM_TLS_KEY", "PAM_TRUSTED_PROXY_HOPS", "PAM_USER_TOKEN_TTL_HOURS",

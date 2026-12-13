@@ -12,6 +12,29 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 19: certificates at the door (2026-12-13)
+
+- **A person's certificate signs them in** on the server's own TLS listener:
+  `PAM_CLIENT_CA_FILE` names the client CAs, and the listener then asks each client for a
+  certificate (never requires one; with no CA named it asks nobody).
+  `POST /api/login/certificate` signs in the person it names (`PAM_CLIENT_CERT_NAME`: cn, email
+  or dns, in the one spelling), who must have a row, through the same second half as every
+  source: lock, deactivation, IP allowlist, device binding, and the second factor unless
+  `PAM_CLIENT_CERT_MFA` says the certificate is one.
+- **Held at every request**: the session lasts no longer than the certificate and is bound to
+  its SHA-256 (migration 0096). Each request presents it again, checked against the CA, its
+  expiry and `PAM_CLIENT_CRL_FILE` as the file stands, so a revocation refuses the next
+  request. The agent broker's console holds it the same way. The SSH and database proxies,
+  which cannot see a certificate, refuse such a session's token.
+- **Behind a proxy that terminates TLS**, `PAM_CLIENT_CERT_HEADER` is read only with
+  `PAM_TRUSTED_PROXY_HOPS` above 0, and the certificate in it is verified either way.
+- **An agent's X.509-SVID** at the agents' door: an issuer declared
+  `spiffe: {trust_domain: …, x509: true}` takes it as the TLS client certificate, verifies it by
+  the bundle's X.509 authorities, and binds it as a JWT-SVID with that SPIFFE ID is bound.
+  Every row says `proof:mtls`, policy reads `caller.proof: mtls`, a parked call keeps it (the
+  agent broker's migration 0058), and the door asks for a certificate only while some issuer is
+  declared `x509`.
+
 ### Phase 18: one account, many targets (2026-12-13)
 
 - **A shared account**: `/api/shared-accounts` and menu 50 vault an account once (a domain

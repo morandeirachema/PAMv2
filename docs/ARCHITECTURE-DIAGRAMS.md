@@ -69,6 +69,8 @@ flowchart LR
     n_auditfwd[auditfwd]
     n_banner[banner]
     n_blast[blast]
+    n_clientcert[clientcert]
+    n_clientcerttest[clientcerttest]
     n_cmdguard[cmdguard]
     n_conjur[conjur]
     n_csvcell[csvcell]
@@ -119,6 +121,7 @@ flowchart LR
   n_api --> n_auth
   n_api --> n_banner
   n_api --> n_blast
+  n_api --> n_clientcert
   n_api --> n_cmdguard
   n_api --> n_config
   n_api --> n_csvcell
@@ -197,6 +200,7 @@ flowchart LR
   n_pam_server --> n_auditfwd
   n_pam_server --> n_auth
   n_pam_server --> n_banner
+  n_pam_server --> n_clientcert
   n_pam_server --> n_cmdguard
   n_pam_server --> n_config
   n_pam_server --> n_conjur
@@ -659,6 +663,7 @@ erDiagram
     string Remote
     arr_string Groups
     string UserAgent
+    string CertSHA256
     ptr_time_Time LastUsedAt
   }
   SessionShareInvite {
@@ -841,7 +846,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 269 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 270 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -945,6 +950,7 @@ The 269 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/login-sessions` | CapManageUsers |
 | POST | `/api/login-sessions/revoke` | CapManageUsers |
 | DELETE | `/api/login-sessions/{id}` | CapManageUsers |
+| POST | `/api/login/certificate` | public (rate-limited) |
 | POST | `/api/logout` | authenticated |
 | GET | `/api/me` | authenticated |
 | GET | `/api/me/login-sessions` | authenticated |

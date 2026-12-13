@@ -111,7 +111,8 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		// calls. Left out, the call is judged in a run where nothing ran.
 		Session string `json:"session"`
 		// Proof judges the call as made with a proof of possession (Phase
-		// 65): "dpop", or left out for a bearer. What caller.proof would be.
+		// 65): "dpop", "mtls" (PAMv2's Phase 19), or left out for a bearer.
+		// What caller.proof would be.
 		Proof string `json:"proof"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -180,10 +181,10 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	switch in.Proof {
 	case "", "none":
-	case "dpop":
-		id.Proven = true
+	case agentid.ProofDPoP, agentid.ProofMTLS: // mtls: an X.509-SVID (PAMv2's Phase 19)
+		id.Proven, id.ProofMethod = true, in.Proof
 	default:
-		writeError(w, http.StatusBadRequest, "proof is dpop, or left out")
+		writeError(w, http.StatusBadRequest, "proof is dpop or mtls, or left out")
 		return
 	}
 	var v verdict
@@ -354,8 +355,12 @@ walk:
 			// session carried the user, the root of a delegated call's chain
 			// (gap G63), as it is now, like the registry attributes above.
 			id.User = f["user"]
-			// And as proven, when it was (Phase 65).
-			id.Proven = f["proof"] == "dpop"
+			// And as proven, when it was (Phase 65), and how (PAMv2's Phase
+			// 19: an X.509-SVID's handshake is mtls).
+			switch f["proof"] {
+			case agentid.ProofDPoP, agentid.ProofMTLS:
+				id.Proven, id.ProofMethod = true, f["proof"]
+			}
 			if id.User != "" {
 				root := ev.Actor
 				if len(id.ActorChain) > 0 {

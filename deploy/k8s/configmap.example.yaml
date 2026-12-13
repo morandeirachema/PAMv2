@@ -318,6 +318,12 @@ data:
 
   # --- Device posture, on-call, file scanning ------------------------------
   # PAM_DEVICE_HEADER: "X-Client-Cert-Fingerprint"
+  # A person's client certificate signs them in (PAMv2's Phase 19).
+  # PAM_CLIENT_CA_FILE: "/etc/pam/client-ca.pem"
+  # PAM_CLIENT_CRL_FILE: "/etc/pam/client.crl"
+  # PAM_CLIENT_CERT_NAME: "cn"
+  # PAM_CLIENT_CERT_MFA: "false"
+  # PAM_CLIENT_CERT_HEADER: "X-Client-Cert"
   # PAM_ONCALL_ATTEST_URL: "https://oncall.internal/attest"
   # PAM_ICAP_URL: "icap://icap.internal:1344/avscan"
   # PAM_ICAP_DESKTOP: "off"                       # off | files | clipboard | all

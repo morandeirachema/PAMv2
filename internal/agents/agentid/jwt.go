@@ -3,6 +3,7 @@ package agentid
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -186,4 +187,52 @@ func tokenName(c jwtid.Claims, bearer string) string {
 	}
 	sum := sha256.Sum256([]byte(bearer))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// KindX509 is an identity established by an X.509-SVID (PAMv2's Phase 19);
+// policy reads it as caller.identity_kind.
+const KindX509 = "x509"
+
+// VerifyX509 resolves an X.509-SVID presented as the TLS client certificate
+// (PAMv2's Phase 19) to the agent bound to its (issuer, SPIFFE ID), by the
+// same binding, lifecycle and signals a JWT-SVID with that ID meets. The TLS
+// handshake proved the certificate's key, so the identity is Proven, by
+// mTLS. Every failure is ErrUnauthenticated.
+func (v *JWTVerifier) VerifyX509(ctx context.Context, chain []*x509.Certificate) (*Identity, error) {
+	if v.get == nil {
+		return nil, ErrUnauthenticated
+	}
+	jv := v.get()
+	if jv == nil {
+		return nil, ErrUnauthenticated
+	}
+	claims, err := jv.VerifyX509SVID(ctx, chain)
+	if err != nil {
+		return nil, ErrUnauthenticated
+	}
+	k, err := v.st.GetAgentKeyByBinding(ctx, claims.Issuer, "", claims.Subject)
+	if err != nil {
+		return nil, ErrUnauthenticated
+	}
+	now := v.now()
+	if !k.Active(now) {
+		return nil, ErrUnauthenticated
+	}
+	if sig, err := v.st.GetSubjectSignal(ctx, claims.Issuer, claims.Subject); err == nil {
+		if sig.Refuses(claims.IssuedAt) {
+			return nil, ErrUnauthenticated
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, ErrUnauthenticated
+	}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose,
+		Kind: KindX509, Proven: true, ProofMethod: ProofMTLS, Token: tokenName(claims, "")}
+	id.ExpiresAt = claims.Expiry
+	if k.ExpiresAt != nil && k.ExpiresAt.Before(id.ExpiresAt) {
+		id.ExpiresAt = *k.ExpiresAt
+	}
+	if k.LastUsedAt == nil || now.Sub(*k.LastUsedAt) >= time.Minute {
+		_ = v.st.TouchAgentKey(ctx, k.ID, now)
+	}
+	return id, nil
 }

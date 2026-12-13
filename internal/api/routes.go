@@ -26,8 +26,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /approve.html", web.Approve)                       // Phase 137 magic-link approval, no PAMv1 login
 
 	// Authentication endpoints are rate-limited per client IP.
-	s.mux.Handle("POST /api/login", s.rateLimit(http.HandlerFunc(s.login)))     // public: this IS authentication
-	s.mux.Handle("GET /api/banner", s.rateLimit(http.HandlerFunc(s.getBanner))) // public: the login banner is shown BEFORE authentication (Phase 276)
+	s.mux.Handle("POST /api/login", s.rateLimit(http.HandlerFunc(s.login)))                        // public: this IS authentication
+	s.mux.Handle("POST /api/login/certificate", s.rateLimit(http.HandlerFunc(s.certificateLogin))) // public: the certificate is the authentication (PAMv2's Phase 19)
+	s.mux.Handle("GET /api/banner", s.rateLimit(http.HandlerFunc(s.getBanner)))                    // public: the login banner is shown BEFORE authentication (Phase 276)
 	s.mux.Handle("POST /api/logout", s.authenticated(s.logout))
 	s.mux.Handle("GET /api/auth/oidc/start", s.rateLimit(http.HandlerFunc(s.oidcStart)))
 	s.mux.Handle("GET /api/auth/oidc/callback", s.rateLimit(http.HandlerFunc(s.oidcCallback)))

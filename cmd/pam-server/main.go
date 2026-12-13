@@ -47,6 +47,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditfwd"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/banner"
+	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/config"
 	"github.com/morandeirachema/pamv2/internal/conjur"
@@ -1440,6 +1441,15 @@ func run() error {
 		agents = &agentsMount{}
 		agentsHTTP = agents
 	}
+	// Sign-in by client certificate (PAMv2's Phase 19): with no client CA
+	// named, no client is ever asked for a certificate.
+	var clientCert *clientcert.Verifier
+	if cfg.ClientCAFile != "" {
+		if clientCert, err = clientcert.New(cfg.ClientCAFile, cfg.ClientCRLFile, cfg.ClientCertName); err != nil {
+			return err
+		}
+		log.Info("client certificates sign people in", "crl", cfg.ClientCRLFile != "", "name", cfg.ClientCertName, "second_factor", cfg.ClientCertMFA, "header", cfg.ClientCertHeader != "")
+	}
 	handler, err := api.New(st, v, resolver, authn, api.Options{
 		Sessions:                sessions,
 		Live:                    liveHub,
@@ -1547,6 +1557,9 @@ func run() error {
 		PostureAttestor:           postureAttestor,
 		OnCallAttestor:            oncallAttestor,
 		DeviceHeader:              cfg.DeviceHeader,
+		ClientCert:                clientCert,
+		ClientCertHeader:          cfg.ClientCertHeader,
+		ClientCertMFA:             cfg.ClientCertMFA,
 		Analytics:                 analyticsEngine,
 		AnalyticsWindow:           cfg.AnalyticsWindow,
 		AnalyticsAutoKill:         cfg.AnalyticsAutoKill,
@@ -1663,7 +1676,8 @@ func run() error {
 			return program.Run(ctx, agentCfg, program.Options{
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
-				Trail: trailSigners, SIEM: stream, Mount: agents.set, CommandAllow: cmdAllowGuard,
+				CertificateStill: handler.CertificateStill,
+				Trail:            trailSigners, SIEM: stream, Mount: agents.set, CommandAllow: cmdAllowGuard,
 				LoginIdle: time.Duration(cfg.LoginIdleMin) * time.Minute,
 				// One engine scores people and agents (PAMv2's Phase 13).
 				RiskEngine:     analyticsEngine,
@@ -1870,7 +1884,7 @@ func run() error {
 		serveProxy(ctx, "sql server proxy", func(ctx context.Context) error { return mx.ListenAndServe(ctx, cfg.MSSQLAddr) }, mssqlProxyDone, errc, log)
 	}
 
-	return serveAndShutDown(ctx, stop, cfg, handler, log, errc, []proxyDrain{
+	return serveAndShutDown(ctx, stop, cfg, handler, clientCert, log, errc, []proxyDrain{
 		{"ssh proxy", proxyDone},
 		{"database proxy", dbProxyDone},
 		{"sql server proxy", mssqlProxyDone},
@@ -1909,6 +1923,7 @@ func takeShared(a *agentconfig.Config, s *config.Config) {
 	a.SSHKnownHosts, a.TLSCert, a.TLSKey = s.SSHKnownHosts, s.TLSCert, s.TLSKey
 	a.TrustedProxyHops, a.UserTokenTTL = s.TrustedProxyHops, s.UserTokenTTL
 	a.AlertWebhookSecret, a.APIKeyMode = s.AlertWebhookSecret, s.APIKeyMode
+	a.ClientCertHeader = s.ClientCertHeader // PAMv2's Phase 19
 }
 
 // serveProxy runs one session listener until ctx ends, closing done when it
@@ -1948,7 +1963,7 @@ type proxyDrain struct {
 // near-identical blocks — the shape that loses a listener the day a fourth is
 // added, which is the same hazard the two database proxies carry and now have a
 // test for.
-func serveAndShutDown(ctx context.Context, stop func(), cfg *config.Config, handler http.Handler,
+func serveAndShutDown(ctx context.Context, stop func(), cfg *config.Config, handler http.Handler, clientCert *clientcert.Verifier,
 	log *slog.Logger, errc chan error, drains []proxyDrain) error {
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -1968,6 +1983,12 @@ func serveAndShutDown(ctx context.Context, stop func(), cfg *config.Config, hand
 	}
 	if tlsEnabled {
 		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		if clientCert != nil {
+			// Asked for, never required: a person without one signs in as
+			// before. What one presents is verified again, CRL included, at
+			// every request that relies on it.
+			srv.TLSConfig.ClientAuth, srv.TLSConfig.ClientCAs = tls.VerifyClientCertIfGiven, clientCert.Pool()
+		}
 	} else {
 		log.Warn("serving the API/portal over PLAINTEXT HTTP; set PAM_TLS_CERT/KEY or PAM_REQUIRE_HTTPS, or terminate TLS at a trusted proxy")
 	}

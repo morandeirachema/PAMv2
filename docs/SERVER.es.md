@@ -485,9 +485,9 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   ventana de re-solicitud de MFA (fase 12 de PAMv2); y la autorización por
   grupos del directorio (fase 16); y la búsqueda de sesiones por metadatos
   (fase 17); y una cuenta compartida por muchos objetivos, guardada una vez y
-  rotada una vez en su origen (fase 18). Abiertos: acceso con certificado
-  X.509, el descubrimiento programado desde el directorio, avisar a todos los
-  aprobadores y rlogin.
+  rotada una vez en su origen (fase 18); y el acceso con certificado X.509 de
+  cliente, para personas y para agentes (fase 19). Abiertos: el descubrimiento
+  programado desde el directorio, avisar a todos los aprobadores y rlogin.
 - **[Nivel 10](SERVER.md#tier-10--wallix-bastion-12--access-manager-training-material-pass-2026-09-22)** (material de formación de WALLIX Bastion 12):
   las doce primeras filas entregadas (269–283, ver la sección *Pasada de
   paridad con WALLIX* más arriba). Abiertos: el **depósito cifrado de

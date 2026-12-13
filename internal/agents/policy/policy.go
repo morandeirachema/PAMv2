@@ -179,8 +179,10 @@ type Caller struct {
 	// Proven says the request carried a good proof of possession of the key
 	// its credential is bound to (Phase 65): caller.proof is "dpop" then and
 	// "none" otherwise, always present, so a rule can insist on a credential
-	// that is not a bearer.
+	// that is not a bearer. Proof names how (PAMv2's Phase 19): "mtls" for
+	// an X.509-SVID presented at the handshake; "" reads as "dpop".
 	Proven bool
+	Proof  string
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
@@ -215,10 +217,13 @@ func (c Caller) attr(field string) (string, bool) {
 	case "run_tainted":
 		return strconv.FormatBool(c.RunTainted), true
 	case "proof":
-		if c.Proven {
-			return "dpop", true
+		switch {
+		case !c.Proven:
+			return "none", true
+		case c.Proof != "":
+			return c.Proof, true
 		}
-		return "none", true
+		return "dpop", true
 	}
 	return "", false
 }

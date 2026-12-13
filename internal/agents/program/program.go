@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -118,6 +119,10 @@ type Options struct {
 	// ServerDoor, when set, is the server's own door for an agent onto its
 	// inventory: pam-server gives it (PAMv2's Phase 5, step 3).
 	ServerDoor api.ServerDoor
+	// CertificateStill is the server's check that a request presents the
+	// certificate a person signed in with, still good (PAMv2's Phase 19);
+	// nil refuses such a sign-in at this program's console.
+	CertificateStill func(r *http.Request, sha256 string) error
 	// Inventory, when set, is the server's store, where this program's
 	// targets, credentials and grants are in pam-server (PAMv2's Phase 5,
 	// step 5c): on PostgreSQL they move there at the first start
@@ -245,7 +250,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, CertificateStill: o.CertificateStill, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, ClientCertHeader: cfg.ClientCertHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {
@@ -423,7 +428,9 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 			issuerSet.Store(jv.RequireAudience(cfg.OAuthResource))
 			get := func() *jwtid.Verifier { return issuerSet.Load() }
 			opts.Issuers = get
-			opts.Agents = agentid.Chain(static, agentid.NewJWTVerifier(get, st))
+			workloads := agentid.NewJWTVerifier(get, st)
+			opts.Agents = agentid.Chain(static, workloads)
+			opts.AgentCerts = workloads.VerifyX509 // X.509-SVIDs (PAMv2's Phase 19)
 			log.Info("agent issuers loaded", "file", cfg.AgentIssuersFile, "issuers", jv.Len())
 		}
 		if cfg.K8sDiscoveryOn() {
@@ -742,6 +749,17 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	// listener's; this one is the agents' door.
 	o.Mount(srv.Handler())
 	httpSrv := newHTTPServer(cfg.ListenAddr, srv.MCPHandler())
+	// The agents' door asks a client for a certificate only while an issuer
+	// takes X.509-SVIDs (PAMv2's Phase 19), read at each handshake, so a
+	// reloaded issuers file decides the next one. Requested, never required,
+	// and verified by the bundle in agentAuth: the handshake proves the key.
+	httpSrv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		c := &tls.Config{MinVersion: tls.VersionTLS12}
+		if v := issuerSet.Load(); v != nil && v.AcceptsX509() {
+			c.ClientAuth = tls.RequestClientCert
+		}
+		return c, nil
+	}}
 	errc := make(chan error, 2)
 	serve := func(name string, s *http.Server) {
 		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())

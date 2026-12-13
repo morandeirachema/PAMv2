@@ -2885,9 +2885,9 @@ func (s *PGStore) GetBrokerAuditHead(ctx context.Context) (*store.BrokerAuditEve
 // CreateSession inserts a session, populating its ID and CreatedAt.
 func (s *PGStore) CreateSession(ctx context.Context, sess *store.Session) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO sessions (username, role, roles, scope, token_hash, expires_at, target_id, remote, user_agent, groups)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, created_at`,
-		sess.Username, sess.Role, sess.Roles, sess.Scope, sess.TokenHash, sess.ExpiresAt, sess.TargetID, sess.Remote, sess.UserAgent, nonNilStrings(sess.Groups),
+		`INSERT INTO sessions (username, role, roles, scope, token_hash, expires_at, target_id, remote, user_agent, groups, cert_sha256)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, created_at`,
+		sess.Username, sess.Role, sess.Roles, sess.Scope, sess.TokenHash, sess.ExpiresAt, sess.TargetID, sess.Remote, sess.UserAgent, nonNilStrings(sess.Groups), sess.CertSHA256,
 	).Scan(&sess.ID, &sess.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -3507,14 +3507,14 @@ func scanProbeRule(row pgx.CollectableRow) (store.ProbeRule, error) {
 // scanSession maps one result row into a store.Session.
 func scanSession(row pgx.CollectableRow) (store.Session, error) {
 	var s store.Session
-	err := row.Scan(&s.ID, &s.Username, &s.Role, &s.Roles, &s.Scope, &s.TokenHash, &s.CreatedAt, &s.ExpiresAt, &s.TargetID, &s.Remote, &s.UserAgent, &s.LastUsedAt, &s.Groups)
+	err := row.Scan(&s.ID, &s.Username, &s.Role, &s.Roles, &s.Scope, &s.TokenHash, &s.CreatedAt, &s.ExpiresAt, &s.TargetID, &s.Remote, &s.UserAgent, &s.LastUsedAt, &s.Groups, &s.CertSHA256)
 	return s, err
 }
 
 // sessionCols is the column list scanSession reads, in its order. One
 // definition, so a column added to the table cannot be selected in one query
 // and forgotten in another (Phase 294 added the last two).
-const sessionCols = `id, username, role, roles, scope, token_hash, created_at, expires_at, target_id, remote, user_agent, last_used_at, groups`
+const sessionCols = `id, username, role, roles, scope, token_hash, created_at, expires_at, target_id, remote, user_agent, last_used_at, groups, cert_sha256`
 
 // scanSetting maps one result row into a store.Setting.
 func scanSetting(row pgx.CollectableRow) (store.Setting, error) {

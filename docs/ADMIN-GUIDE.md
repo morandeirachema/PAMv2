@@ -435,6 +435,11 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_SLACK_WEBHOOK_URL` | | (off) | Incoming webhook a `slack-notify` call posts an interactive Approve/Deny access-request message to. Must be set together with `PAM_SLACK_SIGNING_SECRET`. See §7. |
 | `PAM_SLACK_SIGNING_SECRET` | | (off) | Verifies a Slack interactivity callback really came from Slack (v0 request signing) — the only authentication `POST /api/slack/interactivity` has. See §7. |
 | `PAM_DEVICE_HEADER` | | (off) | Name of an HTTP header a trusted reverse proxy injects with a terminated client certificate's fingerprint; once set, a user with an enrolled `device_fingerprint` must present a matching value. See §7. |
+| `PAM_CLIENT_CA_FILE` | | (off) | PEM bundle of the CAs that issue people's client certificates (PAMv2's Phase 19). Set, the TLS listener asks a client for a certificate (never requires one) and `POST /api/login/certificate` signs its person in; unset, no client is asked. Needs `PAM_TLS_CERT`/`PAM_TLS_KEY`, or `PAM_CLIENT_CERT_HEADER` behind a trusted proxy |
+| `PAM_CLIENT_CRL_FILE` | | (off) | A CRL (PEM or DER) signed by a client CA, re-read whenever the file changes: a certificate it revokes is refused at its next request. A CRL that cannot be read, or is past its `NextUpdate`, refuses every certificate |
+| `PAM_CLIENT_CERT_NAME` | | `cn` | What names the person: `cn` (the subject's common name), `email` (the first rfc822Name SAN) or `dns` (the first dNSName SAN), in the one spelling |
+| `PAM_CLIENT_CERT_MFA` | | `false` | The certificate is also the second factor: a person with a confirmed TOTP is not asked for a code when signing in with it |
+| `PAM_CLIENT_CERT_HEADER` | | (off) | Header a TLS-terminating proxy forwards the client certificate in, as URL-escaped PEM (nginx's `$ssl_client_escaped_cert`); read only with `PAM_TRUSTED_PROXY_HOPS` above 0, at the server's API and the agents' door, and the certificate is verified either way |
 | `PAM_VENDOR_SWEEP_INTERVAL_MIN` | | `0` (off) | How often the sweeper cuts a vendor's **live** session once its contract grant's window closes (`vendor.session_expired`), so access ends with the contract rather than at the next connect. |
 | `PAM_OT_AIRGAP` | | `false` | Air-gapped sites. Forces the no-op alerter **and refuses to start** alongside anything that would call out of the enclave — the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook and the report digest (for SAML, use `PAM_SAML_IDP_METADATA_FILE` inside the enclave), each unless named in `PAM_OT_AIRGAP_ALLOW` — and rejects `PAM_KEK_PROVIDER=aws-kms` and `PAM_ENTRA_TENANT_ID` outright. It is a fail-closed startup gate, not a mute switch. |
 | `PAM_OT_AIRGAP_ALLOW` | | — | Comma-separated variable names you certify resolve **inside** the enclave, re-permitting them under air-gap. Without this the gate has no escape hatch, which is why an air-gapped site with an internal SIEM could not start. |
@@ -2608,6 +2613,29 @@ the session proxies are wire-protocol listeners with no HTTP layer for a
 reverse proxy to inject a header into, a permanent limitation of the
 approach, not a missing feature. Posture has no such gap: it covers the
 session proxies too.
+
+**Signing in with a client certificate** (PAMv2's Phase 19). A person with a
+smart card or a certificate from your CA signs in with it: name the CAs in
+`PAM_CLIENT_CA_FILE` (and a CRL in `PAM_CLIENT_CRL_FILE`), and the server's own
+TLS listener asks each client for a certificate; it never requires one, and
+with no CA named it asks nobody. `POST /api/login/certificate` (no body, or
+`{"otp"}`) then signs in the person the certificate names
+(`PAM_CLIENT_CERT_NAME`: the common name, the e-mail or the DNS SAN, in the
+one spelling). The person must have a row: the certificate confers no role.
+It is one more sign-in source, with the same second half: a locked or
+deactivated person gets no session, and their IP allowlist and device
+binding hold at every request. A person with a confirmed second factor is
+asked for it too, unless `PAM_CLIENT_CERT_MFA` says the certificate is the
+second factor. The session lasts no longer than the certificate, and is bound
+to it: **every request of it presents that certificate again**, checked
+against the CA, its expiry and the CRL as the file stands, so a revocation
+ends it at the next request (`authz.denied reason:certificate-revoked`). The
+SSH and database proxies cannot see a certificate and refuse such a session's
+token; sign in with a password or SSO for a brokered session, or use the
+in-portal terminal and viewer, which are HTTP and see it. Behind a proxy that
+terminates TLS, `PAM_CLIENT_CERT_HEADER` names the header it forwards the
+certificate in, read only with `PAM_TRUSTED_PROXY_HOPS` above 0; strip any
+client-supplied copy at that proxy.
 
 Break-glass is exempt from both, like every other admission gate. Neither
 check ever applies to an AI agent's tool calls (§7's "AI agents: the agent
@@ -6332,6 +6360,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 19: *Signing in with a client certificate* (`PAM_CLIENT_CA_FILE`, `PAM_CLIENT_CRL_FILE`, `PAM_CLIENT_CERT_NAME`, `PAM_CLIENT_CERT_MFA`, `PAM_CLIENT_CERT_HEADER`, `POST /api/login/certificate`). |
 | 2026-12-13 | Phases 16 to 18: groups as grant subjects (§7.3); searching what happened, and retention behind a signed anchor; one account, many targets (*One account, many targets: shared accounts*, `/api/shared-accounts`, `/api/credential-groups/{id}/share`, menu 50). |
 | 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |
 | 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |

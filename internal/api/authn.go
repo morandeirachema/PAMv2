@@ -379,6 +379,13 @@ func (s *Server) issueSessionTTL(ctx context.Context, p *auth.Principal, scope s
 // issueSessionBound is issueSessionTTL for a session bound to one target — a
 // session-MFA ticket (Phase 244) — with targetID nil for every other kind.
 func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope string, ttl time.Duration, targetID *int64) (string, store.Session, error) {
+	return s.issueSessionWith(ctx, p, scope, ttl, targetID, "")
+}
+
+// issueSessionWith is issueSessionBound with the fingerprint of the client
+// certificate a sign-in by certificate was made with (PAMv2's Phase 19), ""
+// for every other sign-in.
+func (s *Server) issueSessionWith(ctx context.Context, p *auth.Principal, scope string, ttl time.Duration, targetID *int64, certSHA256 string) (string, store.Session, error) {
 	// A locked identity (Phase 242) gets no session at all, whichever door it
 	// came through — an SSO login for a locked local row is refused here,
 	// audited as a failed login, rather than minting a token the resolver
@@ -416,7 +423,8 @@ func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope
 		TargetID:  targetID,
 		// The groups the sign-in asserted (PAMv2's Phase 16), read at every
 		// use of this session for grants that name a group.
-		Groups: auth.CanonicalGroups(p.Groups),
+		Groups:     auth.CanonicalGroups(p.Groups),
+		CertSHA256: certSHA256,
 	}
 	// Where this login came from (Phase 294), so its owner can tell it from
 	// their other ones in a list. Informational only.

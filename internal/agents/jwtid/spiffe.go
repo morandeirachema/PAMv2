@@ -19,10 +19,18 @@ import (
 // SPIFFE is an issuer's trust domain (the name alone: `example.org`).
 type SPIFFE struct {
 	TrustDomain string `yaml:"trust_domain"`
+	// X509 has the agents' door take X.509-SVIDs of this trust domain too
+	// (PAMv2's Phase 19): an agent presents one as its TLS client certificate,
+	// verified by the bundle's `x509-svid` authorities, bound as a JWT-SVID
+	// with the same SPIFFE ID is, and recorded as proof:mtls.
+	X509 bool `yaml:"x509"`
 }
 
 // useJWTSVID is the `use` of a bundle key that verifies JWT-SVIDs.
 const useJWTSVID = "jwt-svid"
+
+// useX509SVID is the `use` of a bundle key that is an X.509 authority.
+const useX509SVID = "x509-svid"
 
 const (
 	// A bundle's refresh hint is honoured between these: never so often that

@@ -91,6 +91,12 @@ type Identity struct {
 	ProofRequired bool
 	ProofJKT      string
 	Proven        bool
+	// ProofMethod is how the credential was proven when Proven: "dpop" (a
+	// proof of the key its token or registration names, Phase 65) or "mtls"
+	// (an X.509-SVID presented as the TLS client certificate, PAMv2's Phase
+	// 19, whose key the handshake proved). "" reads as "dpop" for a proven
+	// identity, as every row before it did.
+	ProofMethod string
 	// Token names the token a KindJWT identity was verified from (Phase 55):
 	// its issuer and `jti`, or the SHA-256 of the token when it carries no
 	// `jti`. "" for a static key and a delegated bearer. A modern MCP request
@@ -222,3 +228,21 @@ func itoa(n int64) string {
 	}
 	return string(b[i:])
 }
+
+// Proof is how the identity proved its credential, as rows and policy name
+// it: "dpop", "mtls", or "" when it proved nothing.
+func (id *Identity) Proof() string {
+	switch {
+	case id == nil || !id.Proven:
+		return ""
+	case id.ProofMethod == "":
+		return ProofDPoP
+	}
+	return id.ProofMethod
+}
+
+// The ways an identity proves its credential.
+const (
+	ProofDPoP = "dpop"
+	ProofMTLS = "mtls"
+)

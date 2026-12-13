@@ -72,6 +72,10 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		"PAM_LISTEN_ADDR":          " 127.0.0.1:18080 ",
 		"PAM_ALERT_WEBHOOK_SECRET": " shh\n",
 		"PAM_API_KEY_MODE":         " Always\n",
+		// Behind a trusted hop (above), a forwarded certificate's header,
+		// which the server reads only with a client CA (PAMv2's Phase 19).
+		"PAM_CLIENT_CERT_HEADER": " X-Client-Cert ",
+		"PAM_CLIENT_CA_FILE":     "/etc/pam/client-ca.pem", // only named: the configuration does not read it
 	} {
 		t.Setenv(k, v)
 	}
@@ -88,6 +92,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		"PAM_API_KEY":              {cfg.APIKey, a.APIKey},
 		"PAM_API_KEY_MODE":         {cfg.APIKeyMode, a.APIKeyMode},
 		"PAM_AUDIT_HMAC_KEY":       {cfg.AuditHMACKey, a.AuditHMACKey},
+		"PAM_CLIENT_CERT_HEADER":   {cfg.ClientCertHeader, a.ClientCertHeader},
 		"PAM_COMMAND_DENY_FILE":    {cfg.CommandDenyFile, a.CommandDenyFile},
 		"PAM_DATABASE_URL":         {cfg.DatabaseURL, a.DatabaseURL},
 		"PAM_DEVICE_HEADER":        {cfg.DeviceHeader, a.DeviceHeader},

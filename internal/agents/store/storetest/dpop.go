@@ -68,10 +68,17 @@ func testProofs(t *testing.T, st store.Store) {
 			t.Fatalf("parked call %s read back as proven %v", id, got.Proven)
 		}
 	}
+	// And how (PAMv2's Phase 19): an X.509-SVID's handshake is mtls.
+	mtls := &store.ParkedCall{CallID: "p-mtls", Agent: "prover", Owner: "alice", KeyID: k.ID, Subject: "agent-key:1", Tool: "ssh_exec", Args: []byte(`{}`),
+		Approvers: []string{"sre"}, JTI: "j-p-mtls", RequestedAt: now, ExpiresAt: now.Add(time.Minute), Proven: true, Proof: "mtls"}
+	must(t, st.CreateParkedCall(ctx, mtls))
+	if got, err := st.GetParkedCall(ctx, "p-mtls"); err != nil || !got.Proven || got.Proof != "mtls" {
+		t.Fatalf("a parked call proven by mtls: %+v %v", got, err)
+	}
 	live, err := st.ListParkedCalls(ctx, now)
 	must(t, err)
 	for _, p := range live {
-		if p.Proven != (p.CallID == "p-proven") {
+		if p.Proven != (p.CallID == "p-proven" || p.CallID == "p-mtls") {
 			t.Fatalf("listed parked call %s: proven %v", p.CallID, p.Proven)
 		}
 	}

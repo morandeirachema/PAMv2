@@ -703,6 +703,9 @@ type ParkedCall struct {
 	// key its credential is bound to (Phase 65): policy, asked again when
 	// the call is decided, reads caller.proof as it was.
 	Proven bool `json:"proven,omitempty"`
+	// Proof is how it was proven (PAMv2's Phase 19): "mtls" for an
+	// X.509-SVID; "" reads as "dpop", as every call parked before did.
+	Proof string `json:"proof,omitempty"`
 	// ToolVersion is the version of the tool the call was asked against
 	// (gap G71): an upstream tool's pin hash, "" for a native tool and for a
 	// row from before. A tool re-pinned since refuses the decision.

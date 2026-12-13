@@ -282,10 +282,13 @@ type issuerState struct {
 	cfg    Issuer
 	client *http.Client
 	// signin is the sign-in client (Phase 52), nil without `signin:`.
-	signin      *SignInClient
-	keys        map[string]crypto.PublicKey // by kid; "" when the JWKS names none
-	lastRefresh time.Time                   // the last fetch attempt, successful or not
-	fetchedAt   time.Time                   // the last fetch that succeeded (gap G74)
+	signin *SignInClient
+	keys   map[string]crypto.PublicKey // by kid; "" when the JWKS names none
+	// authorities are a SPIFFE bundle's X.509 authorities (PAMv2's Phase
+	// 19), read with its keys; used only for an issuer declared x509.
+	authorities []*x509.Certificate
+	lastRefresh time.Time // the last fetch attempt, successful or not
+	fetchedAt   time.Time // the last fetch that succeeded (gap G74)
 	// maxAge is how long the keys fetched last serve (zero: keyMaxAge). A
 	// SPIFFE bundle says how often to read it again (Phase 62).
 	maxAge time.Duration
@@ -348,8 +351,8 @@ func New(issuers []Issuer) (*Verifier, error) {
 			if err != nil {
 				return nil, fmt.Errorf("jwtid: issuer %q: %w", is.Issuer, err)
 			}
-			keys, _, err := parseJWKS(raw, is.SPIFFE != nil)
-			if err == nil && len(keys) == 0 {
+			keys, auths, _, err := parseJWKS(raw, is.SPIFFE != nil)
+			if err == nil && len(keys) == 0 && len(auths) == 0 {
 				// A verifier with no keys accepts nothing, and would do so
 				// silently: a file is checked now, where it is loud.
 				err = errors.New("jwks: no usable signing key")
@@ -357,7 +360,7 @@ func New(issuers []Issuer) (*Verifier, error) {
 			if err != nil {
 				return nil, fmt.Errorf("jwtid: issuer %q: jwks_file: %w", is.Issuer, err)
 			}
-			st.keys = keys
+			st.keys, st.authorities = keys, auths
 		} else {
 			st.client = web
 		}
@@ -1022,7 +1025,7 @@ func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (cry
 	}
 	st.lastRefresh = now
 	v.mu.Unlock()
-	keys, hint, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL, st.cfg.SPIFFE != nil)
+	keys, auths, hint, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL, st.cfg.SPIFFE != nil)
 	if err != nil {
 		if ok {
 			// The issuer's key set cannot be read: the keys it published last
@@ -1035,7 +1038,7 @@ func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (cry
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	st.keys, st.fetchedAt, st.maxAge = keys, v.now(), hint
+	st.keys, st.authorities, st.fetchedAt, st.maxAge = keys, auths, v.now(), hint
 	if k, ok := lookup(st.keys, kid); ok {
 		return k, nil
 	}
@@ -1162,28 +1165,31 @@ type jwk struct {
 	Crv string `json:"crv"`
 	X   string `json:"x"`
 	Y   string `json:"y"`
+	// X5C is a key's certificate chain (RFC 7517 §4.7): what a SPIFFE
+	// bundle's `x509-svid` authority is (PAMv2's Phase 19).
+	X5C []string `json:"x5c"`
 }
 
-func fetchJWKS(ctx context.Context, c *http.Client, rawURL string, bundle bool) (map[string]crypto.PublicKey, time.Duration, error) {
+func fetchJWKS(ctx context.Context, c *http.Client, rawURL string, bundle bool) (map[string]crypto.PublicKey, []*x509.Certificate, time.Duration, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("jwks: HTTP %d", resp.StatusCode)
+		return nil, nil, 0, fmt.Errorf("jwks: HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBytes+1))
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	if len(body) > maxJWKSBytes {
-		return nil, 0, errors.New("jwks: body over 1 MiB")
+		return nil, nil, 0, errors.New("jwks: body over 1 MiB")
 	}
 	return parseJWKS(body, bundle)
 }
@@ -1202,16 +1208,36 @@ func fetchJWKS(ctx context.Context, c *http.Client, rawURL string, bundle bool) 
 // none). Without it a `jwt-svid` key is skipped like any key not for
 // signatures: a bundle's keys verify nothing for an issuer not declared
 // `spiffe:`.
-func parseJWKS(raw []byte, bundle bool) (map[string]crypto.PublicKey, time.Duration, error) {
+//
+// A bundle's `x509-svid` keys are its trust domain's X.509 authorities
+// (PAMv2's Phase 19): each one's first `x5c` certificate is returned, for an
+// issuer that also takes X.509-SVIDs; a JWK Set that is not a bundle has none.
+func parseJWKS(raw []byte, bundle bool) (map[string]crypto.PublicKey, []*x509.Certificate, time.Duration, error) {
 	var set struct {
 		Keys []jwk           `json:"keys"`
 		Hint json.RawMessage `json:"spiffe_refresh_hint"`
 	}
 	if err := json.Unmarshal(raw, &set); err != nil {
-		return nil, 0, fmt.Errorf("jwks: %w", err)
+		return nil, nil, 0, fmt.Errorf("jwks: %w", err)
 	}
 	out := map[string]crypto.PublicKey{}
+	var auths []*x509.Certificate
 	for _, k := range set.Keys {
+		if bundle && k.Use == useX509SVID {
+			if len(k.X5C) == 0 {
+				continue
+			}
+			der, err := base64.StdEncoding.DecodeString(k.X5C[0])
+			if err != nil {
+				return nil, nil, 0, fmt.Errorf("jwks: an x509-svid authority: %w", err)
+			}
+			c, err := x509.ParseCertificate(der)
+			if err != nil {
+				return nil, nil, 0, fmt.Errorf("jwks: an x509-svid authority: %w", err)
+			}
+			auths = append(auths, c)
+			continue
+		}
 		if bundle {
 			if k.Use != useJWTSVID || k.Kid == "" {
 				continue
@@ -1221,13 +1247,13 @@ func parseJWKS(raw []byte, bundle bool) (map[string]crypto.PublicKey, time.Durat
 		}
 		pub, err := publicKey(k)
 		if err != nil {
-			return nil, 0, fmt.Errorf("jwks: key %q: %w", k.Kid, err)
+			return nil, nil, 0, fmt.Errorf("jwks: key %q: %w", k.Kid, err)
 		}
 		if pub == nil {
 			continue
 		}
 		if _, dup := out[k.Kid]; dup {
-			return nil, 0, fmt.Errorf("jwks: key id %q listed twice", k.Kid)
+			return nil, nil, 0, fmt.Errorf("jwks: key id %q listed twice", k.Kid)
 		}
 		out[k.Kid] = pub
 	}
@@ -1235,7 +1261,7 @@ func parseJWKS(raw []byte, bundle bool) (map[string]crypto.PublicKey, time.Durat
 	if bundle {
 		hint = refreshHint(set.Hint)
 	}
-	return out, hint, nil
+	return out, auths, hint, nil
 }
 
 func publicKey(k jwk) (crypto.PublicKey, error) {

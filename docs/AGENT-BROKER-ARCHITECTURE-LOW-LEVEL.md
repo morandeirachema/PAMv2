@@ -2262,8 +2262,9 @@ alerted, one a minute per agent through `proofMemo`). `agentRequest.DPoP` and
 when the trail is down) share `agentDPoP.resolve`: a key agent that is `required` names a key
 (`jwk` or `jkt`), an agent bound to an issuer names none. `SweepProofs`.
 
-**Policy and the record.** `policy.Caller.Proven` → `caller.proof` (`dpop`/`none`);
-`broker.userField` appends ` proof:dpop`; `ParkedCall.Proven` carries it to `identityOf`, so
+**Policy and the record.** `policy.Caller.Proven` and `Proof` → `caller.proof`
+(`dpop`/`mtls`/`none`, `mtls` since PAMv2's Phase 19); `broker.userField` appends
+` proof:` and `Identity.Proof()`; `ParkedCall.Proven` and `Proof` carry it to `identityOf`, so
 `refusedNow` judges the caller as it asked; `evaluatePolicy` takes `proof`; `rehearse` reads
 `proof:` from each row.
 
@@ -2550,7 +2551,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `user.subject_proven` | actor is the human who proved; `user:`, `id:`, `binding:`, `issuer:`, `subject:` (quoted, bounded), `outcome:created|upgraded|again|replaced`, `via:signin`, and for a replacement `replaced_user:` and `replaced_binding_by:`. Written through `mustAudit` after the store's change, which `RestoreUserSubject` undoes when the trail is down. OCSF API Activity, Update |
 | `signin.refused` | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, and `issuer: …`, quoted, bounded, never the code or a token). An OCSF finding |
 | `auth.denied` | a request refused for a missing capability |
-| `broker.tool_call.requested` | every row of a call made with a proof of possession ends its caller fields with `proof:dpop`; every `broker.*` row of a call made for a human carries `user:`, followed by `actors:` (the token's earlier actors, a quoted JSON list, most recent first) when the token named any; so does every trail row written under the agent. This row is chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or a modern request's `run.…`), `client:` |
+| `broker.tool_call.requested` | every row of a call made with a proof of possession ends its caller fields with `proof:dpop`, or `proof:mtls` for an X.509-SVID (PAMv2's Phase 19); every `broker.*` row of a call made for a human carries `user:`, followed by `actors:` (the token's earlier actors, a quoted JSON list, most recent first) when the token named any; so does every trail row written under the agent. This row is chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or a modern request's `run.…`), `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and,, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.plan.ended` | chain and trail, actor is the agent: an approved plan its agent ended with its resume token (`withdraw_call`); `plan:`, `purpose:` (quoted, bounded), `unspent:` (steps that needed a human and did not run), the actor chain, `user:`, `session:`. Every row of a call that spent a step carries `plan:"<plan>#<step>"` beside `approver:` |
@@ -3164,6 +3165,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 19: `jwtid.SPIFFE.X509`, a bundle's `x509-svid` authorities (`x5c`) kept beside its JWT keys, `Verifier.VerifyX509SVID` and `AcceptsX509`; `agentid.JWTVerifier.VerifyX509` (`KindX509`, `ProofMTLS`), `Identity.ProofMethod` and `Proof()`; `api.Options.AgentCerts` and `ClientCertHeader`, `agentAuth`'s certificate path and `serveAgent`; the door's `GetConfigForClient` asks for a certificate only while an issuer takes X.509-SVIDs; `parked_calls.proof` (migration 0058); `proof:mtls` on rows, `caller.proof: mtls`; `Options.CertificateStill` holds a person's certificate sign-in at the console. |
 | 2026-12-13 | Phase 18: `Credential.SharedAccountID` from the server's inventory, `store.SecretAAD` in every tool that opens a credential and in the rotation, and `rotatable` refuses a shared account's attachment (it rotates at its home, in the server). |
 | 2026-12-13 | Phase 15: `-carry-chain-key` and `audit_hmac_key_before`, the chain from before a move beside a server verified under it (`beforeChainKey`). |
 | 2026-12-12 | Phase 15's runs: the one inventory admits exactly `store.CredKinds`, which `k8s_token_request` had been missing from, and `storetest` creates one credential of every kind over every store. |

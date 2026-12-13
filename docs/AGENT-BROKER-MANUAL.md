@@ -165,6 +165,7 @@ a missing required variable stops the server with a message naming the variable.
 | `PAM_AGENT_BROKER_LISTEN_ADDR` (with the server) | `:8081` | Read by `pam-server`, not here (since PAMv2's Phase 7 it serves `/mcp` alone; this program's console and API are `pam-server`'s `/agents/`): with this program's settings (and `PAM_POLICY_FILE`) in the server's environment, the server runs this program in its own process and it listens there instead of `PAM_LISTEN_ADDR`, which is the server's. There the inventory is the server's (PAMv2's Phase 5): this program's targets, credentials and grants are the server's rows, moved there at its first start on PostgreSQL; who reaches a target is the server's answer (a grant to the agent, subject type `agent`, or to the `agent` role); `ssh_exec` and `winrm_exec` run through the server's own agent tools; every other tool opens only what the server's gates admit, inside this program's policy and approvals. The server's own broker gave way to this program: its agents' keys join this program's. `pam-broker` alone refuses a database whose inventory moved (`deploy/UPGRADING.md` at the repository's root) |
 | `PAM_USER_TOKEN_TTL_HOURS` | `0` | How long a person's token works from when it is issued or rotated, as in the server; 0 = never expires |
 | `PAM_DEVICE_HEADER` | unset | The header your reverse proxy sets to the client certificate's fingerprint, as in the server: a person whose record binds a device is refused from any other. A person's IP allowlist is always checked |
+| `PAM_CLIENT_CERT_HEADER` | unset | The header a TLS-terminating proxy forwards an agent's X.509-SVID in (URL-escaped PEM, PAMv2's Phase 19), read only with `PAM_TRUSTED_PROXY_HOPS` above 0. A person's console sign-in by certificate is the server's (`PAM_CLIENT_CA_FILE`), and holds here at every request as it does there. |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
@@ -714,8 +715,8 @@ says which.
 **A SPIFFE trust domain by its bundle**. `spiffe: {trust_domain: …}` makes the
 issuer a trust domain: `jwks_url` is then its bundle endpoint (or `jwks_file` a bundle on
 disk), and you need no OIDC discovery provider in front of SPIRE. A bundle holds the domain's
-X.509 authorities beside its JWT ones; the agent broker takes only the keys whose `use` is `jwt-svid`
-and that carry a key id, and a bundle with none is refused at load. Its tokens are held to
+X.509 authorities beside its JWT ones; for tokens the agent broker takes only the keys whose `use` is `jwt-svid`
+and that carry a key id, and a bundle file with no authority at all is refused at load. Its tokens are held to
 what a JWT-SVID is: signed RS256 or ES256 (EdDSA is not a JWT-SVID algorithm), a key id in the
 header, and a `sub` that is a SPIFFE ID **of that trust domain**
 (`spiffe://prod.example.org/<path>`). A JWT-SVID need not carry `iss`: one without it is
@@ -726,6 +727,19 @@ five minutes. One trust domain is declared by one issuer, `spiffe:` cannot be co
 `delegation: user`, and an agent of such an issuer is bound to a SPIFFE ID of the domain or
 refused (`identity.subject`). A `jwt-svid` key in the key set of an issuer **not** declared
 `spiffe:` verifies nothing.
+
+**An X.509-SVID at the door** (PAMv2's Phase 19). `spiffe: {trust_domain: …, x509: true}`
+has the agents' door take the workload's X.509-SVID as its TLS client certificate, beside its
+JWT-SVIDs: a request with no `Authorization` header that presents one is verified by the
+bundle's `x509-svid` authorities (each key's `x5c`), held to what an X.509-SVID is (one SPIFFE
+ID of the domain as the one URI SAN, a leaf that is no CA, for client authentication), and
+bound to the agent bound to that SPIFFE ID, exactly as a JWT-SVID with it as `sub` would be;
+the bundle's revocations and the issuer's signals hold the same. The handshake proved the
+key, so every row of the call says `proof:mtls`, and policy reads `caller.proof` as `mtls`
+(`caller.identity_kind` is `x509`): a rule can keep a tool for workloads that hold their key.
+The door asks a client for a certificate only while some issuer is declared `x509`, read at
+each handshake; it needs `PAM_TLS_CERT`/`PAM_TLS_KEY`, or, behind a proxy that terminates
+TLS, `PAM_CLIENT_CERT_HEADER` with `PAM_TRUSTED_PROXY_HOPS` above 0.
 
 Then bind the agent. It gets no key; the response carries none:
 
@@ -1066,7 +1080,8 @@ and one alert a minute per agent. A valid credential arriving without its key is
 one looks like.
 
 What follows from a proof:
-- **Policy can insist on one**: `caller.proof` is `dpop` or `none`, always present.
+- **Policy can insist on one**: `caller.proof` is `dpop`, `mtls` (an X.509-SVID, PAMv2's
+  Phase 19) or `none`, always present.
   `when: { caller.proof: { not: dpop } }` with `effect: deny` keeps production for callers
   that hold their key.
 - **The record says it**: every row of a proven call carries `proof:dpop`. A parked call keeps
@@ -3809,6 +3824,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 19: an X.509-SVID at the door (`spiffe: {x509: true}`, `proof:mtls`, `caller.proof: mtls`, `caller.identity_kind: x509`), `PAM_CLIENT_CERT_HEADER`; a person's certificate sign-in holds at this console at every request. |
 | 2026-12-13 | PAMv2's Phase 16: a rule's `approvers:` is read in one spelling (lower-case, no surrounding spaces), as a person's groups are. |
 | 2026-12-13 | PAMv2's Phase 15: `-carry-chain-key`, before a database moves beside a server's. |
 | 2026-12-13 | PAMv2's Phase 14: `PAM_API_KEY_MODE` is read by the server too, one setting for both halves' doors. |

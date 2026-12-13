@@ -321,6 +321,12 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// lives in ONE place, auth.Principal.MayOpenSession, and this gate only maps
 	// its answer to a per-scope audit reason. A proxy serves no narrow scope
 	// at all, hence ScopeNone.
+	// 0. A sign-in by client certificate (PAMv2's Phase 19) is held to that
+	// certificate at every use, and no proxy sees one: it opens no brokered
+	// session, under the generic refusal of a token made for somewhere else.
+	if principal.CertSHA256 != "" {
+		return admitResult{outcome: admitDenied, gate: gateNarrowScope}
+	}
 	if !principal.MayOpenSession(req.serving) {
 		switch principal.NarrowScope() {
 		case auth.ScopeTunnelOnly:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"io"
 	"net/http"
 	"strings"
@@ -79,6 +80,21 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 		// A credential arrives as a bearer, or, when it is bound to a key,
 		// as DPoP with a proof beside it (Phase 65).
 		scheme, credential := credentialOf(r.Header.Get("Authorization"))
+		// No credential in a header: an X.509-SVID presented at the
+		// handshake (PAMv2's Phase 19), which the handshake proved.
+		if scheme == "" && s.opts.AgentCerts != nil {
+			if chain, _ := clientcert.FromRequest(r, s.opts.ClientCertHeader, s.opts.TrustedProxyHops > 0); len(chain) > 0 {
+				id, err := s.opts.AgentCerts(r.Context(), chain)
+				if err != nil {
+					s.opts.AuthFailures.Allow(ip)
+					w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
+					writeError(w, http.StatusUnauthorized, "unauthorized")
+					return
+				}
+				s.serveAgent(w, r, id, next)
+				return
+			}
+		}
 		if scheme == "" {
 			s.opts.AuthFailures.Allow(ip)
 			// The challenge names the resource metadata when OAuth is configured
@@ -111,6 +127,14 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		s.serveAgent(w, r, id, next)
+	}
+}
+
+// serveAgent serves an authenticated agent, while the people it acts for
+// can act.
+func (s *Server) serveAgent(w http.ResponseWriter, r *http.Request, id *agentid.Identity, next agentHandler) {
+	{
 		// An agent acts only while the people it acts for can (PAMv2's Phase
 		// 4): an owner the server deleted, deactivated or locked takes the
 		// agent with them, as a deletion here always did.

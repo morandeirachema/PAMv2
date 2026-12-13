@@ -436,7 +436,10 @@ func TestProofTravelsWithTheCall(t *testing.T) {
 	if v := evaluate(""); v["effect"] != "deny" {
 		t.Fatalf("what if, a bearer: %v", v)
 	}
-	h.want(h.do("POST", "/api/policy/evaluate", adminKey, map[string]any{"agent": "prover", "tool": "list_targets", "proof": "mtls"}, nil), 400)
+	// mtls is a proof since PAMv2's Phase 19 (an X.509-SVID); a word that is
+	// none is still refused.
+	h.want(h.do("POST", "/api/policy/evaluate", adminKey, map[string]any{"agent": "prover", "tool": "list_targets", "proof": "mtls"}, nil), 200)
+	h.want(h.do("POST", "/api/policy/evaluate", adminKey, map[string]any{"agent": "prover", "tool": "list_targets", "proof": "x509"}, nil), 400)
 	// The rehearsal judges a recorded call as proven when it was: a candidate
 	// that drops the condition on the proof changes nothing about it.
 	var sim struct{ Rows, Changed int }

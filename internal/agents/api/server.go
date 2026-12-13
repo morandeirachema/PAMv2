@@ -7,6 +7,7 @@ package api
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,7 +58,14 @@ type Options struct {
 	// Agents verifies agent bearers and Broker runs their calls. Both set turns
 	// the MCP front door on; the api registers its tools into Broker.Registry().
 	Agents agentid.Verifier
-	Broker *broker.Broker
+	// AgentCerts verifies an agent's X.509-SVID presented as its TLS client
+	// certificate (PAMv2's Phase 19), for a request that carries no
+	// Authorization; nil takes none.
+	AgentCerts func(ctx context.Context, chain []*x509.Certificate) (*agentid.Identity, error)
+	// ClientCertHeader names the header a TLS-terminating proxy forwards a
+	// client certificate in; read only with TrustedProxyHops above 0.
+	ClientCertHeader string
+	Broker           *broker.Broker
 	// Issuers returns the trusted token issuers for bound agents (Phase 26);
 	// nil, or a nil result, when PAM_AGENT_ISSUERS_FILE is unset. The registry
 	// binds an agent only to an issuer PAMvMCP is configured to trust.
@@ -134,6 +142,10 @@ type Options struct {
 	// 5): ssh_exec and winrm_exec hand it a target this program does not
 	// hold. Nil reaches this program's inventory only.
 	ServerDoor ServerDoor
+	// CertificateStill is the server's check that a request presents the
+	// client certificate a person signed in with, still good (PAMv2's Phase
+	// 19). A person signed in so is refused at this console without it.
+	CertificateStill func(r *http.Request, sha256 string) error
 	// UserTokenTTL is how long a person's token works from when it is issued
 	// or rotated here: the server's PAM_USER_TOKEN_TTL_HOURS (PAMv2's Phase
 	// 4). Zero never expires.
@@ -504,6 +516,10 @@ func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler 
 func (s *Server) passesSourceGates(w http.ResponseWriter, r *http.Request, p *auth.Principal, ip string) bool {
 	reason, msg := "", ""
 	switch {
+	case p.CertSHA256 != "" && (s.opts.CertificateStill == nil || s.opts.CertificateStill(r, p.CertSHA256) != nil):
+		// A sign-in by client certificate holds while that certificate is
+		// presented, still good, at every request (PAMv2's Phase 19).
+		reason, msg = "certificate-not-good", "the certificate this sign-in was made with is not presented, or is no longer good"
 	case !auth.IPAllowed(p.IPAllowlist, ip):
 		reason, msg = "source-ip-not-allowed", "your account may not connect from this network"
 	case s.opts.DeviceHeader != "" && p.DeviceFingerprint != "" && r.Header.Get(s.opts.DeviceHeader) != p.DeviceFingerprint:

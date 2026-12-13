@@ -832,6 +832,18 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 19: certificates at the door
+
+- **Nothing changes until you name a client CA.** With `PAM_CLIENT_CA_FILE` set, the TLS listener
+  asks each client for a certificate; a browser may then offer one it holds, and declining is
+  always possible. A deployment that terminates TLS at a proxy sets `PAM_CLIENT_CERT_HEADER` and
+  must strip any client-supplied copy there; the server reads it only with
+  `PAM_TRUSTED_PROXY_HOPS` above 0 and refuses to start otherwise.
+- **Migration 0096** adds `sessions.cert_sha256`; the agent broker's **migration 0058** adds
+  `parked_calls.proof`. Sessions and parked calls from before read as they did.
+- A policy that names `caller.proof` may now see `mtls`, from an issuer you declare
+  `spiffe: {x509: true}`; a rule written as `caller.proof: dpop` does not match it.
+
 ## Phase 18: one account, many targets
 
 - **Migration 0095** adds `shared_accounts` and a `shared_account_id` column to `credentials`.

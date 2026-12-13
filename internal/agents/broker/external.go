@@ -119,8 +119,8 @@ func (b *Broker) question(id *agentid.Identity, run, tool string, args Args, d p
 			own[k] = v
 		}
 	}
-	if id.Proven {
-		own["proof"] = "dpop"
+	if proof := id.Proof(); proof != "" {
+		own["proof"] = proof
 	}
 	r := authzen.Request{Subject: subject, Action: authzen.Action{Name: "tools/call"}, Resource: authzen.Entity{Type: "tool", ID: tool},
 		Context: map[string]any{"agent": id.AgentName, "pamvmcp": own}}

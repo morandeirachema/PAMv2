@@ -43,13 +43,13 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 18 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 19 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
   runs on real software as CI (an upgrade from the last release on every push), groups as grant
-  subjects, the record searched and kept, and one account for many targets. Phases 19 to 22 are
-  planned: four rows of the comparison with commercial PAM. The
+  subjects, the record searched and kept, one account for many targets, and certificates at the
+  door. Phases 20 to 22 are planned: three rows of the comparison with commercial PAM. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -294,7 +294,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | ✅ |
 | 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | ✅ |
 | 18 | **One account, many targets.** A shared account vaulted once and rotated once | ✅ |
-| 19 | **Certificates at the door.** A person's X.509 certificate at the console, an agent's X.509-SVID at `/mcp` | Planned |
+| 19 | **Certificates at the door.** A person's X.509 certificate at the console, an agent's X.509-SVID at `/mcp` | ✅ |
 | 20 | **Secrets that survive the PAM.** A scheduled escrow export sealed to a key PAMv2 does not hold | Planned |
 | 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | Planned |
 | 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | Planned |

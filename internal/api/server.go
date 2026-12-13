@@ -22,6 +22,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditchain/legacy"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/banner"
+	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/guacd"
 	"github.com/morandeirachema/pamv2/internal/icap"
@@ -483,6 +484,15 @@ type Options struct {
 	// injects with the terminated client certificate's fingerprint
 	// (Phase 133); empty disables device-identity checking entirely.
 	DeviceHeader string
+	// ClientCert (optional) verifies people's client certificates (PAMv2's
+	// Phase 19): POST /api/login/certificate signs a person in with one, and
+	// every request of that sign-in presents it again. nil: no certificate
+	// signs anyone in. ClientCertHeader names the header a trusted proxy
+	// forwards the certificate in (read only with TrustedProxyHops > 0);
+	// ClientCertMFA says the certificate is also the second factor.
+	ClientCert       *clientcert.Verifier
+	ClientCertHeader string
+	ClientCertMFA    bool
 	// Analytics (optional) enables privileged threat analytics (Phase 23): the
 	// GET /api/analytics/risk endpoint and, when AnalyticsInterval > 0, a
 	// background risk-scoring worker. nil disables both. AnalyticsWindow is how
@@ -641,6 +651,9 @@ type Server struct {
 	postureAttestor    *posture.Attestor
 	oncallAttestor     *oncall.Attestor
 	deviceHeader       string
+	clientCert         *clientcert.Verifier // PAMv2's Phase 19
+	clientCertHeader   string
+	clientCertMFA      bool
 	analytics          *analytics.Engine
 	analyticsWindow    time.Duration
 	analyticsCooldown  time.Duration
@@ -938,6 +951,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		postureAttestor:     opts.PostureAttestor,
 		oncallAttestor:      opts.OnCallAttestor,
 		deviceHeader:        opts.DeviceHeader,
+		clientCert:          opts.ClientCert,
+		clientCertHeader:    opts.ClientCertHeader,
+		clientCertMFA:       opts.ClientCertMFA,
 		analytics:           opts.Analytics,
 		analyticsWindow:     opts.AnalyticsWindow,
 		analyticsAutoKill:   opts.AnalyticsAutoKill,
@@ -1259,6 +1275,14 @@ func (s *Server) authzCore(cap auth.Capability, allowExtension bool, next http.H
 func (s *Server) sourceGates(ctx context.Context, p *auth.Principal, r *http.Request) (reason, msg string) {
 	if p.BreakGlass {
 		return "", ""
+	}
+	// A sign-in by client certificate (PAMv2's Phase 19) holds at every
+	// request only while that certificate is presented and still good: a
+	// revocation or an expiry ends it at the next request.
+	if p.CertSHA256 != "" {
+		if err := s.CertificateStill(r, p.CertSHA256); err != nil {
+			return clientcert.Reason(err), "the certificate this sign-in was made with is not presented, or is no longer good"
+		}
 	}
 	if !auth.IPAllowed(p.IPAllowlist, s.clientIP(r)) {
 		return "source-ip-not-allowed", "your account may not connect from this network"

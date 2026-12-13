@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–18 are shipped. Phases 19–22 are planned.**
+**Phases 0–19 are shipped. Phases 20–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1174,7 +1174,7 @@ equal by a credential group; the account itself is not modelled.
   `TestAGroupBecomesASharedAccount`, the store contract's `sharedAccountContract`,
   `TestRotateVaultKEKSharedAccounts` and `TestACredentialSealedBeforeSharedAccounts`.
 
-## Phase 19 — Certificates at the door ⬜
+## Phase 19 — Certificates at the door ✅
 
 From Tier 9 of the comparison (X.509 client-certificate login). `PAM_DEVICE_HEADER` binds a
 device and authenticates nobody; a person with a smart card has nowhere to present it.
@@ -1193,6 +1193,18 @@ device and authenticates nobody; a person with a smart card has nowhere to prese
   ignored, and a test presents one.
 - **Done when** the row is struck in Tier 9, a revoked certificate is refused at its next
   request, and a deployment that names no client CA asks no client for a certificate.
+- **Shipped (2026-12-13).** `internal/clientcert` (the CA pool, a CRL re-read when its file
+  changes and refusing everything when it cannot be read or is stale, `cn`/`email`/`dns` names,
+  `FromRequest`); `PAM_CLIENT_CA_FILE`, `PAM_CLIENT_CRL_FILE`, `PAM_CLIENT_CERT_NAME`,
+  `PAM_CLIENT_CERT_MFA`, `PAM_CLIENT_CERT_HEADER`; `POST /api/login/certificate`;
+  `sessions.cert_sha256` (migration 0096) held at every request by `sourceGates` and, at the
+  agent broker's console, by `Options.CertificateStill`; both proxies refuse such a token. For
+  agents: `spiffe: {x509: true}`, `jwtid.VerifyX509SVID`, `agentid.JWTVerifier.VerifyX509`,
+  `proof:mtls`, `caller.proof: mtls`, `parked_calls.proof` (the agent broker's migration 0058).
+  Held by `TestACertificateSignsAPersonIn` (no client CA asks nobody; a revoked certificate is
+  refused at its next request), `TestACertificateHeaderOnlyFromATrustedHop`,
+  `TestACertificateIsBelievedUntilItIsNot`, `TestAHeaderIsReadOnlyWhenTheDeploymentSaysSo`,
+  `TestACertificateSignInOpensNoSession` and `TestAnX509SVIDAtTheAgentsDoor`.
 
 ## Phase 20 — Secrets that survive the PAM ⬜
 
@@ -1327,6 +1339,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 19 shipped**: a person's client certificate signs them in and holds at every request; an agent's X.509-SVID at the agents' door, `proof:mtls`. |
 | 2026-12-13 | **Phase 18 shipped**: one account, vaulted once, attached to many targets, opened at each under its grants and rotated once at its home. |
 | 2026-12-13 | **Phase 17 shipped**: one search of people's sessions and agents' runs, the audit list filtered, retention behind a signed anchor. |
 | 2026-12-13 | **Phase 16 shipped**: groups as grant subjects, at every door, from every sign-in source. |
