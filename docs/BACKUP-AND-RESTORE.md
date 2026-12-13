@@ -3,7 +3,7 @@
 > **Living document.** Update when the data model or deployment changes. See the
 > [change log](#change-log).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
 > nobody outside the project has audited it, and it is not production-ready.
@@ -128,6 +128,7 @@ the key matches, it works; if not, the vault key is wrong.
     operator certificate becomes void).
 
   Practically: **treat the KEK as no more losable than the database itself.**
+  The one way back to the passwords without it is an escrow export (below).
 - **Lost the DB, have the key:** restore from the last DB backup; secrets decrypt
   normally.
 - **Compromise suspected:** rotate the vault key (`pam-server -rotate-kek`, see the
@@ -143,6 +144,53 @@ the key matches, it works; if not, the vault key is wrong.
   > retain sealed recordings**, including any already moved to
   > `PAM_RETENTION_ARCHIVE_DIR`. The command counts them and names the KEK they
   > still need.
+
+## Secrets that survive the PAM: the escrow export
+
+A database backup carries the vault, and opening it needs the KEK and a running PAMv2: the
+day both are gone, so is every password. An **escrow export** (PAMv2's Phase 20) does not
+need them. Name a recipient's public key, and on a schedule every current secret is sealed
+to it and written to a directory; the private half is not PAMv2's to hold, so **PAMv2 can
+write an export and cannot read one**.
+
+```bash
+# once, on the machine that will keep the private key (offline, a safe, an HSM's export):
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out escrow-recipient.key
+openssl pkey -in escrow-recipient.key -pubout -out escrow-recipient.pub   # give PAMv2 this one
+
+PAM_ESCROW_RECIPIENT_FILE=/etc/pam/escrow-recipient.pub
+PAM_ESCROW_DIR=/escrow               # its own volume; write-once, as the retention archive
+PAM_ESCROW_INTERVAL_HOURS=24         # the default
+PAM_ESCROW_EXCLUDE=root-ca-host      # targets whose secrets never leave (comma-separated)
+```
+
+- **What is in it:** every credential's current secret (the agents' door opens the one
+  inventory, so the agents' credentials are in it too) and every shared account once, with
+  the targets that hold it. Each is named by its target, host, port, protocol and account, so
+  the file says which secret is which without a database.
+- **What is not, and the export says so:** a credential with no stored secret (zero standing
+  privilege, minted at each use), a login nobody completed, every credential of a target in
+  `PAM_ESCROW_EXCLUDE`, and nothing of key custody (the SSH CA's key, host keys), which is not
+  a credential. The agent broker's own sealed state (call outcomes, retained results) is
+  history, not a secret to recover.
+- **The file:** `escrow-<UTC time>.json`, owner-readable, never written over and never mailed.
+  Its payload is one AES-256-GCM ciphertext whose key is wrapped with RSA-OAEP-SHA256 to the
+  recipient (3072 bits or more); its header (format, time, the recipient's fingerprint, the
+  counts) is authenticated with it, so nothing in it can be changed unseen.
+- **The record:** each export is an `escrow.export` row before the file is written
+  (`recipient:` `secrets:` `left_out:` `file:` `sha256:`), and an alert; an export the trail
+  could not record is not written. A failure at any step is `escrow.export_failed` and an
+  alert. One replica writes at a time.
+- **Opening one** needs only the file and the private key, on any machine:
+
+  ```bash
+  pam-server -open-escrow /escrow/escrow-20261213T020000Z.json -key escrow-recipient.key
+  ```
+
+  It prints the secrets and what was left out as JSON, and reads no environment, database or
+  KEK. Do it where you would read the passwords themselves, and remove what it printed.
+
+A deployment that names no recipient writes nothing.
 
 ## Hardened PostgreSQL (production)
 
@@ -161,6 +209,7 @@ the key matches, it works; if not, the vault key is wrong.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 20: the escrow export (`PAM_ESCROW_*`, `pam-server -open-escrow`). |
 | 2026-12-07 | Phase 6, step 3a: the trail's keys are in shared custody. |
 | 2026-12-07 | Phase 5, step 4: the old broker's chain is read-only. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

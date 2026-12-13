@@ -1,0 +1,100 @@
+package escrow
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/vault"
+)
+
+// Source is the slice of the store an export reads: every target, every
+// credential with its envelope, and every shared account with its own.
+type Source interface {
+	ListTargets(ctx context.Context, limit int, afterID int64) ([]store.Target, error)
+	ListCredentials(ctx context.Context, targetID int64, limit int, afterID int64) ([]store.Credential, error)
+	ListSharedAccounts(ctx context.Context) ([]store.SharedAccount, error)
+	GetSharedAccount(ctx context.Context, id int64) (*store.SharedAccount, error)
+}
+
+// Gather opens every current secret for an export: each credential of the
+// one inventory (the agents' door opens these too), each shared account once
+// with the targets that hold it, and nothing of key custody (an SSH CA's key,
+// host keys), which is not a credential and never leaves. A credential with
+// no stored secret (zero standing privilege), one not yet connected (an OAuth
+// login nobody completed), and every credential of a target named in
+// exclude are left out, and the payload says so.
+func Gather(ctx context.Context, src Source, v *vault.Vault, exclude map[string]bool, now time.Time) (Payload, error) {
+	p := Payload{CreatedAt: now.UTC(), Secrets: []Secret{}, LeftOut: []LeftOut{}}
+	targets, err := src.ListTargets(ctx, 0, 0)
+	if err != nil {
+		return p, fmt.Errorf("escrow: targets: %w", err)
+	}
+	byID := make(map[int64]store.Target, len(targets))
+	for _, t := range targets {
+		byID[t.ID] = t
+	}
+	creds, err := src.ListCredentials(ctx, 0, 0, 0)
+	if err != nil {
+		return p, fmt.Errorf("escrow: credentials: %w", err)
+	}
+	holders := map[int64][]string{} // shared account -> the targets holding it
+	for _, c := range creds {
+		t := byID[c.TargetID]
+		left := func(why string) {
+			p.LeftOut = append(p.LeftOut, LeftOut{CredentialID: c.ID, Target: t.Name, Username: c.Username, Why: why})
+		}
+		switch {
+		case c.SharedAccountID != nil:
+			holders[*c.SharedAccountID] = append(holders[*c.SharedAccountID], t.Name)
+			continue // the account's one secret, below
+		case exclude[t.Name]:
+			left("the deployment marks this target's secrets as never leaving (PAM_ESCROW_EXCLUDE)")
+			continue
+		case c.IsZSP():
+			left("no stored secret: zero standing privilege, minted at each use")
+			continue
+		case c.SecretEnc == "":
+			left("no secret yet: a login nobody completed")
+			continue
+		}
+		plain, err := v.Decrypt(ctx, c.SecretEnc, store.SecretAAD(&c))
+		if err != nil {
+			return p, fmt.Errorf("escrow: credential %d does not open: %w", c.ID, err)
+		}
+		p.Secrets = append(p.Secrets, Secret{CredentialID: c.ID, Target: t.Name, Host: t.Host, Port: t.Port, Protocol: t.Protocol,
+			Username: c.Username, SecretType: c.SecretType, Secret: plain})
+	}
+	accounts, err := src.ListSharedAccounts(ctx)
+	if err != nil {
+		return p, fmt.Errorf("escrow: shared accounts: %w", err)
+	}
+	for _, listed := range accounts {
+		a, err := src.GetSharedAccount(ctx, listed.ID)
+		if err != nil {
+			return p, fmt.Errorf("escrow: shared account %d: %w", listed.ID, err)
+		}
+		on := holders[a.ID]
+		sort.Strings(on)
+		excluded := false
+		for _, name := range on {
+			excluded = excluded || exclude[name]
+		}
+		switch {
+		case excluded:
+			p.LeftOut = append(p.LeftOut, LeftOut{Username: a.Username, Target: a.Name, Why: "a shared account held by a target the deployment marks as never leaving (PAM_ESCROW_EXCLUDE)"})
+			continue
+		case a.SecretEnc == "":
+			p.LeftOut = append(p.LeftOut, LeftOut{Username: a.Username, Target: a.Name, Why: "a shared account with no secret yet"})
+			continue
+		}
+		plain, err := v.Decrypt(ctx, a.SecretEnc, store.SharedAccountAAD(a.ID))
+		if err != nil {
+			return p, fmt.Errorf("escrow: shared account %d does not open: %w", a.ID, err)
+		}
+		p.Secrets = append(p.Secrets, Secret{Username: a.Username, SecretType: a.SecretType, Secret: plain, SharedAccount: a.Name, Targets: on})
+	}
+	return p, nil
+}

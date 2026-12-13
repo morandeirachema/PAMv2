@@ -75,6 +75,7 @@ flowchart LR
     n_conjur[conjur]
     n_csvcell[csvcell]
     n_endpointagent[endpointagent]
+    n_escrow[escrow]
     n_evidence[evidence]
     n_evidencetest[evidencetest]
     n_expect[expect]
@@ -126,6 +127,7 @@ flowchart LR
   n_api --> n_config
   n_api --> n_csvcell
   n_api --> n_discovery
+  n_api --> n_escrow
   n_api --> n_evidence
   n_api --> n_expect
   n_api --> n_guacd
@@ -170,6 +172,8 @@ flowchart LR
   n_auth --> n_store
   n_conjur --> n_logging
   n_endpointagent --> n_probe
+  n_escrow --> n_store
+  n_escrow --> n_vault
   n_evidencetest --> n_auditchain
   n_evidencetest --> n_evidence
   n_evidence --> n_auditchain
@@ -204,6 +208,7 @@ flowchart LR
   n_pam_server --> n_cmdguard
   n_pam_server --> n_config
   n_pam_server --> n_conjur
+  n_pam_server --> n_escrow
   n_pam_server --> n_evidence
   n_pam_server --> n_icap
   n_pam_server --> n_k8s

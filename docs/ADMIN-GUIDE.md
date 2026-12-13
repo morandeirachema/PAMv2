@@ -454,6 +454,10 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
 | `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. The chained trail is cut only behind an archive (`PAM_RETENTION_ARCHIVE_DIR`): its aged rows are sealed as a signed evidence pack beside the head they end at, the cut is recorded (`audit.trail_cut`) and they go, and `GET /api/audit/verify` verifies from that anchor (PAMv2's Phase 17). Without an archive directory no row is deleted. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
+| `PAM_ESCROW_RECIPIENT_FILE` | | (off) | PEM public key (RSA, 3072 bits or more) every escrow export is sealed to (PAMv2's Phase 20); set, every current secret is exported on a schedule; unset, nothing is written. See [BACKUP-AND-RESTORE](BACKUP-AND-RESTORE.md#secrets-that-survive-the-pam-the-escrow-export) |
+| `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
+| `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
+| `PAM_ESCROW_EXCLUDE` | | (none) | Targets whose secrets never leave, comma-separated; the export lists what it left out |
 | `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable as a record (`GET /v1/audit`, `/verify`, `/head`, `/jwks`), and the one trail names its head since Phase 6. Loaded only when that chain holds a row. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
 | `PAM_POLICY_FILE` | | *(unset)* | The agent broker's policy file. Set, this server also runs the agent broker in its own process (PAMv2's Phase 5), reading the agent broker's other settings from the same environment; see the agent broker's [manual](AGENT-BROKER-MANUAL.md). Not together with `PAM_BROKER_POLICY_FILE`: one broker at a time. |
@@ -6360,6 +6364,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |
 | 2026-12-13 | Phase 19: *Signing in with a client certificate* (`PAM_CLIENT_CA_FILE`, `PAM_CLIENT_CRL_FILE`, `PAM_CLIENT_CERT_NAME`, `PAM_CLIENT_CERT_MFA`, `PAM_CLIENT_CERT_HEADER`, `POST /api/login/certificate`). |
 | 2026-12-13 | Phases 16 to 18: groups as grant subjects (§7.3); searching what happened, and retention behind a signed anchor; one account, many targets (*One account, many targets: shared accounts*, `/api/shared-accounts`, `/api/credential-groups/{id}/share`, menu 50). |
 | 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |

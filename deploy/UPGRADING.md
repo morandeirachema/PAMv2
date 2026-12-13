@@ -832,6 +832,14 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 20: secrets that survive the PAM
+
+- **Nothing is written until you name a recipient.** With `PAM_ESCROW_RECIPIENT_FILE` and
+  `PAM_ESCROW_DIR` set, the first export is written at start and one every
+  `PAM_ESCROW_INTERVAL_HOURS` after. Give the export directory a volume of its own, write-once,
+  and keep the recipient's private key away from PAMv2: whoever holds both holds every
+  password. No migration.
+
 ## Phase 19: certificates at the door
 
 - **Nothing changes until you name a client CA.** With `PAM_CLIENT_CA_FILE` set, the TLS listener

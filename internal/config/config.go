@@ -393,6 +393,15 @@ type Config struct {
 	ClientCertName   string
 	ClientCertMFA    bool
 	ClientCertHeader string
+	// The escrow export (PAMv2's Phase 20). EscrowRecipientFile is the PEM
+	// public key (RSA, 3072 bits or more) every export is sealed to; set, an
+	// export is written to EscrowDir (a WORM mount) every
+	// EscrowIntervalHours (default 24); empty, nothing is written.
+	// EscrowExclude names the targets whose secrets never leave.
+	EscrowRecipientFile string
+	EscrowDir           string
+	EscrowIntervalHours int
+	EscrowExclude       string
 	// CheckoutTTL is the lifetime of a credential checkout lease.
 	CheckoutTTL time.Duration
 	// UserTokenTTL is the default lifetime of a per-user access token (Phase
@@ -904,6 +913,10 @@ func Load() (*Config, error) {
 		ClientCertName:          os.Getenv("PAM_CLIENT_CERT_NAME"),
 		ClientCertMFA:           boolean("PAM_CLIENT_CERT_MFA", false),
 		ClientCertHeader:        sharedSetting("PAM_CLIENT_CERT_HEADER", ""),
+		EscrowRecipientFile:     os.Getenv("PAM_ESCROW_RECIPIENT_FILE"),
+		EscrowDir:               os.Getenv("PAM_ESCROW_DIR"),
+		EscrowIntervalHours:     integer("PAM_ESCROW_INTERVAL_HOURS", 24),
+		EscrowExclude:           os.Getenv("PAM_ESCROW_EXCLUDE"),
 		RequireDBClientTLS:      boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
 		DBUpstreamCA:            os.Getenv("PAM_DB_UPSTREAM_CA"),
 		DBUpstreamTLSVerify:     boolean("PAM_DB_UPSTREAM_TLS_VERIFY", false),
@@ -1225,6 +1238,16 @@ func validate(cfg *Config) []string {
 		errs = append(errs, "PAM_CLIENT_CERT_HEADER needs PAM_TRUSTED_PROXY_HOPS above 0: the header is believed only from a trusted proxy")
 	case (cfg.ClientCRLFile != "" || cfg.ClientCertName != "" || cfg.ClientCertMFA) && cfg.ClientCAFile == "":
 		errs = append(errs, "PAM_CLIENT_CRL_FILE, PAM_CLIENT_CERT_NAME and PAM_CLIENT_CERT_MFA need PAM_CLIENT_CA_FILE")
+	}
+	// An escrow export is sealed to a recipient and written to a directory:
+	// one without the other writes nothing anyone asked for (PAMv2's Phase 20).
+	switch {
+	case cfg.EscrowRecipientFile != "" && cfg.EscrowDir == "":
+		errs = append(errs, "PAM_ESCROW_RECIPIENT_FILE needs PAM_ESCROW_DIR, where the exports are written")
+	case cfg.EscrowDir != "" && cfg.EscrowRecipientFile == "":
+		errs = append(errs, "PAM_ESCROW_DIR needs PAM_ESCROW_RECIPIENT_FILE, the public key every export is sealed to")
+	case cfg.EscrowIntervalHours < 1 || cfg.EscrowIntervalHours > 24*31:
+		errs = append(errs, "PAM_ESCROW_INTERVAL_HOURS must be between 1 and 744")
 	}
 	// Break-glass quorum needs a threshold of at least 2; 1 or a negative value
 	// would pass startup yet leave the M-of-N unseal path permanently disabled.

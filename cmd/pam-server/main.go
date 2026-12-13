@@ -19,6 +19,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -51,6 +52,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/config"
 	"github.com/morandeirachema/pamv2/internal/conjur"
+	"github.com/morandeirachema/pamv2/internal/escrow"
 	"github.com/morandeirachema/pamv2/internal/evidence"
 	"github.com/morandeirachema/pamv2/internal/icap"
 	"github.com/morandeirachema/pamv2/internal/k8s"
@@ -131,6 +133,10 @@ func main() {
 	flag.Var(&heads, "head", "with -verify-export: a head archived from GET /api/audit/head; repeatable")
 	flag.StringVar(&vx.Previous, "previous", "", "with -verify-export: the pack of the period before, to prove no row fell between them")
 	flag.BoolVar(&vx.AllowUnanchored, "allow-unanchored", false, "with -verify-export: accept a pack no trusted key or archived head anchors")
+	// The offline opening of an escrow export (PAMv2's Phase 20): the file
+	// and the recipient's private key, and nothing else.
+	openEscrow := flag.String("open-escrow", "", "open an escrow export offline with -key and print its secrets as JSON, then exit")
+	escrowKey := flag.String("key", "", "with -open-escrow: the recipient's private key (PEM)")
 	flag.Parse()
 
 	switch {
@@ -176,6 +182,10 @@ func main() {
 		}
 	case *doRewrap:
 		if err := program.RunRewrap(); err != nil {
+			fatal(err)
+		}
+	case *openEscrow != "":
+		if err := runOpenEscrow(*openEscrow, *escrowKey, os.Stdout); err != nil {
 			fatal(err)
 		}
 	case *verifyExport != "":
@@ -1621,6 +1631,25 @@ func run() error {
 	if cfg.VendorSweepInterval > 0 {
 		go handler.RunVendorSweeper(ctx, cfg.VendorSweepInterval)
 	}
+	// The escrow export (PAMv2's Phase 20): with no recipient, nothing.
+	if cfg.EscrowRecipientFile != "" {
+		raw, err := os.ReadFile(cfg.EscrowRecipientFile) // #nosec G304 -- the operator's PAM_ESCROW_RECIPIENT_FILE
+		if err != nil {
+			return fmt.Errorf("PAM_ESCROW_RECIPIENT_FILE: %w", err)
+		}
+		recipient, err := escrow.ParseRecipient(raw)
+		if err != nil {
+			return fmt.Errorf("PAM_ESCROW_RECIPIENT_FILE: %w", err)
+		}
+		exclude := map[string]bool{}
+		for _, name := range strings.Split(cfg.EscrowExclude, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				exclude[name] = true
+			}
+		}
+		go handler.RunEscrowWorker(ctx, api.EscrowPolicy{Recipient: recipient, Dir: cfg.EscrowDir,
+			Interval: time.Duration(cfg.EscrowIntervalHours) * time.Hour, Exclude: exclude})
+	}
 	// Retention (Phase 36): prune aged recordings and audit rows.
 	go handler.RunRetentionWorker(ctx, time.Duration(cfg.RetentionIntervalHours)*time.Hour, api.RetentionPolicy{
 		RecordingDays: cfg.RecordingRetentionDays,
@@ -2390,4 +2419,32 @@ func serverBootstrapGate(st store.Store) auth.BootstrapGate {
 			_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "bootstrap", Action: "auth.bootstrap_refused", Detail: bootstrapRefusedNote})
 		},
 	}
+}
+
+// runOpenEscrow opens an escrow export with the recipient's private key and
+// writes its secrets, and what it left out, as JSON (PAMv2's Phase 20). It
+// reads no environment, no database and no KEK: an export outlives them.
+func runOpenEscrow(file, keyFile string, out io.Writer) error {
+	if keyFile == "" {
+		return errors.New("-open-escrow needs -key, the recipient's private key")
+	}
+	raw, err := os.ReadFile(file) // #nosec G304 -- the operator names the export to open
+	if err != nil {
+		return err
+	}
+	pemKey, err := os.ReadFile(keyFile) // #nosec G304 -- the operator names their own key
+	if err != nil {
+		return err
+	}
+	priv, err := escrow.ParsePrivateKey(pemKey)
+	if err != nil {
+		return err
+	}
+	p, hdr, err := escrow.Open(raw, priv)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(map[string]any{"header": hdr, "secrets": p.Secrets, "left_out": p.LeftOut})
 }

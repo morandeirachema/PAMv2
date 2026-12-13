@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–19 are shipped. Phases 20–22 are planned.**
+**Phases 0–20 are shipped. Phases 21–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1206,7 +1206,7 @@ device and authenticates nobody; a person with a smart card has nowhere to prese
   `TestACertificateIsBelievedUntilItIsNot`, `TestAHeaderIsReadOnlyWhenTheDeploymentSaysSo`,
   `TestACertificateSignInOpensNoSession` and `TestAnX509SVIDAtTheAgentsDoor`.
 
-## Phase 20 — Secrets that survive the PAM ⬜
+## Phase 20 — Secrets that survive the PAM ✅
 
 From Tier 10 of the comparison (credential escrow export). A database backup carries the vault,
 and opening it needs the KEK and a running PAMv2: the day both are gone, so is every password.
@@ -1225,6 +1225,15 @@ and opening it needs the KEK and a running PAMv2: the day both are gone, so is e
   history, not a secret to recover, and is not.
 - **Done when** the row is struck in Tier 10, a test restores every secret of an export with
   nothing but the file and the key, and a deployment that names no recipient writes nothing.
+- **Shipped (2026-12-13).** `internal/escrow` (`Gather` over the one inventory and the shared
+  accounts, `Seal` and `Open`: AES-256-GCM under a key wrapped by RSA-OAEP-SHA256, the header
+  authenticated with it, standard library only); `api.RunEscrowWorker` (`pam_esc` leader lock,
+  `escrow.export` before the file, `escrow.export_failed`, alerts); `pam-server -open-escrow`;
+  `PAM_ESCROW_RECIPIENT_FILE`, `PAM_ESCROW_DIR`, `PAM_ESCROW_INTERVAL_HOURS`,
+  `PAM_ESCROW_EXCLUDE`. Held by `TestAnExportRestoresEverySecret` (every secret back from the
+  file and the key, a shared account once, the left-out listed, the digest recorded, no
+  recipient no file), `TestAnExportOpensOnlyWithItsKey` and
+  `TestOpenEscrowNeedsOnlyTheFileAndTheKey`.
 
 ## Phase 21 — Tunnels to what speaks no protocol PAMv2 knows ⬜
 
@@ -1339,6 +1348,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 20 shipped**: an escrow export, sealed to a recipient's public key on a schedule, opened offline with the file and the key alone. |
 | 2026-12-13 | **Phase 19 shipped**: a person's client certificate signs them in and holds at every request; an agent's X.509-SVID at the agents' door, `proof:mtls`. |
 | 2026-12-13 | **Phase 18 shipped**: one account, vaulted once, attached to many targets, opened at each under its grants and rotated once at its home. |
 | 2026-12-13 | **Phase 17 shipped**: one search of people's sessions and agents' runs, the audit list filtered, retention behind a signed anchor. |

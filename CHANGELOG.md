@@ -12,6 +12,22 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 20: secrets that survive the PAM (2026-12-13)
+
+- **An escrow export**: with `PAM_ESCROW_RECIPIENT_FILE` (an RSA public key of 3072 bits or
+  more), every current secret is sealed to it and written to `PAM_ESCROW_DIR` every
+  `PAM_ESCROW_INTERVAL_HOURS` (24 by default), one replica at a time, never over a file and
+  never mailed. Every credential is in it, the agents' included, and each shared account once,
+  each named by its target, host and account. PAMv2 can write an export and cannot read one.
+- **Opened offline** by `pam-server -open-escrow FILE -key KEY`, which needs nothing else: no
+  environment, no database, no KEK.
+- **Recorded before it is written**: `escrow.export` (the recipient's fingerprint, how many,
+  what was left out, the file's digest) and an alert; an export the trail could not record is
+  not written; a failure is `escrow.export_failed` and an alert.
+- **What never leaves is said**: a credential with no stored secret, a login nobody
+  completed, and every credential of a target in `PAM_ESCROW_EXCLUDE` are listed as left out;
+  key custody is never in it. A deployment that names no recipient writes nothing.
+
 ### Phase 19: certificates at the door (2026-12-13)
 
 - **A person's certificate signs them in** on the server's own TLS listener:

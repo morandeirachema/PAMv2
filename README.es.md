@@ -48,15 +48,15 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 19 de 22 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 20 de 22 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo, una sola vista
   del riesgo, lo que las auditorías dejaron abierto, cerrado, y las ejecuciones con software real
   como CI (una actualización desde la última versión en cada push), los grupos como sujetos de
-  concesión, el registro buscado y conservado, una cuenta para muchos objetivos y los
-  certificados en la puerta. Las fases 20 a 22 están planificadas: tres filas de la comparación
-  con los PAM comerciales. La última versión es la v0.1.1, el programa único, firmada y atestiguada
+  concesión, el registro buscado y conservado, una cuenta para muchos objetivos, los
+  certificados en la puerta y un depósito cifrado de los secretos. Las fases 21 y 22 están
+  planificadas: dos filas de la comparación con los PAM comerciales. La última versión es la v0.1.1, el programa único, firmada y atestiguada
   ([changelog](CHANGELOG.md)): lleva las fases 2 a 7. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
@@ -288,7 +288,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 17 | **El registro, buscado y conservado.** Sesiones pasadas y ejecuciones de agentes por quién, objetivo y cuándo; una retención que la cadena admita | ✅ |
 | 18 | **Una cuenta, muchos objetivos.** Una cuenta compartida guardada una vez y rotada una vez | ✅ |
 | 19 | **Certificados en la puerta.** El certificado X.509 de una persona en la consola, el X.509-SVID de un agente en `/mcp` | ✅ |
-| 20 | **Secretos que sobreviven al PAM.** Una exportación de custodia programada, sellada para una clave que PAMv2 no tiene | Planificada |
+| 20 | **Secretos que sobreviven al PAM.** Una exportación de custodia programada, sellada para una clave que PAMv2 no tiene | ✅ |
 | 21 | **Túneles hacia lo que no habla un protocolo que PAMv2 conozca.** Un objetivo `tcp` tras las mismas puertas, capturado | Planificada |
 | 22 | **Una compilación FIPS.** El mismo código compilado con el módulo FIPS 140-3 de la herramienta de Go | Planificada |
 
