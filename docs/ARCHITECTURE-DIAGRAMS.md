@@ -441,6 +441,7 @@ erDiagram
     int64 ID
     int64 TargetID
     string Username
+    ptr_int64 SharedAccountID
     string SecretType
     bool Provisioner
     string DoubleLockHolder
@@ -682,6 +683,16 @@ erDiagram
     bool Secret
     time_Time UpdatedAt
   }
+  SharedAccount {
+    int64 ID
+    string Name
+    string Username
+    string SecretType
+    ptr_int64 HomeTargetID
+    time_Time CreatedAt
+    ptr_time_Time RotatedAt
+    int Attached
+  }
   SubjectGrant {
     int64 TargetID
     string TargetName
@@ -813,6 +824,7 @@ erDiagram
   Session ||--o{ ChainQuery : "has"
   Session ||--o{ RunSummary : "has"
   Session ||--o{ SessionShareInvite : "has"
+  SharedAccount ||--o{ Credential : "has"
   Target ||--o{ AccessRequest : "has"
   Target ||--o{ Checkout : "has"
   Target ||--o{ Credential : "has"
@@ -829,7 +841,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 263 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 269 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -891,6 +903,7 @@ The 263 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/credential-groups/{id}/members` | CapManageCredentials |
 | DELETE | `/api/credential-groups/{id}/members/{cid}` | CapManageCredentials |
 | POST | `/api/credential-groups/{id}/rotate` | CapManageCredentials |
+| POST | `/api/credential-groups/{id}/share` | CapManageCredentials |
 | GET | `/api/credentials` | CapReadInventory |
 | POST | `/api/credentials` | CapManageCredentials |
 | DELETE | `/api/credentials/{id}` | CapManageCredentials |
@@ -1016,6 +1029,11 @@ The 263 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/share/input` | token (single-use link) |
 | POST | `/api/share/redeem/{token}` | token (single-use link) |
 | GET | `/api/share/stream` | token (single-use link) |
+| GET | `/api/shared-accounts` | CapReadInventory |
+| POST | `/api/shared-accounts` | CapManageCredentials |
+| DELETE | `/api/shared-accounts/{id}` | CapManageCredentials |
+| POST | `/api/shared-accounts/{id}/rotate` | CapManageCredentials |
+| POST | `/api/shared-accounts/{id}/targets` | CapManageCredentials |
 | POST | `/api/slack/interactivity` | Slack request signature (HMAC) |
 | GET | `/api/ssh-keys` | CapManageUsers |
 | DELETE | `/api/ssh-keys/{id}` | CapManageUsers |

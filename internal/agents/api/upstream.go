@@ -201,7 +201,7 @@ func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user us
 		if c.Kind != store.CredBearer && c.Kind != store.CredHeader && c.Kind != store.CredOAuthClient {
 			continue
 		}
-		secret, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(t.ID, c.ID))
+		secret, err := s.vault.Decrypt(ctx, c.SecretEnc, store.SecretAAD(&c))
 		if err != nil {
 			return nil, nil, errors.New("credential cannot be opened")
 		}

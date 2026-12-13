@@ -170,7 +170,7 @@ func (s *Server) sealLogin(ctx context.Context, targetID, credID int64, sec logi
 
 func (s *Server) openLogin(ctx context.Context, c *store.Credential) (loginSecret, error) {
 	var sec loginSecret
-	raw, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(c.TargetID, c.ID))
+	raw, err := s.vault.Decrypt(ctx, c.SecretEnc, store.SecretAAD(c))
 	if err != nil {
 		return sec, errors.New("credential cannot be opened")
 	}

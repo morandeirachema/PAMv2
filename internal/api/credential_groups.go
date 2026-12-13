@@ -73,7 +73,7 @@ func (s *Server) loadGroupMembers(ctx context.Context, g *store.CredentialGroup)
 		if err := s.recordUse(ctx, actorFrom(ctx), c, t.Name, "group-rotate"); err != nil {
 			return nil, err
 		}
-		old, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(t.ID, c.ID))
+		old, err := s.vault.Decrypt(ctx, c.SecretEnc, store.SecretAAD(c))
 		if err != nil {
 			s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:group-rotate", c.ID, t.Name))
 			return nil, fmt.Errorf("vault decrypt failed for %s@%s", c.Username, t.Name)
@@ -121,7 +121,7 @@ func (s *Server) vaultGroupSecret(ctx context.Context, m groupMember, secret, wh
 			s.log.Warn("recording password history failed", "credential", m.cred.ID, "err", err)
 		}
 	}
-	enc, err := s.vault.Encrypt(ctx, secret, store.CredentialAAD(m.target.ID, m.cred.ID))
+	enc, err := s.vault.Encrypt(ctx, secret, store.SecretAAD(m.cred))
 	if err == nil {
 		err = s.store.RotateCredentialSecret(ctx, m.cred.ID, enc, time.Now().UTC())
 	}
@@ -329,6 +329,9 @@ func (s *Server) addCredentialGroupMember(w http.ResponseWriter, r *http.Request
 	}
 	if cred.SecretType != store.SecretTypePassword {
 		writeError(w, http.StatusUnprocessableEntity, "only password credentials can share a secret")
+		return
+	}
+	if !sharedAccountGate(w, cred, "join a credential group: the account is already one secret") {
 		return
 	}
 	if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.group_add", auth.ActionReach) {

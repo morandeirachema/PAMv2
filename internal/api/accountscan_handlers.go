@@ -155,7 +155,7 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 		if err := s.recordUse(ctx, actor, cred, target.Name, "discovery"); err != nil {
 			return nil, false, err
 		}
-		secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+		secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 		if err != nil {
 			s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:discovery", cred.ID, target.Name))
 			return nil, false, errDecryptFailed
@@ -178,7 +178,7 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 	if err := s.recordUse(ctx, actor, cred, target.Name, "discovery"); err != nil {
 		return nil, false, err
 	}
-	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:discovery", cred.ID, target.Name))
 		return nil, false, errDecryptFailed

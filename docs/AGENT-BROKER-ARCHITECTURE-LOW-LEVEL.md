@@ -115,7 +115,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `DeletePin` (drift); `PinsVersion` fingerprints the set (count, latest, content hash) so a replica can tell its registry is stale; `Hash = sha256(name \0 description \0 canonical(schema))` |
 | `ApprovalLink` | `JTI json:"-", CallID, Approver, ExpiresAt, UsedAt, CreatedAt` | a decision link minted for one human and one parked call, kept as the SHA-256 of the token only; `ExpiresAt` is the call's; `UsedAt` set by the one spend that wins |
 
-Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"` (the API reserves the id with `ReserveCredentialID`, seals, then inserts the row already sealed),
+Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"` (the API reserves the id with `ReserveCredentialID`, seals, then inserts the row already sealed), `SecretAAD(c)` (what every tool opens a credential under: the server's `SharedAccountAAD` when `c.SharedAccountID` names a shared account, PAMv2's Phase 18, `CredentialAAD` otherwise),
 `KeyMaterialAAD(name) = "keymaterial:"+name`, `CallResultAAD(call, session) = "call-result:<call>/session:<session>"`. Sentinels `ErrNotFound`, `ErrConflict`.
 `AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
 under one serialization so two writers cannot fork the chain.
@@ -2619,7 +2619,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 1. `Credential.SecretEnc` must never be serialized to any client (`json:"-"`).
 2. All key/secret comparisons use `crypto/subtle.ConstantTimeCompare`.
-3. Vault AAD on decrypt equals AAD on encrypt (`store.CredentialAAD`); never inline it.
+3. Vault AAD on decrypt equals AAD on encrypt (`store.CredentialAAD`, and `store.SecretAAD` for a credential a tool holds); never inline it.
 4. A plaintext secret exists only inside a tool's `Execute`, between decrypt and use; it is never
    returned, logged, written to the trail or embedded in an error.
 5. The broker writes `tool_call.requested` to the chain **before** executing a side-effecting tool
@@ -3164,6 +3164,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 18: `Credential.SharedAccountID` from the server's inventory, `store.SecretAAD` in every tool that opens a credential and in the rotation, and `rotatable` refuses a shared account's attachment (it rotates at its home, in the server). |
 | 2026-12-13 | Phase 15: `-carry-chain-key` and `audit_hmac_key_before`, the chain from before a move beside a server verified under it (`beforeChainKey`). |
 | 2026-12-12 | Phase 15's runs: the one inventory admits exactly `store.CredKinds`, which `k8s_token_request` had been missing from, and `storetest` creates one credential of every kind over every store. |
 | 2026-12-12 | The audit of 2026-12-12: §4's listeners are the ones `pam-server` gives (`PAM_LISTEN_ADDR` under `/agents/`, `PAM_AGENT_BROKER_LISTEN_ADDR`, `PAM_MCP_ADDR` a second one). |

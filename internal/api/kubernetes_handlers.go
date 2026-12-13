@@ -226,7 +226,7 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 		s.live.Publish(sid, []byte("PAMv2: audit log unavailable; command refused\r\n"))
 		return k8s.Result{}, err
 	}
-	token, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	token, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:kubectl", cred.ID, target.Name))
 		s.live.Publish(sid, []byte("PAMv2: credential decryption failed; command refused\r\n"))

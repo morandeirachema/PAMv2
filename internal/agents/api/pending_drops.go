@@ -85,7 +85,7 @@ func (s *Server) dropAgain(ctx context.Context, d *store.PendingDrop) (string, e
 	if err != nil || c.TargetID != t.ID || c.Kind != store.CredEphemeralRole {
 		return t.Name, errors.New("its credential is gone: drop the login by hand")
 	}
-	secret, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(t.ID, c.ID))
+	secret, err := s.vault.Decrypt(ctx, c.SecretEnc, store.SecretAAD(c))
 	if err != nil {
 		return t.Name, errors.New("its credential cannot be opened")
 	}

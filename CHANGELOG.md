@@ -12,6 +12,27 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 18: one account, many targets (2026-12-13)
+
+- **A shared account**: `/api/shared-accounts` and menu 50 vault an account once (a domain
+  account, say) and attach it to many targets. Each attachment is a credential on its target, so
+  every door (the gateway, the database proxy, checkout, reveal, the application API, the
+  agents' door) opens it just in time there under that target's grants alone: holding the
+  account at one target opens it at no other.
+- **Sealed under its own AAD**: `store.SharedAccountAAD`, and `store.SecretAAD(cred)` is the one
+  function every door opens a credential under; a credential sealed before opens as it did
+  (migration 0095, `shared_accounts` and `credentials.shared_account_id`).
+- **Rotated once, where it lives**: a rotation through any attachment, by any path, runs at the
+  account's home (`home_target_id`) and changes what every attached target injects; the agent
+  broker's own rotation refuses an attachment. `-rotate-kek` re-wraps each account once.
+- **A credential group of one account becomes one**: `POST /api/credential-groups/{id}/share`
+  answers a plan and changes nothing; with `confirm` and members whose secrets agree, it seals
+  the account, adopts each member's row (same id, grants, consumers and versions) and deletes the
+  group (`shared_account.share`).
+- An attachment takes no DoubleLock and joins no credential group (`409`).
+- The store contract's trail-cut check of Phase 17 now runs: it had been placed where it never
+  ran.
+
 ### Phase 17: the record, searched and kept (2026-12-13)
 
 - **One search of what happened**: `GET /api/history` and menu 49 find people's sessions and

@@ -96,7 +96,7 @@ func (s *Server) CollectSessionForensics(ctx context.Context, in SessionForensic
 		fail("audit-unavailable")
 		return
 	}
-	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:forensics", cred.ID, target.Name))
 		fail("decrypt-failed")

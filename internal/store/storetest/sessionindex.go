@@ -164,3 +164,120 @@ func trailCutContract(t *testing.T, st store.Store) {
 		t.Fatalf("verified from the anchor: %+v %v", res, err)
 	}
 }
+
+// sharedAccountContract (PAMv2's Phase 18): an account vaulted once and
+// attached to two targets is read, written and rotated through either, once
+// for both; it is not deleted while a target holds it.
+func sharedAccountContract(t *testing.T, st store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	stamp := time.Now().Format("150405.000000")
+	var targets []int64
+	for _, n := range []string{"sa-a-", "sa-b-"} {
+		tg := &store.Target{Name: n + stamp, Host: "10.0.0.9", Port: 22, OSType: "linux", Protocol: "ssh"}
+		if err := st.CreateTarget(ctx, tg); err != nil {
+			t.Fatal(err)
+		}
+		targets = append(targets, tg.ID)
+	}
+	if err := st.CreateSharedAccount(ctx, &store.SharedAccount{Name: "no-home-" + stamp, Username: "x", HomeTargetID: ptr(int64(1 << 40))}); err != store.ErrNotFound {
+		t.Fatalf("a home that is no target: %v", err)
+	}
+	a := &store.SharedAccount{Name: "corp-svc-" + stamp, Username: "CORP\\svc", HomeTargetID: ptr(targets[0])}
+	if err := st.CreateSharedAccount(ctx, a); err != nil || a.ID == 0 || a.SecretType != store.SecretTypePassword {
+		t.Fatalf("CreateSharedAccount: %+v %v", a, err)
+	}
+	if err := st.CreateSharedAccount(ctx, &store.SharedAccount{Name: a.Name, Username: "x"}); err != store.ErrConflict {
+		t.Fatalf("a name taken: %v", err)
+	}
+	if err := st.SetSharedAccountSecret(ctx, a.ID, "v2:first"); err != nil {
+		t.Fatal(err)
+	}
+	var creds []*store.Credential
+	for _, tid := range targets {
+		c, err := st.AttachSharedAccount(ctx, a.ID, tid)
+		if err != nil || c.SharedAccountID == nil || *c.SharedAccountID != a.ID || c.Username != a.Username || c.SecretEnc != "v2:first" {
+			t.Fatalf("AttachSharedAccount: %+v %v", c, err)
+		}
+		creds = append(creds, c)
+	}
+	if _, err := st.AttachSharedAccount(ctx, a.ID, targets[0]); err != store.ErrConflict {
+		t.Fatalf("attached twice: %v", err)
+	}
+	if _, err := st.AttachSharedAccount(ctx, a.ID, 1<<40); err != store.ErrNotFound {
+		t.Fatalf("attached to no target: %v", err)
+	}
+	// A write through one attachment is the account's: the other reads it.
+	if err := st.UpdateCredentialSecretEnc(ctx, creds[0].ID, "v2:second"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.GetCredential(ctx, creds[1].ID); err != nil || got.SecretEnc != "v2:second" || got.SharedAccountID == nil {
+		t.Fatalf("the other attachment after a write: %+v %v", got, err)
+	}
+	if err := st.RotateCredentialSecret(ctx, creds[1].ID, "v2:third", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := st.ListCredentials(ctx, targets[0], 0, 0); err != nil || len(list) != 1 || list[0].SecretEnc != "v2:third" {
+		t.Fatalf("the first attachment after a rotation through the second: %+v %v", list, err)
+	}
+	// A credential of its own on a third target is adopted: same row, the
+	// account's secret, its own envelope gone.
+	third := &store.Target{Name: "sa-c-" + stamp, Host: "10.0.0.9", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := st.CreateTarget(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	targets = append(targets, third.ID)
+	own := &store.Credential{TargetID: third.ID, Username: "CORP\\svc", SecretType: store.SecretTypePassword, SecretEnc: "v2:own"}
+	if err := st.CreateCredential(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AdoptCredential(ctx, a.ID, own.ID); err != nil {
+		t.Fatalf("AdoptCredential: %v", err)
+	}
+	if err := st.AdoptCredential(ctx, a.ID, own.ID); err != store.ErrConflict {
+		t.Fatalf("adopted twice: %v", err)
+	}
+	if err := st.AdoptCredential(ctx, a.ID, 1<<40); err != store.ErrNotFound {
+		t.Fatalf("adopted no credential: %v", err)
+	}
+	if c, err := st.GetCredential(ctx, own.ID); err != nil || c.SecretEnc != "v2:third" || c.SharedAccountID == nil {
+		t.Fatalf("the adopted credential: %+v %v", c, err)
+	}
+	creds = append(creds, own)
+	got, err := st.GetSharedAccount(ctx, a.ID)
+	if err != nil || got.SecretEnc != "v2:third" || got.RotatedAt == nil || got.Attached != 3 || got.HomeTargetID == nil || *got.HomeTargetID != targets[0] {
+		t.Fatalf("GetSharedAccount: %+v %v", got, err)
+	}
+	if all, err := st.ListSharedAccounts(ctx); err != nil || len(all) == 0 || all[len(all)-1].SecretEnc != "" || all[len(all)-1].Attached != 3 {
+		t.Fatalf("ListSharedAccounts: %+v %v", all, err)
+	}
+	if err := st.DeleteSharedAccount(ctx, a.ID); err != store.ErrConflict {
+		t.Fatalf("deleted while attached: %v", err)
+	}
+	for _, c := range creds {
+		if err := st.DeleteCredential(ctx, c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Its home deleted, the account has none (and is not rotated by PAMv2).
+	if err := st.DeleteTarget(ctx, targets[0]); err != nil {
+		t.Fatal(err)
+	}
+	targets = targets[1:]
+	if got, err := st.GetSharedAccount(ctx, a.ID); err != nil || got.HomeTargetID != nil {
+		t.Fatalf("an account whose home was deleted: %+v %v", got, err)
+	}
+	if err := st.DeleteSharedAccount(ctx, a.ID); err != nil {
+		t.Fatalf("DeleteSharedAccount: %v", err)
+	}
+	if _, err := st.GetSharedAccount(ctx, a.ID); err != store.ErrNotFound {
+		t.Fatalf("after delete: %v", err)
+	}
+	for _, tid := range targets {
+		if err := st.DeleteTarget(ctx, tid); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

@@ -35,6 +35,13 @@ func CredentialAAD(targetID, credentialID int64) string {
 	return serverstore.CredentialAAD(targetID, credentialID)
 }
 
+// SecretAAD is the server's store.SecretAAD for a credential of this program:
+// its shared account's AAD when it is attached to one (PAMv2's Phase 18), its
+// own otherwise. Every tool that opens a credential asks this.
+func SecretAAD(c *Credential) string {
+	return serverstore.SecretAAD(&serverstore.Credential{ID: c.ID, TargetID: c.TargetID, SharedAccountID: c.SharedAccountID})
+}
+
 // KeyMaterialAAD binds a vault-sealed long-lived key to its name, so one key's
 // envelope cannot be swapped in for another's; the server's format (Phase 8).
 func KeyMaterialAAD(name string) string { return serverstore.KeyMaterialAAD(name) }
@@ -151,6 +158,10 @@ type Credential struct {
 	TargetID int64  `json:"target_id"`
 	Username string `json:"username"` // the account (ssh) — empty for bearer/header
 	Kind     string `json:"kind"`
+	// SharedAccountID is the server's shared account this credential attaches
+	// to a target (PAMv2's Phase 18): its secret is the account's, sealed
+	// under SecretAAD. nil for a credential of its own.
+	SharedAccountID *int64 `json:"shared_account_id,omitempty"`
 	// HeaderName applies to Kind=header (e.g. "X-Api-Key").
 	HeaderName string `json:"header_name,omitempty"`
 	// TokenURL, ClientID and Scope apply to Kind=oauth_client: the token

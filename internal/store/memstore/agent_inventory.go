@@ -69,6 +69,16 @@ func (m *Memstore) SwapCredentialSecret(_ context.Context, id int64, oldEnc, new
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.creds[id]
+	if ok && c.SharedAccountID != nil { // the account's envelope, once for all (PAMv2's Phase 18)
+		a := m.sharedAccounts[*c.SharedAccountID]
+		if a.SecretEnc != oldEnc {
+			return store.ErrConflict
+		}
+		at = at.UTC()
+		a.SecretEnc, a.RotatedAt = newEnc, &at
+		m.sharedAccounts[a.ID] = a
+		return nil
+	}
 	switch {
 	case !ok:
 		return store.ErrNotFound

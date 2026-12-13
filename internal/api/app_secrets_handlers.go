@@ -177,7 +177,7 @@ func (s *Server) deliverAppSecret(w http.ResponseWriter, r *http.Request, app *s
 		storeError(w, err)
 		return
 	}
-	secret, err := s.vault.Decrypt(r.Context(), cred.SecretEnc, store.CredentialAAD(cred.TargetID, cred.ID))
+	secret, err := s.vault.Decrypt(r.Context(), cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		s.auditAs(r.Context(), "app:"+app.Name, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:app-secret", cred.ID, target.Name))
 		writeError(w, http.StatusInternalServerError, "decryption failed")

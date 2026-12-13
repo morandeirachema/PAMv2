@@ -23,6 +23,7 @@ var vaultOpens = map[string]string{
 	"Server.reconcileOne":            recordedByUse,
 	"Server.rotateCredential":        recordedByUse,
 	"Server.loadGroupMembers":        recordedByUse,
+	"Server.shareCredentialGroup":    recordedByUse, // PAMv2's Phase 18: each member is opened to be sealed once as the account
 	"Server.dependencyLogin":         recordedByUse,
 	"Server.execWinRM":               recordedByUse,
 	"Server.execKubectl":             recordedByUse,

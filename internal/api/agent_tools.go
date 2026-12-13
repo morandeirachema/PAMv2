@@ -262,7 +262,7 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args map[s
 	// is worse than no session at all. One-shot exec output never echoes its
 	// cause, so the command is echoed first, the way execWinRM does.
 	t.s.live.Publish(sid, []byte("ssh_exec> "+command+"\r\n"))
-	secret, err := t.s.vault.Decrypt(sctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := t.s.vault.Decrypt(sctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		t.s.live.Publish(sid, []byte("PAMv2: credential decryption failed; command refused\r\n"))
 		return agentResult{}, fmt.Errorf("credential decrypt failed")

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–17 are shipped. Phases 18–22 are planned.**
+**Phases 0–18 are shipped. Phases 19–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1137,7 +1137,7 @@ deletes none, and the table only grows.
   verifies offline against its head, a forged anchor does not, no retention keeps every row) and
   `TestTheTrailIsCutOnPostgres`.
 
-## Phase 18 — One account, many targets ⬜
+## Phase 18 — One account, many targets ✅
 
 From Tier 9 of the comparison (WALLIX Bastion's global domains). A credential belongs to one
 target. A domain account that signs in to two hundred servers is two hundred credentials, kept
@@ -1158,6 +1158,21 @@ equal by a credential group; the account itself is not modelled.
 - **Done when** the row is struck in Tier 9, one rotation changes what two targets inject, a
   person granted one of them cannot use the account at the other, and an agent's call through
   the door opens it under the same rule.
+- **Shipped (2026-12-13).** `SharedAccount` and `SharedAccountStore` (migration 0095:
+  `shared_accounts`, `credentials.shared_account_id`), each attachment a credential on its target
+  whose secret is the account's; `store.SharedAccountAAD` and `store.SecretAAD`, the one function
+  every door (the gateway and the database proxy's `jitDecrypt`, checkout and reveal, the
+  application API, the agents' door and every agent broker tool, rotation, reconcile, account
+  scans, versions, forensics) opens a credential under; `/api/shared-accounts`, menu 50; a
+  rotation through any attachment runs at the account's home (`rotationAtHome`), and the agent
+  broker's `rotatable` refuses one; `-rotate-kek` walks accounts as a sixth kind;
+  `POST /api/credential-groups/{id}/share`, plan first, then `AdoptCredential`. Held by
+  `TestOneAccountManyTargets` (one rotation, asked through one target, runs at the home and
+  changes what an agent's calls inject at two targets; the agent cannot use it at a third),
+  `TestASharedAccountAtTheGateway` (two real sshds that accept only the account's password; a
+  person granted one cannot use it at the other; one rotation changes what both inject),
+  `TestAGroupBecomesASharedAccount`, the store contract's `sharedAccountContract`,
+  `TestRotateVaultKEKSharedAccounts` and `TestACredentialSealedBeforeSharedAccounts`.
 
 ## Phase 19 — Certificates at the door ⬜
 
@@ -1312,6 +1327,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 18 shipped**: one account, vaulted once, attached to many targets, opened at each under its grants and rotated once at its home. |
 | 2026-12-13 | **Phase 17 shipped**: one search of people's sessions and agents' runs, the audit list filtered, retention behind a signed anchor. |
 | 2026-12-13 | **Phase 16 shipped**: groups as grant subjects, at every door, from every sign-in source. |
 | 2026-12-13 | **Phase 15 shipped**: every run a runner can do is CI; `strict` and SCIM from a real tenant moved to the open items; v0.2.0, carrying Phases 8 to 15, pinned for the maintainer to tag. |

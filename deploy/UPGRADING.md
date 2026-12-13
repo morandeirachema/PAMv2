@@ -832,6 +832,18 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 18: one account, many targets
+
+- **Migration 0095** adds `shared_accounts` and a `shared_account_id` column to `credentials`.
+  Every credential stored before keeps its own envelope and opens as it did; nothing is
+  converted unless you ask.
+- **New routes**: `/api/shared-accounts` (menu 50) and `POST /api/credential-groups/{id}/share`,
+  which answers a plan and changes nothing without `"confirm": true`. A credential group that is
+  one account on many targets can be made a shared account that way, once its members agree.
+- **A rotation of an attachment runs at its account's home**, by every path: an account with no
+  home is not rotated by PAMv2 (`422`), and the agent broker's console refuses to rotate one.
+- **`-rotate-kek`** re-wraps each shared account once, beside the credentials.
+
 ## Phase 17: the record, searched and kept
 
 - **Retention now cuts the chained trail.** A deployment that sets `PAM_AUDIT_RETENTION_DAYS`

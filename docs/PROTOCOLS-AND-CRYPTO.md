@@ -74,6 +74,9 @@ them only when built with `ReadsV1`, and never writes one.
 
 The AAD strings are the load-bearing detail. `CredentialAAD(targetID, credID)`
 means a credential envelope copied onto another target simply fails to decrypt;
+`SharedAccountAAD(accountID)` binds a shared account's one envelope to the account
+(PAMv2's Phase 18), and `SecretAAD(cred)` is the one place that picks which of the
+two a credential was sealed under;
 `KeyMaterialAAD(name)` means a stored SSH host key cannot be swapped in for the
 CA key. **Never inline these strings** — both the encrypting and decrypting side
 must call the same helper, or decryption silently fails.

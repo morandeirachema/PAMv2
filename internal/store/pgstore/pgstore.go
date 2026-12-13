@@ -292,7 +292,23 @@ func (s *PGStore) GetCredential(ctx context.Context, id int64) (*store.Credentia
 // KEK re-wrap path (-rotate-kek): the plaintext is unchanged, only which KEK
 // wraps it, so any DoubleLock (independent of the KEK entirely) stays valid.
 func (s *PGStore) UpdateCredentialSecretEnc(ctx context.Context, id int64, secretEnc string) error {
+	// An attachment to a shared account writes the account (PAMv2's Phase 18).
+	if acct, err := s.sharedAccountOf(ctx, id); err != nil {
+		return err
+	} else if acct != nil {
+		return s.SetSharedAccountSecret(ctx, *acct, secretEnc)
+	}
 	return execExpectingRow(ctx, s.pool, `UPDATE credentials SET secret_enc = $1 WHERE id = $2`, secretEnc, id)
+}
+
+// sharedAccountOf is the shared account credential id is attached to, or nil.
+func (s *PGStore) sharedAccountOf(ctx context.Context, id int64) (*int64, error) {
+	var acct *int64
+	err := s.pool.QueryRow(ctx, `SELECT shared_account_id FROM credentials WHERE id = $1`, id).Scan(&acct)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, store.ErrNotFound
+	}
+	return acct, err
 }
 
 // RotateCredentialSecret replaces the encrypted secret, stamps rotated_at, and
@@ -300,6 +316,13 @@ func (s *PGStore) UpdateCredentialSecretEnc(ctx context.Context, id int64, secre
 // stale secret and the password to reseal a new one isn't available here;
 // ErrNotFound if absent.
 func (s *PGStore) RotateCredentialSecret(ctx context.Context, id int64, secretEnc string, rotatedAt time.Time) error {
+	// A rotation through any attachment rotates the account, once for every
+	// target that holds it (PAMv2's Phase 18).
+	if acct, err := s.sharedAccountOf(ctx, id); err != nil {
+		return err
+	} else if acct != nil {
+		return execExpectingRow(ctx, s.pool, `UPDATE shared_accounts SET secret_enc = $1, rotated_at = $2 WHERE id = $3`, secretEnc, rotatedAt.UTC(), *acct)
+	}
 	return execExpectingRow(ctx, s.pool,
 		`UPDATE credentials SET secret_enc = $1, rotated_at = $2, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = '' WHERE id = $3`,
 		secretEnc, rotatedAt.UTC(), id)
@@ -3414,7 +3437,7 @@ func scanCredential(row pgx.CollectableRow) (store.Credential, error) {
 	err := row.Scan(&c.ID, &c.TargetID, &c.Username, &c.SecretType, &c.SecretEnc, &c.Provisioner,
 		&c.DoubleLockHolder, &c.DoubleLockVerifier, &c.DoubleLockEnc, &c.CreatedAt, &c.RotatedAt,
 		&c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.RevokeURL, &c.Resource,
-		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth)
+		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth, &c.SharedAccountID)
 	return c, err
 }
 
@@ -3424,12 +3447,16 @@ const credentialAgentCols = `header_name, token_url, client_id, scope, public_ke
 	for_user, for_user_issuer, connected_at, auth_issuer, registration, scope_challenge, client_auth`
 
 // credentialCols is the column list scanCredential reads, in its order.
-const credentialCols = `id, target_id, username, secret_type, secret_enc, is_provisioner, double_lock_holder, double_lock_verifier, double_lock_enc, created_at, rotated_at,
-	` + credentialAgentCols
+// An attachment to a shared account reads the account's envelope (PAMv2's
+// Phase 18).
+const credentialCols = `id, target_id, username, secret_type,
+	COALESCE((SELECT a.secret_enc FROM shared_accounts a WHERE a.id = credentials.shared_account_id), secret_enc),
+	is_provisioner, double_lock_holder, double_lock_verifier, double_lock_enc, created_at, rotated_at,
+	` + credentialAgentCols + `, shared_account_id`
 
 // credentialMetaCols is the column list scanCredentialMeta reads, in its order.
 const credentialMetaCols = `id, target_id, username, secret_type, is_provisioner, double_lock_holder, created_at, rotated_at,
-	` + credentialAgentCols
+	` + credentialAgentCols + `, shared_account_id`
 
 // scanCredentialMeta mirrors scanCredential for ListCredentials' narrower
 // column list (Phase 145) — SecretEnc, DoubleLockVerifier and DoubleLockEnc
@@ -3440,7 +3467,7 @@ func scanCredentialMeta(row pgx.CollectableRow) (store.Credential, error) {
 	err := row.Scan(&c.ID, &c.TargetID, &c.Username, &c.SecretType, &c.Provisioner,
 		&c.DoubleLockHolder, &c.CreatedAt, &c.RotatedAt,
 		&c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.RevokeURL, &c.Resource,
-		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth)
+		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth, &c.SharedAccountID)
 	return c, err
 }
 

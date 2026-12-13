@@ -1117,7 +1117,7 @@ func TestRunRotateKEKAgainstPostgres(t *testing.T) {
 	}
 	defer st.Close()
 	if _, err := pool.Exec(ctx,
-		`TRUNCATE targets, credentials, audit_events, mfa_enrollments, settings, key_material
+		`TRUNCATE targets, credentials, audit_events, audit_anchor, mfa_enrollments, settings, key_material
 		 RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}

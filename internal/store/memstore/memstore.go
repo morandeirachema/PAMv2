@@ -27,6 +27,7 @@ type Memstore struct {
 	trail           atomic.Pointer[auditchain.Chain]
 	targets         map[int64]store.Target
 	creds           map[int64]store.Credential
+	sharedAccounts  map[int64]store.SharedAccount // PAMv2's Phase 18
 	users           map[int64]store.User
 	sessions        map[int64]store.Session
 	mfa             map[string]store.MFAEnrollment
@@ -99,6 +100,7 @@ func New() *Memstore {
 	return &Memstore{
 		targets:          make(map[int64]store.Target),
 		creds:            make(map[int64]store.Credential),
+		sharedAccounts:   make(map[int64]store.SharedAccount),
 		users:            make(map[int64]store.User),
 		sessions:         make(map[int64]store.Session),
 		mfa:              make(map[string]store.MFAEnrollment),
@@ -286,6 +288,12 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 	for cid, c := range m.creds {
 		if c.TargetID == id {
 			delete(m.creds, cid)
+		}
+	}
+	for aid, a := range m.sharedAccounts { // a home gone: not rotated by PAMv2 (pgstore: ON DELETE SET NULL)
+		if a.HomeTargetID != nil && *a.HomeTargetID == id {
+			a.HomeTargetID = nil
+			m.sharedAccounts[aid] = a
 		}
 	}
 	for gid, g := range m.grants {
@@ -1538,7 +1546,7 @@ func (m *Memstore) ListCredentials(_ context.Context, targetID int64, limit int,
 	for _, c := range m.creds {
 		if targetID == 0 || c.TargetID == targetID {
 			c.RotatedAt = cloneTimePtr(c.RotatedAt)
-			out = append(out, c)
+			out = append(out, m.withAccountLocked(c))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -1566,6 +1574,7 @@ func (m *Memstore) GetCredential(_ context.Context, id int64) (*store.Credential
 		return nil, store.ErrNotFound
 	}
 	c.RotatedAt = cloneTimePtr(c.RotatedAt)
+	c = m.withAccountLocked(c)
 	return &c, nil
 }
 
@@ -1590,6 +1599,12 @@ func (m *Memstore) UpdateCredentialSecretEnc(_ context.Context, id int64, secret
 	if !ok {
 		return store.ErrNotFound
 	}
+	if c.SharedAccountID != nil { // an attachment writes its account (PAMv2's Phase 18)
+		a := m.sharedAccounts[*c.SharedAccountID]
+		a.SecretEnc = secretEnc
+		m.sharedAccounts[a.ID] = a
+		return nil
+	}
 	c.SecretEnc = secretEnc
 	m.creds[id] = c
 	return nil
@@ -1606,8 +1621,14 @@ func (m *Memstore) RotateCredentialSecret(_ context.Context, id int64, secretEnc
 	if !ok {
 		return store.ErrNotFound
 	}
-	c.SecretEnc = secretEnc
 	at := rotatedAt.UTC()
+	if c.SharedAccountID != nil { // rotating an attachment rotates the account, once for all (PAMv2's Phase 18)
+		a := m.sharedAccounts[*c.SharedAccountID]
+		a.SecretEnc, a.RotatedAt = secretEnc, &at
+		m.sharedAccounts[a.ID] = a
+		return nil
+	}
+	c.SecretEnc = secretEnc
 	c.RotatedAt = &at
 	c.DoubleLockHolder = ""
 	c.DoubleLockVerifier = ""

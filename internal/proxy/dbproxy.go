@@ -981,7 +981,7 @@ func lookupTargetCred(ctx context.Context, st store.Store, targetName, credUser 
 // jitDecrypt performs the just-in-time decryption of a credential's secret. It
 // must be called only after every authorization gate has passed.
 func jitDecrypt(ctx context.Context, v *vault.Vault, target *store.Target, cred *store.Credential) (string, error) {
-	secret, err := v.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := v.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		return "", errors.New("credential decryption failed")
 	}

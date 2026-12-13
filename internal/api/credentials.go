@@ -541,7 +541,7 @@ func (s *Server) execWinRM(ctx context.Context, target *store.Target, cred *stor
 		s.live.Publish(sid, []byte("PAMv2: audit log unavailable; command refused\r\n"))
 		return winrm.Result{}, err
 	}
-	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:winrm", cred.ID, target.Name))
 		s.live.Publish(sid, []byte("PAMv2: credential decryption failed; command refused\r\n"))

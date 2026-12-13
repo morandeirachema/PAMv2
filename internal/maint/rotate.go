@@ -66,6 +66,12 @@ type VaultRotationStore interface {
 	// table that holds it, which is the lesson of the fourth.
 	ListCredentialSecretVersions(ctx context.Context, credentialID int64) ([]store.CredentialSecretVersion, error)
 	UpdateCredentialSecretVersionEnc(ctx context.Context, id int64, secretEnc string) error
+	// Shared accounts (PAMv2's Phase 18) — the sixth kind, again with its
+	// table: one envelope that many credentials read, and that an account no
+	// target holds yet still has.
+	ListSharedAccounts(ctx context.Context) ([]store.SharedAccount, error)
+	GetSharedAccount(ctx context.Context, id int64) (*store.SharedAccount, error)
+	SetSharedAccountSecret(ctx context.Context, id int64, secretEnc string) error
 }
 
 // RotateVaultKEK re-encrypts every KEK-wrapped secret in the store — vaulted
@@ -92,7 +98,10 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		if c.SecretEnc == "" {
 			continue // a credential with no secret yet: an OAuth login nobody completed (PAMv2's Phase 5)
 		}
-		aad := store.CredentialAAD(c.TargetID, c.ID)
+		if c.SharedAccountID != nil {
+			continue // its account's envelope, re-wrapped once below
+		}
+		aad := store.SecretAAD(&c)
 		// Idempotent/resumable: if this secret already decrypts under the new KEK
 		// (a prior run rotated it before crashing), skip it rather than failing on
 		// the `from` decrypt and stranding the store in a mixed-key state.
@@ -109,6 +118,36 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		}
 		if err := st.UpdateCredentialSecretEnc(ctx, c.ID, enc); err != nil {
 			return n, fmt.Errorf("credential %d update: %w", c.ID, err)
+		}
+		n++
+	}
+
+	accounts, err := st.ListSharedAccounts(ctx)
+	if err != nil {
+		return n, fmt.Errorf("list shared accounts: %w", err)
+	}
+	for _, listed := range accounts {
+		a, err := st.GetSharedAccount(ctx, listed.ID) // the list carries no envelope
+		if err != nil {
+			return n, fmt.Errorf("shared account %d: %w", listed.ID, err)
+		}
+		if a.SecretEnc == "" {
+			continue
+		}
+		aad := store.SharedAccountAAD(a.ID)
+		if _, err := to.Decrypt(ctx, a.SecretEnc, aad); err == nil {
+			continue
+		}
+		plain, err := from.Decrypt(ctx, a.SecretEnc, aad)
+		if err != nil {
+			return n, fmt.Errorf("shared account %d decrypt: %w", a.ID, err)
+		}
+		enc, err := to.Encrypt(ctx, plain, aad)
+		if err != nil {
+			return n, fmt.Errorf("shared account %d encrypt: %w", a.ID, err)
+		}
+		if err := st.SetSharedAccountSecret(ctx, a.ID, enc); err != nil {
+			return n, fmt.Errorf("shared account %d update: %w", a.ID, err)
 		}
 		n++
 	}

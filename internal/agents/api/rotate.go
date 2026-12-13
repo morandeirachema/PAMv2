@@ -80,6 +80,12 @@ type rotationFailure struct {
 // rotatable reports why c cannot be rotated on its target, or nil when it can:
 // only a password, and only where PAMvMCP knows how to change one.
 func rotatable(t *store.Target, c *store.Credential) error {
+	// A shared account (PAMv2's Phase 18) rotates once, at its home, from the
+	// server's console: changed here, at one of its targets, it could change
+	// the account where it does not live.
+	if c.SharedAccountID != nil {
+		return fmt.Errorf("a shared account's credential rotates at the account's home: POST /api/shared-accounts/%d/rotate", *c.SharedAccountID)
+	}
 	if c.Kind != store.CredPassword {
 		return fmt.Errorf("a %s credential does not rotate on the target: only password credentials on ssh and postgres targets do", c.Kind)
 	}
@@ -304,7 +310,7 @@ func (s *Server) openRotation(ctx context.Context, t *store.Target, c *store.Cre
 // touched; record the start fail-closed; change over a session the current
 // password opened; prove the new one; swap the vault row on condition.
 func (s *Server) rotateCredential(ctx context.Context, actor string, t *store.Target, c *store.Credential) (*store.Credential, *rotationFailure) {
-	aad := store.CredentialAAD(t.ID, c.ID)
+	aad := store.SecretAAD(c)
 	base := fmt.Sprintf("target:%s cred:%d user:%s kind:%s", t.Name, c.ID, broker.Field(c.Username, 64), t.Kind)
 	var old, next string
 	scrub := func(err error) string {

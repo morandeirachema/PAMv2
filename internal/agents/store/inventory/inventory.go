@@ -108,7 +108,7 @@ func fromServerCredential(c *serverstore.Credential) (*store.Credential, bool) {
 		Template: c.Template, SecretEnc: c.SecretEnc, CreatedAt: c.CreatedAt, RotatedAt: cloneTime(c.RotatedAt),
 		RevokeURL: c.RevokeURL, Resource: c.Resource, ForUser: c.ForUser, ForUserIssuer: c.ForUserIssuer,
 		ConnectedAt: cloneTime(c.ConnectedAt), AuthIssuer: c.AuthIssuer, Registration: c.Registration,
-		ScopeChallenge: c.ScopeChallenge, ClientAuth: c.ClientAuth}, true
+		ScopeChallenge: c.ScopeChallenge, ClientAuth: c.ClientAuth, SharedAccountID: c.SharedAccountID}, true
 }
 
 func toServerCredential(c *store.Credential) *serverstore.Credential {

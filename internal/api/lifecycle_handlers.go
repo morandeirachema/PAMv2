@@ -41,6 +41,31 @@ func (s *Server) rotateCredentialHandler(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	// A shared account's attachment rotates at the account's home, once for
+	// every target holding it (PAMv2's Phase 18): the caller must reach the
+	// target they named and the home the change is made at.
+	if cred.SharedAccountID != nil {
+		if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.rotate", auth.ActionReach) {
+			return
+		}
+		home, homeTarget, err := s.rotationAtHome(r.Context(), cred, target)
+		if errors.Is(err, ErrUnsupported) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		cred, target = home, homeTarget
+	}
+	s.rotateAt(w, r, cred, target)
+}
+
+// rotateAt is the rotation of one credential at its target, gated and
+// answered: the credential's own endpoint and a shared account's
+// (rotateSharedAccount) both end here.
+func (s *Server) rotateAt(w http.ResponseWriter, r *http.Request, cred *store.Credential, target *store.Target) {
 	// Rotation is a credential-touching path, so it obeys the same per-target
 	// grants, approval window and vendor-contract gate as reveal, checkout and
 	// connect. Without this, `manage_credentials` alone changed a production
@@ -127,6 +152,15 @@ func (s *Server) generateUnusedPassword(ctx context.Context, credentialID int64)
 // rotateCredential performs the rotation and vault update. Shared by the manual
 // endpoint and reconciliation remediation.
 func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, target *store.Target) (time.Time, error) {
+	// A shared account rotates where it lives, whoever asked (PAMv2's Phase
+	// 18): through any attachment, the change is made once, at its home.
+	if cred.SharedAccountID != nil {
+		home, homeTarget, err := s.rotationAtHome(ctx, cred, target)
+		if err != nil {
+			return time.Time{}, err
+		}
+		cred, target = home, homeTarget
+	}
 	// A credential that shares its secret with a group (Phase 315) is rotated
 	// with the group, whoever asked: rotating it alone would leave the group
 	// disagreeing.
@@ -144,7 +178,7 @@ func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, t
 	if err := s.recordUse(ctx, actorFrom(ctx), cred, target.Name, "rotate"); err != nil {
 		return time.Time{}, err
 	}
-	oldSecret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	oldSecret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		return time.Time{}, fmt.Errorf("vault decrypt failed")
 	}
@@ -220,7 +254,7 @@ func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, t
 			fmt.Sprintf("credential:%d target:%s reason:%s ACTION:target password was changed but NOT vaulted — recover manually", cred.ID, target.Name, reason))
 		s.log.Error("CREDENTIAL ORPHANED: target secret rotated but not persisted", "credential", cred.ID, "target", target.Name, "reason", reason, "err", cause)
 	}
-	enc, err := s.vault.Encrypt(pctx, newSecret, store.CredentialAAD(target.ID, cred.ID))
+	enc, err := s.vault.Encrypt(pctx, newSecret, store.SecretAAD(cred))
 	if err != nil {
 		orphan("vault-encrypt-failed", err)
 		return time.Time{}, fmt.Errorf("re-encrypt after rotation failed: %w", err)
@@ -500,7 +534,7 @@ func (s *Server) dependencyLogin(ctx context.Context, cred *store.Credential, ne
 	if rerr := s.recordUse(ctx, actorFrom(ctx), mc, auditField(d.Host, 128), "dependency"); rerr != nil {
 		return "", "", "", errManagementCredential(fmt.Sprintf("management-credential-use-not-recorded id:%d", mc.ID))
 	}
-	plain, derr := s.vault.Decrypt(ctx, mc.SecretEnc, store.CredentialAAD(mc.TargetID, mc.ID))
+	plain, derr := s.vault.Decrypt(ctx, mc.SecretEnc, store.SecretAAD(mc))
 	if derr != nil {
 		return "", "", "", errManagementCredential(fmt.Sprintf("management-credential-undecryptable id:%d", mc.ID))
 	}
@@ -891,7 +925,7 @@ func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, targe
 		res.Detail = "audit log unavailable; the credential was not used"
 		return res
 	}
-	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		res.Status = "out_of_sync"
 		res.Detail = "vault decrypt failed"

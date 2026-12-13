@@ -80,7 +80,7 @@ func TestPGStoreAuditChainTamperDetection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `TRUNCATE audit_events RESTART IDENTITY`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE audit_events, audit_anchor RESTART IDENTITY`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 
@@ -190,7 +190,7 @@ func TestPGStoreTrailContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `TRUNCATE audit_events, broker_audit_events RESTART IDENTITY`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE audit_events, broker_audit_events, audit_anchor RESTART IDENTITY`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	storetest.RunTrailContract(t, st)

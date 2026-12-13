@@ -7,11 +7,12 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 17 of 22 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+**Phase 18 of 22 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
 release v0.1.1; Phases 8 to 15 are on `main`, and v0.2.0 will carry them. Phase 14 closed what the
 audits left open, Phase 15 made the runs on real software CI jobs, Phase 16 made groups grant
-subjects and Phase 17 made the record searchable and retention safe for the chain (2026-12-13).
-Phases 18 to 22 are planned: five rows of the comparison with commercial products.
+subjects, Phase 17 made the record searchable and retention safe for the chain, and Phase 18 made
+one account serve many targets (2026-12-13). Phases 19 to 22 are planned: four rows of the
+comparison with commercial products.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -22,7 +23,7 @@ Phases 18 to 22 are planned: five rows of the comparison with commercial product
 | One tag releases PAMv2, signed and attested: v0.1.1 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades the last release's image and runs real clients against what it built (Phase 15) | |
-| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects | One account for many targets, client certificates, an escrow export, raw TCP tunnels, a FIPS build (Phases 18 to 22) |
+| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets | Client certificates, an escrow export, raw TCP tunnels, a FIPS build (Phases 19 to 22) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
@@ -62,7 +63,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | ✅ Shipped |
 | 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | ✅ Shipped |
 | 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | ✅ Shipped |
-| 18 | **One account, many targets.** A shared account vaulted once and rotated once | Planned |
+| 18 | **One account, many targets.** A shared account vaulted once and rotated once | ✅ Shipped |
 | 19 | **Certificates at the door.** A person's X.509 certificate at the console, an agent's X.509-SVID at `/mcp` | Planned |
 | 20 | **Secrets that survive the PAM.** A scheduled escrow export sealed to a key PAMv2 does not hold | Planned |
 | 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | Planned |

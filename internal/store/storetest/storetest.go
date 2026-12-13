@@ -80,6 +80,8 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	}
 	agentInventoryContract(t, st)
 	sessionIndexContract(t, st)
+	sharedAccountContract(t, st)
+	trailCutContract(t, st) // it writes trail rows and cuts them
 	auditQueryContract(t, st)
 	personalTokenContract(t, st)
 	mfaRescueContract(t, st)
@@ -4227,8 +4229,6 @@ interestDelivered:
 			t.Fatalf("live bus: frames not delivered (have %d of %d bytes, no end marker)", len(reassembled), len(payload))
 		}
 	}
-	trailCutContract(t, st) // last: it writes trail rows and cuts some
-
 }
 
 // appAliasFixture makes a target, two credentials, and two applications each

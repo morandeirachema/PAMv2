@@ -159,6 +159,13 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/credential-groups/{id}/members", s.authz(auth.CapManageCredentials, s.addCredentialGroupMember))
 	s.mux.Handle("DELETE /api/credential-groups/{id}/members/{cid}", s.authz(auth.CapManageCredentials, s.removeCredentialGroupMember))
 	s.mux.Handle("POST /api/credential-groups/{id}/rotate", s.authz(auth.CapManageCredentials, s.rotateCredentialGroup))
+	// One account, many targets (PAMv2's Phase 18).
+	s.mux.Handle("POST /api/credential-groups/{id}/share", s.authz(auth.CapManageCredentials, s.shareCredentialGroup))
+	s.mux.Handle("GET /api/shared-accounts", s.authz(auth.CapReadInventory, s.listSharedAccounts))
+	s.mux.Handle("POST /api/shared-accounts", s.authz(auth.CapManageCredentials, s.createSharedAccount))
+	s.mux.Handle("DELETE /api/shared-accounts/{id}", s.authz(auth.CapManageCredentials, s.deleteSharedAccount))
+	s.mux.Handle("POST /api/shared-accounts/{id}/targets", s.authz(auth.CapManageCredentials, s.attachSharedAccount))
+	s.mux.Handle("POST /api/shared-accounts/{id}/rotate", s.authz(auth.CapManageCredentials, s.rotateSharedAccount))
 	s.mux.Handle("POST /api/credentials/{id}/versions/{vid}/restore", s.authz(auth.CapManageCredentials, s.restoreSecretVersion))
 	s.mux.Handle("POST /api/credentials/{id}/reconcile", s.authz(auth.CapManageCredentials, s.reconcileCredentialHandler))
 	s.mux.Handle("GET /api/reconcile", s.authz(auth.CapManageCredentials, s.reconcileAllHandler))

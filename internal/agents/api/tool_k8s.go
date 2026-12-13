@@ -88,7 +88,7 @@ func (s *Server) k8sOpen(ctx context.Context, p *auth.Principal, tool string, ar
 	if err != nil {
 		return nil, nil, err
 	}
-	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
 	if err != nil {
 		return nil, nil, errors.New("credential cannot be opened")
 	}

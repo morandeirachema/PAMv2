@@ -251,7 +251,9 @@ The two most load-bearing cross-package couplings — memorize these:
 1. **Vault AAD parity.** `store.CredentialAAD(targetID, credentialID)` produces the
    additional-authenticated-data string used to *encrypt* a secret in `api` and to
    *decrypt* it in `proxy`. If the two sides ever compute it differently,
-   decryption silently fails. Never inline the AAD string.
+   decryption silently fails. A shared account's attachment (PAMv2's Phase 18) is
+   sealed under the account's `store.SharedAccountAAD`; a door opening a credential
+   it holds calls `store.SecretAAD(cred)`, which picks. Never inline the AAD string.
 2. **Secrets never leave as data.** `Credential.SecretEnc` is `json:"-"` — it must
    never be serialized to any client. Plaintext exists only transiently inside the
    proxy's `resolve → dialUpstream` path and the audited `reveal` path.

@@ -36,7 +36,7 @@ look for it, once.
 |---|---|
 | **Install it and keep it running** | [1. Concepts](#1-concepts) · [2. Prerequisites](#2-prerequisites) · [Generate the secrets first](#31-generate-the-secrets-first) · [Local demo (no database)](#32-local-demo-no-database) · [docker-compose (recommended for pre-production)](#33-docker-compose-recommended-for-pre-production) · [Kubernetes](#34-kubernetes) · [Terraform (IaC)](#35-terraform-iac) · [Put it behind TLS](#36-put-it-behind-tls) · [4. Configuration reference](#4-configuration-reference) · [Runtime configuration console](#41-runtime-configuration-console) · [Operational logs (stdout)](#91-operational-logs-stdout) · [Metrics & probes](#95-metrics--probes) |
 | **Add what people connect to** | [5. Managing targets](#5-managing-targets) · [Bulk import and export as CSV](#51-bulk-import-and-export-as-csv) · [Windows targets (WinRM)](#windows-targets-winrm) · [RDP (via Apache Guacamole)](#rdp-via-apache-guacamole) · [Database targets (PostgreSQL)](#database-targets-postgresql) · [Database targets (SQL Server)](#database-targets-sql-server) · [Kubernetes clusters](#kubernetes-clusters) · [Telnet targets and startup scenarios](#telnet-targets-and-startup-scenarios) · [Outbound-only endpoint agents — reaching targets PAMv2 cannot dial](#outbound-only-endpoint-agents--reaching-targets-pamv2-cannot-dial) · [In-portal SSH terminal](#in-portal-ssh-terminal) · [Host keys pinned on first contact](#host-keys-pinned-on-first-contact) · [Target labels and label rules](#target-labels-and-label-rules) · [Windows session probes — telemetry and blocking inside an RDP session](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session) |
-| **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets) · [One-time-code secrets](#one-time-code-secrets) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles) · [Browser-extension password autofill](#browser-extension-password-autofill) · [Application-secrets API](#application-secrets-api-tier-4) |
+| **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets) · [One-time-code secrets](#one-time-code-secrets) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups) · [One account, many targets: shared accounts](#one-account-many-targets-shared-accounts) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles) · [Browser-extension password autofill](#browser-extension-password-autofill) · [Application-secrets API](#application-secrets-api-tier-4) |
 | **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn)](#multi-factor-authentication-webauthn) · [Per-session MFA](#per-session-mfa) |
 | **Decide who may reach what** | [Safes: delegated-access containers](#safes-delegated-access-containers) · [Safe permission sets](#safe-permission-sets) · [Personal/private safes](#personalprivate-safes) · [Credential-level grants](#credential-level-grants) · [Grant lifetime: expiry and time frames](#grant-lifetime-expiry-and-time-frames) · [Sub-protocol rights — what a session may do inside its protocol](#sub-protocol-rights--what-a-session-may-do-inside-its-protocol) · [Per-user and per-role restriction rules](#94a-per-user-and-per-role-restriction-rules) · [CIDR/network source-address allowlist](#cidrnetwork-source-address-allowlist) · [Device-aware access control](#device-aware-access-control) · [On-call / schedule-aware access gating](#on-call--schedule-aware-access-gating) · [Third-party vendor access](#third-party-vendor-access) |
 | **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval) · [Magic-link approval](#96d-magic-link-approval) · [Recurring access requests](#96c-recurring-access-requests) · [A justification before connecting](#a-justification-before-connecting) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used) |
@@ -2039,6 +2039,59 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-g
   consumers, updated as usual.
 - A credential belongs to one group; deleting it removes it from the group,
   and deleting a group leaves its credentials, which rotate alone afterwards.
+
+### One account, many targets: shared accounts
+
+A group keeps many copies of one secret equal. Some accounts are one account:
+a **domain account** that signs in to two hundred member servers, whose
+password lives at the domain controller. PAMv2's Phase 18 models it once
+(console: menu **50**):
+
+```bash
+# vaulted once; it lives at target 3, the domain controller
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/shared-accounts \
+  -d '{"name":"corp-svc","username":"CORP\\svc","secret":"...","home_target_id":3}'
+# attached to each target that accepts it: each attachment is a credential there
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/shared-accounts/1/targets -d '{"target_id":3}'
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/shared-accounts/1/targets -d '{"target_id":7}'
+# rotated once, at its home; every target holding it then injects the new password
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/shared-accounts/1/rotate
+```
+
+- **Every door decides it per target.** An attachment is a credential on its
+  target, so the gateway, the database proxy, checkout, reveal, the
+  application API and the agents' door open it under that target's grants,
+  approvals and gates, and record it as that target's. **Holding the account
+  at one target opens it at no other**: a grant still names a target.
+- **Rotated once, where it lives.** Rotating an attachment, by any path (its
+  own screen, check-in, the max-age schedule, reconcile), runs at the
+  account's home and changes the one vaulted password every attachment reads;
+  you must be allowed to reach the target you named and the home. An account
+  with no home is not rotated by PAMv2 (`422`). The agent broker's own
+  rotation refuses an attachment and names this route.
+- **What an attachment cannot take**: a DoubleLock of its own (`409`: the
+  account changes under it) and a credential group (`409`: the account already
+  is one secret). An account is deleted only when no target holds it.
+- `password` and `ssh_key` accounts only: the secrets that mean the same on
+  many hosts.
+
+**A credential group that is really one account** becomes a shared account
+with your consent, and a plan first, as `pam-server -merge-people` merges
+people:
+
+```bash
+# the plan: changes nothing, says who would be adopted and what stops it
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-groups/1/share -d '{"name":"cluster-admin","home_target_id":3}'
+# with consent
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-groups/1/share -d '{"name":"cluster-admin","home_target_id":3,"confirm":true}'
+```
+
+The members must have one username, none may be double-locked, and the home
+must be a member's target; confirmed, every member is opened (each recorded
+first) and their secrets must agree (`409` otherwise: rotate the group, then
+share it). The account is sealed once, each member's row is **adopted**, so it
+keeps its id and with it its grants, consumers and versions, and the group is
+deleted (`shared_account.share`).
 
 ### Dependent accounts: safe service-account rotation
 
@@ -4083,6 +4136,7 @@ decrypt after you switch keys.
 | Secret | Bound by | Symptom if it were missed |
 |---|---|---|
 | Credentials | `CredentialAAD` | Sessions fail at JIT decryption |
+| Shared accounts | `SharedAccountAAD` | Every target holding the account fails at JIT decryption |
 | TOTP enrollments | `MFAAAD` | Enrolled users cannot complete MFA |
 | Secret config values (LDAP bind password, SSO client secrets) | `ConfigAAD` | Directory login breaks |
 | **Key custody** — SSH proxy host key, Zero Standing Privilege CA key, and the broker audit-chain HMAC key + signing seed when custody-held | `KeyMaterialAAD` | **The server refuses to start** (host/CA keys), or the broker's audit chain can no longer be verified |
@@ -6278,6 +6332,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phases 16 to 18: groups as grant subjects (§7.3); searching what happened, and retention behind a signed anchor; one account, many targets (*One account, many targets: shared accounts*, `/api/shared-accounts`, `/api/credential-groups/{id}/share`, menu 50). |
 | 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |
 | 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |
 | 2026-12-12 | The audit of 2026-12-12: revoking a person's sign-ins and rotating their token both remove their personal tokens and their SSH sign-in keys; every key offered to the proxy counts against its rate limit; a personal token and a key do not read their owner's token expiry (EE, open). |

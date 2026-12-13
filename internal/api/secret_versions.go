@@ -137,7 +137,7 @@ func (s *Server) restoreSecretVersion(w http.ResponseWriter, r *http.Request) {
 	// Open it BEFORE anything is changed: a version this vault cannot decrypt
 	// (sealed under a KEK since retired, or damaged) must not become the
 	// current secret, where the next session would discover it.
-	aad := store.CredentialAAD(target.ID, cred.ID)
+	aad := store.SecretAAD(cred)
 	secret, err := s.vault.Decrypt(r.Context(), chosen.SecretEnc, aad)
 	if err != nil {
 		s.audit(r.Context(), "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:version-restore version:%d", cred.ID, target.Name, vid))

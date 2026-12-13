@@ -193,7 +193,7 @@ var errDoubleLockRequired = errors.New("this credential is double-locked; supply
 // created). op names the caller for audit details ("reveal" or "checkout").
 func (s *Server) doubleLockReveal(r *http.Request, c *store.Credential, op string) (string, error) {
 	if c.DoubleLockHolder == "" {
-		secret, err := s.vault.Decrypt(r.Context(), c.SecretEnc, store.CredentialAAD(c.TargetID, c.ID))
+		secret, err := s.vault.Decrypt(r.Context(), c.SecretEnc, store.SecretAAD(c))
 		if err != nil {
 			s.audit(r.Context(), "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%d op:%s", c.ID, c.TargetID, op))
 			return "", errDecryptFailed
@@ -278,10 +278,13 @@ func (s *Server) setDoubleLock(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "this credential has no stored secret (zero standing privilege) to double-lock")
 		return
 	}
+	if !sharedAccountGate(w, c, "be double-locked: its secret is the account's, which other targets rotate") {
+		return
+	}
 	if !s.gateCredentialAccess(w, r, target, &c.ID, c.Username, "credential.doublelock_enable", auth.ActionRetrieve) {
 		return
 	}
-	secret, err := s.vault.Decrypt(r.Context(), c.SecretEnc, store.CredentialAAD(c.TargetID, c.ID))
+	secret, err := s.vault.Decrypt(r.Context(), c.SecretEnc, store.SecretAAD(c))
 	if err != nil {
 		s.audit(r.Context(), "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%d op:doublelock_enable", c.ID, c.TargetID))
 		writeError(w, http.StatusInternalServerError, "decryption failed")

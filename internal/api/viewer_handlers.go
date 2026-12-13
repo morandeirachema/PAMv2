@@ -439,7 +439,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; the desktop was not opened")
 		return
 	}
-	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(&cred))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:%s", cred.ID, target.Name, proto.name))
 		writeError(w, http.StatusInternalServerError, "decryption failed")

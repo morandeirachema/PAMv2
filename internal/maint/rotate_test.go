@@ -394,3 +394,56 @@ func TestRotateVaultKEKReseal(t *testing.T) {
 		t.Fatalf("second run: %d %v", n, err)
 	}
 }
+
+// TestRotateVaultKEKSharedAccounts (PAMv2's Phase 18): a shared account's one
+// envelope is re-wrapped once, whether two targets hold it or none does yet,
+// and its attachments then open under the new key; a second run finds
+// nothing to do.
+func TestRotateVaultKEKSharedAccounts(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	from, to := newVault(t), newVault(t)
+	seal := func(a *store.SharedAccount, secret string) {
+		if err := st.CreateSharedAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		enc, err := from.Encrypt(ctx, secret, store.SharedAccountAAD(a.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetSharedAccountSecret(ctx, a.ID, enc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held, alone := &store.SharedAccount{Name: "corp-svc", Username: "svc"}, &store.SharedAccount{Name: "spare", Username: "spare"}
+	seal(held, "one-password")
+	seal(alone, "another")
+	var attached []int64
+	for _, name := range []string{"web-1", "web-2"} {
+		tg := &store.Target{Name: name, Host: "10.0.0.1", Port: 22, OSType: "linux", Protocol: "ssh"}
+		if err := st.CreateTarget(ctx, tg); err != nil {
+			t.Fatal(err)
+		}
+		c, err := st.AttachSharedAccount(ctx, held.ID, tg.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attached = append(attached, c.ID)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 2 {
+		t.Fatalf("rotated %d (%v), want 2: one per account, not one per target", n, err)
+	}
+	for _, id := range attached {
+		c, _ := st.GetCredential(ctx, id)
+		if pt, err := to.Decrypt(ctx, c.SecretEnc, store.SecretAAD(c)); err != nil || pt != "one-password" {
+			t.Fatalf("attachment %d under the new key: %q %v", id, pt, err)
+		}
+	}
+	a, _ := st.GetSharedAccount(ctx, alone.ID)
+	if pt, err := to.Decrypt(ctx, a.SecretEnc, store.SharedAccountAAD(a.ID)); err != nil || pt != "another" {
+		t.Fatalf("an account no target holds: %q %v", pt, err)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
+		t.Fatalf("second run rotated %d (%v), want 0", n, err)
+	}
+}

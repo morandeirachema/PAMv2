@@ -1328,6 +1328,13 @@
     try { targets = await apiAll("/api/targets"); } catch (e) { /* member names fall back to ids */ }
   }
   async function openCredGroups() { await loadCredGroups(); go("credgroups"); }
+  // Menu 50 (PAMv2's Phase 18): one account, vaulted once, on many targets.
+  let sharedAccounts = [];
+  async function openSharedAccounts() {
+    try { sharedAccounts = await api("GET", "/api/shared-accounts"); } catch (e) { sharedAccounts = []; }
+    try { targets = await apiAll("/api/targets"); } catch (e) { /* homes fall back to ids */ }
+    go("sharedaccts");
+  }
   async function openCredGroup(id) { credGroupID = id; await loadCredGroups(); go(credGroups.some((g) => g.id === id) ? "credgroup" : "credgroups"); }
   async function openMyCollections() { try { myCollections = await api("GET", "/api/me/recording-collections"); } catch (e) { myCollections = []; } go("mycollections"); }
   async function openRecordings() { try { recordings = await api("GET", "/api/recordings"); } catch (e) { recordings = []; } go("recordings"); }
@@ -2050,6 +2057,7 @@ ${fkeys("")}
           line(47, true, "My SSH keys (sign in to the proxy with a key or a security key)") +
           line(48, can("read_audit"), "Who holds the most privilege (people and agents)") +
           line(49, true, "Work with what happened (sessions and agents' runs; your own without audit)") +
+          line(50, can("read_inventory"), "Work with shared accounts (one account on many targets)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2090,6 +2098,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "47": openMySSHKeys,
             "48": openRanking,
             "49": () => openHistory({}, 0),
+            "50": openSharedAccounts,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -5474,7 +5483,7 @@ ${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Can
 Accounts that share one password by design — the same local administrator on every node of
 a cluster — rotated together to one new secret, all or nothing. Rotating any member rotates
 its group, from any screen or schedule.
-Type options, press Enter.  <span class="cyan">5=Open (members)${canManage ? "   7=Rotate the group   4=Delete (the credentials stay)" : ""}</span>
+Type options, press Enter.  <span class="cyan">5=Open (members)${canManage ? "   7=Rotate the group   8=Make it one shared account   4=Delete (the credentials stay)" : ""}</span>
 
 <form id="f-list"><table>
 <tr><th>Opt</th><th>ID</th><th>Name</th><th>Members</th><th>Created by</th><th>Created</th></tr>
@@ -5488,6 +5497,20 @@ ${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Can
             for (const g of credGroups) {
               const o = optVal(ev.target, g.id);
               if (o === "5") { return openCredGroup(g.id); }
+              else if (o === "8" && canManage) {
+                const name = window.prompt(`Shared account name for group ${g.name}?`, g.name);
+                if (!name) continue;
+                const home = window.prompt("Home target (name), where it will rotate; blank for none:", "");
+                const t = home ? (targets || []).find((x) => x.name === home.trim()) : null;
+                if (home && !t) { say("CPF9898: NO SUCH HOME TARGET.", true); continue; }
+                const body = { name: name.trim(), home_target_id: t ? t.id : null };
+                const plan = await api("POST", `/api/credential-groups/${g.id}/share`, body);
+                const members = (plan.members || []).map((m) => `${m.username}@${m.target}`).join(", ");
+                if ((plan.stops || []).length) { say("CPF9898: " + plan.stops.join("; ").toUpperCase(), true); continue; }
+                if (!window.confirm(`Make ${members} one shared account ${plan.account}? Each member keeps its id and opens the one secret; the group is deleted.`)) continue;
+                await api("POST", `/api/credential-groups/${g.id}/share`, { ...body, confirm: true });
+                say(`GROUP ${String(g.name).toUpperCase()} IS NOW SHARED ACCOUNT ${String(plan.account).toUpperCase()}.`);
+              }
               else if (o === "7" && canManage) {
                 const r = await api("POST", `/api/credential-groups/${g.id}/rotate`, {});
                 say(`GROUP ${String(g.name).toUpperCase()} ROTATED: ${r.members} MEMBER(S) SHARE ONE NEW SECRET.`);
@@ -5499,6 +5522,74 @@ ${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Can
               else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
             }
             await openCredGroups();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      sharedaccts() {
+        back = "main";
+        const canManage = can("manage_credentials");
+        const tn = Object.fromEntries((targets || []).map((t) => [t.id, t.name]));
+        term.innerHTML = `${head("PAMWRKSHA", "Work with Shared Accounts")}
+One account, vaulted once, attached to many targets: a domain account on its member servers.
+Each target opens it under its own grants; it rotates once, at its home.
+Type options, press Enter.  <span class="cyan">${canManage ? "2=Attach to a target   7=Rotate at its home   4=Delete (when no target holds it)" : ""}</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Account</th><th>Type</th><th>Home</th><th>Targets</th><th>Rotated</th></tr>
+${sharedAccounts.map((a) => `<tr><td>${canManage ? opt(a.id) : ""}</td><td>${esc(a.id)}</td><td class="white">${cell(a.name, 20)}</td><td>${cell(a.username, 18)}</td><td>${esc(a.secret_type)}</td><td>${cell(a.home_target_id ? (tn[a.home_target_id] || a.home_target_id) : "-", 14)}</td><td>${pad(a.attached, 7)}</td><td class="cyan">${a.rotated_at ? fmtTime(a.rotated_at) : "-"}</td></tr>`).join("")}
+</table>${sharedAccounts.length ? "" : `<div class="cyan indent">(No shared accounts.${canManage ? " F6 creates one; option 8 on a credential group shares it." : ""})</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const a of sharedAccounts) {
+              const o = optVal(ev.target, a.id);
+              if (!o) continue;
+              if (!canManage) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); continue; }
+              if (o === "2") {
+                const name = window.prompt(`Attach ${a.name} to which target (name)?`);
+                const t = (targets || []).find((x) => x.name === String(name || "").trim());
+                if (!t) { say("CPF9898: NO SUCH TARGET.", true); continue; }
+                await api("POST", `/api/shared-accounts/${a.id}/targets`, { target_id: t.id });
+                say(`${String(a.name).toUpperCase()} ATTACHED TO ${String(t.name).toUpperCase()}.`);
+              } else if (o === "7") {
+                const r = await api("POST", `/api/shared-accounts/${a.id}/rotate`, {});
+                say(`${String(a.name).toUpperCase()} ROTATED AT ${String(r.target).toUpperCase()}: EVERY TARGET HOLDING IT INJECTS THE NEW SECRET.`);
+              } else if (o === "4") {
+                if (!window.confirm(`Delete shared account ${a.name}?`)) continue;
+                await api("DELETE", `/api/shared-accounts/${a.id}`); say(`${String(a.name).toUpperCase()} DELETED.`);
+              } else { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openSharedAccounts();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      sharedacctadd() {
+        back = "sharedaccts";
+        term.innerHTML = `${head("PAMADDSHA", "Create Shared Account")}
+<form id="f-add" class="indent">
+<label>Name  . . . . . . . :  <input name="name" size="32" required autofocus>   <span class="cyan">e.g. corp-svc</span></label>
+<label>Account . . . . . . :  <input name="username" size="32" required></label>
+<label>Type  . . . . . . . :  <select name="secret_type"><option>password</option><option>ssh_key</option></select></label>
+<label>Secret  . . . . . . :  <input name="secret" type="password" size="32" required autocomplete="off"></label>
+<label>Home target . . . . :  <input name="home" size="32">   <span class="cyan">where it rotates; blank: not rotated here</span></label>
+<input type="submit" hidden>
+</form>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-add").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          const home = String(fd.get("home") || "").trim();
+          const t = home ? (targets || []).find((x) => x.name === home) : null;
+          if (home && !t) { say("CPF9898: NO SUCH HOME TARGET.", true); render(); return; }
+          try {
+            const a = await api("POST", "/api/shared-accounts", { name: String(fd.get("name") || "").trim(), username: String(fd.get("username") || "").trim(),
+              secret_type: String(fd.get("secret_type")), secret: String(fd.get("secret") || ""), home_target_id: t ? t.id : null });
+            say(`SHARED ACCOUNT ${String(a.name).toUpperCase()} CREATED. OPTION 2 ATTACHES IT TO A TARGET.`);
+            await openSharedAccounts();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
@@ -5723,7 +5814,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -5736,7 +5827,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, sharedaccts: () => { if (can("manage_credentials")) go("sharedacctadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase

@@ -37,6 +37,23 @@ func CredentialAAD(targetID, credentialID int64) string {
 	return fmt.Sprintf("target:%d/cred:%d", targetID, credentialID)
 }
 
+// SharedAccountAAD binds a shared account's secret to the account (PAMv2's
+// Phase 18): one envelope, opened at every target the account is attached to.
+func SharedAccountAAD(accountID int64) string {
+	return fmt.Sprintf("shared-account:%d", accountID)
+}
+
+// SecretAAD is the AAD c's secret is sealed under, on every side: its
+// account's when c is attached to a shared account (PAMv2's Phase 18), its own
+// target and row's otherwise, so a credential sealed before opens as it did.
+// Every door that opens or seals a credential it holds asks this.
+func SecretAAD(c *Credential) string {
+	if c.SharedAccountID != nil {
+		return SharedAccountAAD(*c.SharedAccountID)
+	}
+	return CredentialAAD(c.TargetID, c.ID)
+}
+
 // Paging bounds for ListAudit. They live here, not in an implementation, because
 // they are part of the interface's contract: a caller must be able to reason
 // about how many events it will get back without knowing which store it holds.
@@ -411,11 +428,16 @@ type AccessRequest struct {
 // encrypted vault token — plaintext never touches the store or the JSON
 // encoder (note the "-" tag).
 type Credential struct {
-	ID         int64  `json:"id"`
-	TargetID   int64  `json:"target_id"`
-	Username   string `json:"username"`
-	SecretType string `json:"secret_type"` // one of the SecretType* constants
-	SecretEnc  string `json:"-"`
+	ID       int64  `json:"id"`
+	TargetID int64  `json:"target_id"`
+	Username string `json:"username"`
+	// SharedAccountID is the shared account this credential is the account's
+	// attachment to a target (PAMv2's Phase 18): its secret is the account's,
+	// read and written through it, sealed under SharedAccountAAD. nil for a
+	// credential of its own.
+	SharedAccountID *int64 `json:"shared_account_id,omitempty"`
+	SecretType      string `json:"secret_type"` // one of the SecretType* constants
+	SecretEnc       string `json:"-"`
 	// Provisioner marks this credential as eligible to run the DDL a db_zsp
 	// dial needs (CREATE ROLE/LOGIN, DROP ROLE/LOGIN) for its target — a
 	// real, stored, elevated credential, never itself db_zsp (Phase 129).
@@ -3139,6 +3161,7 @@ type SystemStore interface {
 // Store is the whole persistence surface: every role above, in one interface,
 // so existing callers and both implementations are untouched.
 type Store interface {
+	SharedAccountStore
 	SessionIndexStore
 	TargetStore
 	CredentialStore
@@ -3177,4 +3200,59 @@ type Store interface {
 	SettingStore
 	SessionBusStore
 	SystemStore
+}
+
+// SharedAccount is one account vaulted once and attached to many targets
+// (PAMv2's Phase 18): a domain account that signs in to many servers. Each
+// attachment is a credential on its target (Credential.SharedAccountID), so a
+// grant still names a target, and the account opened at one opens at no
+// other; its secret is this envelope, sealed under SharedAccountAAD, which a
+// rotation through any attachment replaces once for all.
+type SharedAccount struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Username   string `json:"username"`
+	SecretType string `json:"secret_type"`
+	SecretEnc  string `json:"-"`
+	// HomeTargetID is where the account lives (the directory's controller, or
+	// the one host that owns it): a rotation through any attachment runs
+	// there, once. nil: the account is not rotated by PAMv2.
+	HomeTargetID *int64     `json:"home_target_id,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	RotatedAt    *time.Time `json:"rotated_at,omitempty"`
+	// Attached is how many targets hold it, as listed.
+	Attached int `json:"attached"`
+}
+
+// SharedAccountStore keeps shared accounts (PAMv2's Phase 18). A credential
+// attached to one reads its secret from it (GetCredential, ListCredentials…
+// fill SecretEnc with the account's), and a write to that credential's secret
+// (UpdateCredentialSecretEnc, RotateCredentialSecret) writes the account's.
+type SharedAccountStore interface {
+	// CreateSharedAccount inserts a, assigning ID and CreatedAt, with no
+	// secret: the caller seals it under SharedAccountAAD(a.ID) and sets it.
+	// A name taken is ErrConflict.
+	CreateSharedAccount(ctx context.Context, a *SharedAccount) error
+	// SetSharedAccountSecret sets an account's envelope; ErrNotFound if absent.
+	SetSharedAccountSecret(ctx context.Context, id int64, secretEnc string) error
+	// GetSharedAccount returns an account with its envelope, or ErrNotFound.
+	GetSharedAccount(ctx context.Context, id int64) (*SharedAccount, error)
+	// ListSharedAccounts returns every account, without envelopes, with how
+	// many targets each is attached to, in id order.
+	ListSharedAccounts(ctx context.Context) ([]SharedAccount, error)
+	// DeleteSharedAccount removes an account: ErrConflict while a target holds
+	// it, ErrNotFound if absent.
+	DeleteSharedAccount(ctx context.Context, id int64) error
+	// AttachSharedAccount attaches an account to a target: a credential on the
+	// target, named and typed as the account, that holds no secret of its own.
+	// ErrNotFound for no such account or target; ErrConflict when the target
+	// already holds it.
+	AttachSharedAccount(ctx context.Context, accountID, targetID int64) (*Credential, error)
+	// AdoptCredential makes an existing credential an attachment of an
+	// account: its row and id stay (grants, dependencies and versions keep
+	// naming it), its own envelope and DoubleLock are cleared, and it reads
+	// the account's secret from then on. ErrNotFound for no such account or
+	// credential; ErrConflict when it is already attached, or its target
+	// already holds the account.
+	AdoptCredential(ctx context.Context, accountID, credentialID int64) error
 }

@@ -128,9 +128,10 @@ import (
 // SessionIndexStore (1): one search of people's sessions and agents' runs;
 // AuditStore.QueryAudit (1): the audit list filtered and paged; and
 // TrailStore.ChainAnchor, LastChainBefore and CutTrail (3): retention behind
-// a signed anchor.
+// a signed anchor. Phase 18 added SharedAccountStore (7): one account,
+// vaulted once, attached to many targets.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 290
+	const want = 297
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)
