@@ -15,6 +15,6 @@ spec:
     # `main` deploys whatever lands there, which is the supply-chain problem the
     # signed releases exist to avoid.
     #
-    # PAMv2's releases are tagged v…; this one is the tree that release 0.2.0,
-    # the first of the one program, was built from.
-    tag: v0.2.0
+    # PAMv2's releases are tagged v…; this one is the tree that release 0.3.0,
+    # Phases 16 to 22, was built from.
+    tag: v0.3.0
