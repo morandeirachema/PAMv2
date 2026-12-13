@@ -320,3 +320,15 @@ rules:
 		t.Errorf("a misspelt attribute: %v", err)
 	}
 }
+
+// TestApproversInOneSpelling is PAMv2's Phase 16: a rule's approvers, and a
+// taint section's, are read in the one spelling a person's groups are (lower
+// case, no surrounding spaces), so a group written "DBAs" in the policy admits
+// the "dbas" a directory asserts, as a grant to it does.
+func TestApproversInOneSpelling(t *testing.T) {
+	e := load(t, "rules:\n  - id: big\n    tool: ssh_exec\n    effect: require_approval\n    approvers: [' DBAs ', admin, dbas]\n")
+	d := e.Decide(Caller{Agent: "bot"}, "ssh_exec", map[string]any{}, Facts{})
+	if strings.Join(d.Approvers, ",") != "dbas,admin" {
+		t.Fatalf("approvers: %v", d.Approvers)
+	}
+}

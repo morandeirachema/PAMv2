@@ -614,6 +614,12 @@ type TargetGrant struct {
 // Phase 5): its subject is the agent's name.
 const GrantSubjectAgent = "agent"
 
+// GrantSubjectGroup is the subject type of a grant, a safe membership or a
+// label or restriction rule to a group of people (PAMv2's Phase 16): its
+// members are the people whose row or sign-in names the group, in one
+// spelling (auth.CanonicalGroup). It never matches an agent.
+const GrantSubjectGroup = "group"
+
 // IsDeny reports whether the grant refuses rather than admits.
 func (g TargetGrant) IsDeny() bool { return g.Effect == GrantDeny }
 
@@ -1516,8 +1522,13 @@ type Session struct {
 	// nothing authorizes on them. UserAgent is client-supplied text and is
 	// evidence of nothing; Remote is as trustworthy as PAM_TRUSTED_PROXY_HOPS
 	// makes it. Both are empty on a row created before the columns existed.
-	Remote    string `json:"remote,omitempty"`
-	UserAgent string `json:"user_agent,omitempty"`
+	Remote string `json:"remote,omitempty"`
+	// Groups are the groups the sign-in asserted (a directory's memberships,
+	// an OIDC or SAML groups claim), in one spelling (PAMv2's Phase 16): kept
+	// with the session and read at every use, so a grant to a group admits its
+	// members until they sign in again without it. Empty for a token.
+	Groups    []string `json:"groups,omitempty"`
+	UserAgent string   `json:"user_agent,omitempty"`
 	// LastUsedAt is when the session was last used (PAMv2's Phase 12),
 	// stamped at most once a minute; nil when unused since it was made. A
 	// portal login idle past PAM_LOGIN_IDLE_MIN is refused.

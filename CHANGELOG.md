@@ -12,6 +12,20 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 16: groups as grant subjects (2026-12-13)
+
+- **A grant, a safe membership, a label rule (allow or deny) and a restriction rule name a
+  group** (`subject_type: group`). A person's groups are their row's and those their sign-in
+  asserted (LDAP and AD `memberOf`, the groups claim of Entra ID, OIDC and SAML), kept with the
+  session (`sessions.groups`, migration 0092) and read at every use, at every door.
+- **One spelling per group**, as Phase 9 gave people: lower-case, no surrounding spaces, for
+  grants, rows, sign-ins and a policy rule's `approvers:` alike.
+- **Leaving a group** ends its reach at the next sign-in; `POST /api/identity/reconcile` revokes
+  a directory sign-in that still asserts a group the person has left.
+- **Every question about reach answers for groups**: the connect gates, `GET /api/access/reach`,
+  the privilege ranking (a target traced to the group that gives it), the review and campaigns.
+- **A group never matches an agent.** A deployment with no group grant decides as before.
+
 ### Phase 15: the runs on real software become CI (2026-12-13)
 
 - **A CI job, `real-software`**, runs on every push what the Mac mini ran by hand: the upgrade

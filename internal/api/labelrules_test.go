@@ -42,7 +42,7 @@ func TestLabelRuleRoutes(t *testing.T) {
 		{"empty selector", map[string]any{"selector": "", "subject_type": "user", "subject": "bob"}},
 		{"unparsable selector", map[string]any{"selector": "not a selector", "subject_type": "user", "subject": "bob"}},
 		{"contradictory selector", map[string]any{"selector": "env=prod,env=dev", "subject_type": "user", "subject": "bob"}},
-		{"bad subject type", map[string]any{"selector": "env=prod", "subject_type": "group", "subject": "bob"}},
+		{"bad subject type", map[string]any{"selector": "env=prod", "subject_type": "team", "subject": "bob"}},
 		{"unknown role", map[string]any{"selector": "env=prod", "subject_type": "role", "subject": "wizard"}},
 		{"bad effect", map[string]any{"selector": "env=prod", "subject_type": "user", "subject": "bob", "effect": "maybe"}},
 		{"deny with permissions", map[string]any{"selector": "env=prod", "subject_type": "user", "subject": "bob", "effect": "deny", "permissions": []string{"use"}}},

@@ -164,6 +164,7 @@ func validateTaint(t *Taint) error {
 	if t == nil {
 		return nil
 	}
+	t.Approvers = oneSpelling(t.Approvers)
 	if len(t.Approvers) == 0 {
 		return fmt.Errorf("policy: taint lists no approvers: a privileged call of a tainted run would wait for nobody")
 	}

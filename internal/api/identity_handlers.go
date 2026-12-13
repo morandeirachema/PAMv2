@@ -4,6 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // identityResult is one user's directory reconciliation outcome.
@@ -84,8 +89,25 @@ func (s *Server) reconcileSessions(ctx context.Context, dryRun bool) (revoked, c
 		seen[sess.Username] = true
 		checked++
 		exists, enabled, derr := s.rt().directory.UserStatus(ctx, sess.Username)
-		if derr != nil || (exists && enabled) {
-			continue // uncertain or still-valid: never revoke
+		if derr == nil && exists && enabled {
+			// Still valid, but a group the person has left at the directory
+			// must not keep admitting them until they sign in again (PAMv2's
+			// Phase 16): a live sign-in that asserts a group the directory no
+			// longer reports is revoked. Uncertainty revokes nothing.
+			if left := s.groupsLeft(ctx, sessions, sess.Username); len(left) > 0 {
+				if dryRun {
+					revoked++
+					continue
+				}
+				if n, err := s.store.DeleteSessionsByUsername(ctx, sess.Username); err == nil && n > 0 {
+					revoked += n
+					s.audit(ctx, "session.revoked", "user:"+sess.Username+" reason:directory-groups-changed left:"+auditField(strings.Join(left, ";"), 512))
+				}
+			}
+			continue
+		}
+		if derr != nil {
+			continue // uncertain: never revoke
 		}
 		if dryRun {
 			revoked++
@@ -99,4 +121,34 @@ func (s *Server) reconcileSessions(ctx context.Context, dryRun bool) (revoked, c
 		s.killUserSessions(ctx, sess.Username, "directory-disabled")
 	}
 	return revoked, checked
+}
+
+// groupsLeft is the groups username's live sign-ins assert that the directory
+// no longer reports (PAMv2's Phase 16); nil when the directory cannot say,
+// fails, or reports them all.
+func (s *Server) groupsLeft(ctx context.Context, sessions []store.Session, username string) []string {
+	dg, ok := s.rt().directory.(auth.DirectoryGroups)
+	if !ok {
+		return nil
+	}
+	var asserted []string
+	for _, x := range sessions {
+		if x.Username == username {
+			asserted = auth.CanonicalGroups(asserted, x.Groups)
+		}
+	}
+	if len(asserted) == 0 {
+		return nil
+	}
+	now, found, err := dg.UserGroups(ctx, username)
+	if err != nil || !found {
+		return nil
+	}
+	var left []string
+	for _, g := range asserted {
+		if !slices.Contains(now, g) {
+			left = append(left, g)
+		}
+	}
+	return left
 }

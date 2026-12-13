@@ -135,7 +135,8 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
 		s.redirectPortal(w, r, "pam_error=invalid_name")
 		return
 	}
-	principal := &auth.Principal{Name: name, Role: role, Roles: roles}
+	// The assertion's groups ride with the sign-in (PAMv2's Phase 16).
+	principal := &auth.Principal{Name: name, Role: role, Roles: roles, Groups: auth.CanonicalGroups(claims.Groups)}
 	token, _, err := s.issueSession(r.Context(), principal, "")
 	if err != nil {
 		if errors.Is(err, errIdentityLocked) {

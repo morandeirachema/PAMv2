@@ -480,12 +480,13 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   ver y reproducir sesiones RDP/VNC en el portal y compartirlas en vivo,
   derechos por subprotocolo, profundidad de aprobación,
   objetivos telnet, objetivos críticos y el informe de usuarios y
-  objetivos sin uso. Abiertos: autorización por grupos del directorio,
-  recuperación de MFA asistida, búsqueda de sesiones por metadatos, acceso al
-  proxy con clave pública SSH o FIDO2 y con certificado X.509, una credencial
-  compartida por muchos objetivos, el descubrimiento programado desde el
-  directorio, la duración e inactividad de la sesión del portal, una ventana
-  de re-solicitud de MFA, avisar a todos los aprobadores y rlogin.
+  objetivos sin uso; recuperación de MFA asistida, acceso al proxy con clave
+  pública SSH o FIDO2, la duración e inactividad de la sesión del portal y una
+  ventana de re-solicitud de MFA (fase 12 de PAMv2); y la autorización por
+  grupos del directorio (fase 16). Abiertos: búsqueda de sesiones por
+  metadatos, acceso con certificado X.509, una credencial compartida por
+  muchos objetivos, el descubrimiento programado desde el directorio, avisar
+  a todos los aprobadores y rlogin.
 - **[Nivel 10](SERVER.md#tier-10--wallix-bastion-12--access-manager-training-material-pass-2026-09-22)** (material de formación de WALLIX Bastion 12):
   las doce primeras filas entregadas (269–283, ver la sección *Pasada de
   paridad con WALLIX* más arriba). Abiertos: el **depósito cifrado de

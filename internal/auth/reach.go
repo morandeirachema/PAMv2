@@ -91,6 +91,14 @@ func GrantSubjects(p *Principal) []store.GrantSubject {
 	for _, r := range roles {
 		out = append(out, store.GrantSubject{Type: "role", Name: string(r)})
 	}
+	// A person's groups (PAMv2's Phase 16): their row's and their sign-in's,
+	// in one spelling. An agent is in none, as a person's grant never names
+	// one.
+	if !p.IsAgent() {
+		for _, g := range CanonicalGroups(p.Groups) {
+			out = append(out, store.GrantSubject{Type: store.GrantSubjectGroup, Name: g})
+		}
+	}
 	return out
 }
 

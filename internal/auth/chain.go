@@ -59,3 +59,34 @@ func (c *ChainAuthenticator) Authenticate(ctx context.Context, username, passwor
 func CanonicalName(typed string) string {
 	return strings.ToLower(strings.TrimSpace(typed))
 }
+
+// Bounds on the groups a person carries (PAMv2's Phase 16): a directory or a
+// token can assert many, and each is a grant subject the store is asked about.
+const (
+	maxGroups     = 256
+	maxGroupBytes = 512
+)
+
+// CanonicalGroup is a group's one spelling (PAMv2's Phase 16): lower-case,
+// without surrounding spaces, as CanonicalName is for a person, whichever
+// source names it (a directory's memberOf, an OIDC or SAML claim, a row, a
+// grant, a policy's approvers).
+func CanonicalGroup(typed string) string { return strings.ToLower(strings.TrimSpace(typed)) }
+
+// CanonicalGroups is gs in one spelling each, without empties, duplicates or
+// anything past the bounds, in the order first seen.
+func CanonicalGroups(gs ...[]string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, list := range gs {
+		for _, g := range list {
+			c := CanonicalGroup(g)
+			if c == "" || len(c) > maxGroupBytes || seen[c] || len(out) >= maxGroups {
+				continue
+			}
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out
+}

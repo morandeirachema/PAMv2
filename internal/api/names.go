@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // nameMaxLen bounds every human-chosen name the API accepts.
@@ -131,10 +133,44 @@ func personName(s string) string { return auth.CanonicalName(s) }
 // subjectName is personName for an authorization subject: a "user" is a
 // person and stored canonical; a role or an agent keeps its own name.
 func subjectName(subjectType, subject string) string {
-	if subjectType == "user" {
+	switch subjectType {
+	case "user":
 		return personName(subject)
+	case store.GrantSubjectGroup:
+		return auth.CanonicalGroup(subject)
 	}
 	return subject
+}
+
+// groupNameMaxLen bounds a group's name: a directory's distinguished name runs
+// longer than a person's (PAMv2's Phase 16).
+const groupNameMaxLen = 512
+
+// validGroupName is validName for a group (PAMv2's Phase 16): a directory's
+// distinguished name ("CN=DBAs,OU=Groups,DC=corp"), a provider's group or an
+// approver group, up to groupNameMaxLen; it is stored in its one spelling
+// (auth.CanonicalGroup).
+func validGroupName(s string) error {
+	if len(s) > groupNameMaxLen {
+		return fmt.Errorf("must be at most %d bytes (got %d)", groupNameMaxLen, len(s))
+	}
+	if len(s) > nameMaxLen {
+		s = s[:nameMaxLen] // validName's other rules, past its length
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+		s = strings.TrimSpace(s)
+	}
+	return validName(s)
+}
+
+// validSubject is validName for a grant's, a membership's or a rule's subject,
+// validGroupName for a group's.
+func validSubject(subjectType, subject string) error {
+	if subjectType == store.GrantSubjectGroup {
+		return validGroupName(subject)
+	}
+	return validName(subject)
 }
 
 // checkPersonName is checkName for a person's name.

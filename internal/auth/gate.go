@@ -215,7 +215,7 @@ func (r *Resolver) personalToken(ctx context.Context, hash string) (*Principal, 
 	if err != nil {
 		return nil, true, ErrUnauthorized
 	}
-	p.IPAllowlist, p.DeviceFingerprint, p.Groups = u.IPAllowlist, u.DeviceFingerprint, u.Groups
+	p.IPAllowlist, p.DeviceFingerprint, p.Groups = u.IPAllowlist, u.DeviceFingerprint, CanonicalGroups(u.Groups)
 	p.PersonalToken = pt.ID
 	if pt.LastUsedAt == nil || now.Sub(*pt.LastUsedAt) >= time.Minute {
 		_ = src.TouchPersonalToken(ctx, pt.ID, now)
@@ -288,6 +288,6 @@ func (r *Resolver) PersonNamed(ctx context.Context, name string) (*Principal, er
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
-	p.IPAllowlist, p.DeviceFingerprint, p.Groups = u.IPAllowlist, u.DeviceFingerprint, u.Groups
+	p.IPAllowlist, p.DeviceFingerprint, p.Groups = u.IPAllowlist, u.DeviceFingerprint, CanonicalGroups(u.Groups)
 	return p, nil
 }

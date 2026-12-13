@@ -296,7 +296,11 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users \
 `groups` are the names a policy rule's `approvers:` list may use (§7). A person's approver set
 is the roles (or profile) they hold and their groups. Since PAMv2's Phase 4 it no longer holds
 their username, as the server's never did: a name lives where whoever manages people can
-create it, so a rule names a role or a group.
+create it, so a rule names a role or a group. Since PAMv2's Phase 16 a person's groups also
+include those their sign-in asserted (a directory's or a provider's), and every group, on a row,
+in a sign-in or in `approvers:`, is read in one spelling (lower-case, no surrounding spaces): a
+rule's `DBAs` admits the `dbas` a directory asserts. The same groups can be the subject of a
+grant to a target (the server's admin guide, §7.3).
 
 **People are PAMv2's.** On PostgreSQL the agent broker reads and writes the server's table of
 people (PAMv2's Phase 4): a person created here is a person of the server with the same role,
@@ -3805,6 +3809,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 16: a rule's `approvers:` is read in one spelling (lower-case, no surrounding spaces), as a person's groups are. |
 | 2026-12-13 | PAMv2's Phase 15: `-carry-chain-key`, before a database moves beside a server's. |
 | 2026-12-13 | PAMv2's Phase 14: `PAM_API_KEY_MODE` is read by the server too, one setting for both halves' doors. |
 | 2026-12-10 | The audit of Phases 8 to 13: §6.9, an agent's score leaves volume out; §6.3, a person named in policy is read in one spelling; `agent.first_use` is 6 points. |

@@ -128,13 +128,18 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 		directory bool
 		every     bool
 	}
+	sessions, err := s.store.ListSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var cands []candidate
 	for _, u := range users {
 		p, err := s.resolver.PrincipalForRole(ctx, u.Username, u.Role)
 		if err != nil {
 			continue // a role that no longer resolves reaches nothing at login either
 		}
-		p.Groups = u.Groups
+		// Their row's groups and their sign-ins' (PAMv2's Phase 16).
+		p.Groups = auth.CanonicalGroups(u.Groups, signedInGroups(sessions, u.Username))
 		cands = append(cands, candidate{kind: "person", p: p, active: u.Active, ungated: s.rt().ungated})
 	}
 	// A directory's people have no row, and their roles are decided when
@@ -143,10 +148,6 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 	local := map[string]bool{}
 	for _, u := range users {
 		local[auth.CanonicalName(u.Username)] = true
-	}
-	sessions, err := s.store.ListSessions(ctx)
-	if err != nil {
-		return nil, err
 	}
 	type signedIn struct {
 		role  string
@@ -181,6 +182,7 @@ func (s *Server) rankPrivilege(ctx context.Context) ([]rankedSubject, error) {
 		if len(d.roles) > 1 {
 			p.Roles = d.roles
 		}
+		p.Groups = signedInGroups(sessions, name)
 		cands = append(cands, candidate{kind: "person", p: p, active: true, ungated: s.rt().ungated, directory: true})
 	}
 	for name := range agents {

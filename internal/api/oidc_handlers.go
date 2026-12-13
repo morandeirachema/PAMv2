@@ -123,7 +123,8 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectPortal(w, r, "pam_error=name_taken")
 		return
 	}
-	principal := &auth.Principal{Name: name, Role: role, Roles: roles}
+	// The provider's groups claim rides with the sign-in (PAMv2's Phase 16).
+	principal := &auth.Principal{Name: name, Role: role, Roles: roles, Groups: auth.CanonicalGroups(claims.Groups)}
 	token, _, err := s.issueSession(r.Context(), principal, "")
 	if err != nil {
 		if errors.Is(err, errIdentityLocked) {

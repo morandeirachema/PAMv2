@@ -656,6 +656,7 @@ erDiagram
     time_Time ExpiresAt
     ptr_int64 TargetID
     string Remote
+    arr_string Groups
     string UserAgent
     ptr_time_Time LastUsedAt
   }

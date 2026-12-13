@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -162,6 +163,14 @@ func (s *Server) subjectReach(w http.ResponseWriter, r *http.Request) {
 				fmt.Sprintf("user %q carries role/profile %q, which no longer resolves", u.Username, u.Role))
 			return
 		}
+		// Their groups (PAMv2's Phase 16): their row's and those their live
+		// sign-ins assert, as the connect gates read them.
+		sessions, err := s.store.ListSessions(ctx)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		p.Groups = auth.CanonicalGroups(u.Groups, signedInGroups(sessions, u.Username))
 		principal, resp.Known = p, true
 		if !u.Active {
 			// SCIM deprovisioning (Phase 149). The row survives so that
@@ -214,4 +223,18 @@ func (s *Server) subjectReach(w http.ResponseWriter, r *http.Request) {
 		auditField(subject, maxReachSubjectLen), kind, resp.Total,
 		auditField(strings.Join(resp.Blocked, ","), maxReachSubjectLen)))
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// signedInGroups is the groups username's live, whole sign-ins assert (PAMv2's
+// Phase 16), in one spelling.
+func signedInGroups(sessions []store.Session, username string) []string {
+	var out []string
+	name := auth.CanonicalName(username)
+	now := time.Now()
+	for _, x := range sessions {
+		if x.Scope == "" && now.Before(x.ExpiresAt) && auth.CanonicalName(x.Username) == name {
+			out = auth.CanonicalGroups(out, x.Groups)
+		}
+	}
+	return out
 }

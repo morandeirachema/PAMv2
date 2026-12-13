@@ -2965,6 +2965,24 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if err := st.CreateSession(ctx, &store.Session{Username: "gc-live", Role: "user", TokenHash: "gc-live", ExpiresAt: future}); err != nil {
 		t.Fatalf("CreateSession(live): %v", err)
 	}
+	// The groups a sign-in asserted (PAMv2's Phase 16) are kept with the
+	// session and read back by both reads; none is none, not nil-vs-empty noise.
+	if err := st.CreateSession(ctx, &store.Session{Username: "grouped", Role: "user", TokenHash: "grouped-hash", ExpiresAt: future,
+		Groups: []string{"cn=dbas,ou=groups,dc=corp", "cn=everyone,dc=corp"}}); err != nil {
+		t.Fatalf("CreateSession(grouped): %v", err)
+	}
+	if got, err := st.GetSessionByTokenHash(ctx, "grouped-hash"); err != nil || len(got.Groups) != 2 || got.Groups[0] != "cn=dbas,ou=groups,dc=corp" {
+		t.Fatalf("a session's groups: %+v %v", got, err)
+	}
+	if all, err := st.ListSessions(ctx); err != nil || !slices.ContainsFunc(all, func(x store.Session) bool { return x.Username == "grouped" && len(x.Groups) == 2 }) {
+		t.Fatalf("a session's groups, listed: %v", err)
+	}
+	if got, err := st.GetSessionByTokenHash(ctx, "gc-live"); err != nil || len(got.Groups) != 0 {
+		t.Fatalf("a session without groups: %+v %v", got, err)
+	}
+	if err := st.DeleteSession(ctx, "grouped-hash"); err != nil {
+		t.Fatal(err)
+	}
 	for i, h := range []string{"gc-old-1", "gc-old-2"} {
 		if err := st.CreateSession(ctx, &store.Session{
 			Username: "gc-old", Role: "user", TokenHash: h, ExpiresAt: now.Add(-time.Duration(i+1) * time.Hour),

@@ -157,7 +157,7 @@ func (a *EntraAuthenticator) Authenticate(ctx context.Context, username, passwor
 	if name == "" {
 		name = username
 	}
-	return &Principal{Name: CanonicalName(name), Role: role, Roles: roles}, nil
+	return &Principal{Name: CanonicalName(name), Role: role, Roles: roles, Groups: CanonicalGroups(claims.Groups)}, nil
 }
 
 // roleFor maps the combined app-role and group claims to the primary role and the

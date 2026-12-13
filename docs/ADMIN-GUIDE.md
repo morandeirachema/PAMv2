@@ -3108,6 +3108,38 @@ written under the path's own action — `session.denied`, `db.session.denied`,
 
 A role says what kind of thing a person may do. These say which targets and credentials, for how long, and what they may do once inside.
 
+#### Groups as grant subjects
+
+(PAMv2's Phase 16.) A grant, a safe membership, a label rule (allow or deny) and a restriction rule
+can name a **group** of people instead of one person or a role: `"subject_type": "group"`. "The
+DBAs reach the databases" is then one grant, and who the DBAs are is the directory's to say.
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/7/grants \
+  -d '{"subject_type":"group","subject":"CN=DBAs,OU=Groups,DC=corp,DC=example"}'
+```
+
+- **Who is in a group.** A person's groups are the ones on their row (the approver groups an
+  administrator or SCIM sets) and the ones their sign-in asserted: a directory's `memberOf`
+  (LDAP and Active Directory), the groups claim of Entra ID, of an OIDC provider or of a SAML
+  assertion. A sign-in's groups are kept with its session and read at every use, at every door:
+  the console, the API, the SSH and database proxies, the reach and review reports.
+- **One spelling.** A group is stored and compared lower-case without surrounding spaces, as a
+  person's name is since Phase 9: `CN=DBAs,OU=Groups,…` and `cn=dbas,ou=groups,…` are one group.
+  Name the group as the source asserts it (a full distinguished name for a directory, the name
+  or id a provider puts in its claim). A group's name is 512 bytes at most and holds no colon.
+- **Leaving a group** ends what it gives at the person's next sign-in. A directory's people can
+  be held to it sooner: `POST /api/identity/reconcile` revokes the sign-ins that still assert a
+  group the directory no longer reports (`session.revoked … reason:directory-groups-changed`).
+  For a single sign-on provider, revoke the person's sign-ins
+  (`POST /api/login-sessions/revoke`).
+- **Deny wins.** A label rule with `"effect":"deny"` that names a group closes its targets to the
+  group's members, whatever grant would admit them.
+- **Agents.** A group never matches an agent: an agent is granted by name or by the agent role,
+  as before. The groups a policy rule's `approvers:` admits are the same groups, in the same one
+  spelling.
+- A deployment with no grant to a group decides every connection as before.
+
 #### Safes: delegated-access containers
 
 A **safe** groups targets and delegates who may reach them — the container model

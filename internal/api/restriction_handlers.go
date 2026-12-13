@@ -63,8 +63,13 @@ func (s *Server) createRestrictionRule(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "subject must be a valid role (admin|user|auditor|approver|agent)")
 			return
 		}
+	case store.GrantSubjectGroup:
+		if err := validGroupName(in.Subject); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "subject "+err.Error())
+			return
+		}
 	default:
-		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user" or "role"`)
+		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user", "role" or "group"`)
 		return
 	}
 	if len(in.Pattern) > 500 || len(in.Note) > 255 {
@@ -94,7 +99,7 @@ func (s *Server) checkRestriction(ctx context.Context, actor, targetName, path, 
 	if p == nil {
 		return nil
 	}
-	set, err := restrict.Load(ctx, s.store, restrict.Subject{Name: p.Name, Roles: p.RoleNames()})
+	set, err := restrict.Load(ctx, s.store, restrict.Subject{Name: p.Name, Roles: p.RoleNames(), Groups: auth.CanonicalGroups(p.Groups)})
 	if err != nil {
 		s.log.Error("restriction set load failed", "actor", actor, "err", err)
 		return errCommandBlocked

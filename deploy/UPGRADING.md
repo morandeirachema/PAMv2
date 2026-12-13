@@ -815,3 +815,20 @@ was in a release; a deployment that ran `main` in between should read this.
   verifies there too: a database moved by the first edition of the procedure, without it,
   answers 409 on `before`, and its record is the evidence export taken before the move.
 
+## Phase 16: groups as grant subjects
+
+- **Nothing changes until a grant names a group.** A grant, a safe membership, a label rule and a
+  restriction rule take `"subject_type": "group"`; a deployment that writes none decides every
+  connection as before.
+- **Migration 0092** adds the groups a sign-in asserted to its session (`sessions.groups`), lets
+  label and restriction rules name a group, and writes the approver groups already on people's
+  rows in one spelling (lower-case, no surrounding spaces, duplicates dropped). A policy rule's
+  `approvers:` is read in the same spelling, so a rule written `DBAs` admits the approver
+  group `dbas`: check `pam-server -checkpolicy` and the what-if if a policy relied on two groups
+  that differ only in capitals.
+- **A sign-in's groups ride with it from now on**: the LDAP and Active Directory `memberOf`, the
+  groups claim of Entra ID, OIDC and SAML. A sign-in made before the upgrade carries none until
+  the person signs in again.
+- **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
+  that still asserts a group the person has left (`reason:directory-groups-changed`).
+

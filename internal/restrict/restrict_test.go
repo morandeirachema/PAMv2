@@ -1,6 +1,7 @@
 package restrict
 
 import (
+	"context"
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -120,5 +121,32 @@ func TestValidateReviewFixes(t *testing.T) {
 		if err := Validate(r); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+// ruleList is a Store of fixed rules.
+type ruleList []store.RestrictionRule
+
+func (l ruleList) ListRestrictionRules(context.Context) ([]store.RestrictionRule, error) {
+	return l, nil
+}
+
+// TestARuleNamesAGroup is PAMv2's Phase 16: a restriction rule that names a
+// group applies to its members, in any capitals, and to nobody else.
+func TestARuleNamesAGroup(t *testing.T) {
+	rules := ruleList{{SubjectType: store.GrantSubjectGroup, Subject: "CN=DBAs,DC=corp", Subprotocol: "*", Pattern: "rm -rf", Action: "kill"}}
+	member, err := Load(context.Background(), rules, Subject{Name: "dana", Roles: []string{"user"}, Groups: []string{"cn=dbas,dc=corp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, hit := member.Check("shell", "rm -rf /"); !hit {
+		t.Fatal("a rule naming the group does not apply to its member")
+	}
+	other, err := Load(context.Background(), rules, Subject{Name: "erin", Roles: []string{"user"}, Groups: []string{"cn=sales,dc=corp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, hit := other.Check("shell", "rm -rf /"); hit {
+		t.Fatal("a rule naming a group applies to someone outside it")
 	}
 }

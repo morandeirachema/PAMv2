@@ -32,7 +32,7 @@ func TestRestrictionRulesAPI(t *testing.T) {
 	}
 
 	for _, bad := range []map[string]any{
-		{"subject_type": "group", "subject": "x", "pattern": "a"},
+		{"subject_type": "team", "subject": "x", "pattern": "a"},
 		{"subject_type": "role", "subject": "root", "pattern": "a"},
 		{"subject_type": "role", "subject": "user", "pattern": "("},
 		{"subject_type": "role", "subject": "user", "pattern": "a", "action": "block"},

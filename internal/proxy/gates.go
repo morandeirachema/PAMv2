@@ -454,7 +454,7 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// The principal's restriction set (Phase 275): what they may not do
 	// inside the session, loaded once. A set that cannot be read refuses the
 	// session — it must not read as "no rule".
-	restrictions, rerr := restrict.Load(ctx, g.store, restrict.Subject{Name: principal.Name, Roles: principal.RoleNames()})
+	restrictions, rerr := restrict.Load(ctx, g.store, restrict.Subject{Name: principal.Name, Roles: principal.RoleNames(), Groups: auth.CanonicalGroups(principal.Groups)})
 	if rerr != nil {
 		g.log.Error("restriction set load failed", "actor", principal.Name, "err", rerr)
 		return admitResult{outcome: admitCheckFailed, gate: gateTargetGrants, target: target, cred: cred}

@@ -23,6 +23,14 @@ type DirectorySource interface {
 	UserStatus(ctx context.Context, username string) (exists, enabled bool, err error)
 }
 
+// DirectoryGroups is a directory that reports a person's groups now (PAMv2's
+// Phase 16), in one spelling (CanonicalGroups): identity reconciliation ends
+// the sign-ins that still assert a group the person has left, before they sign
+// in again. A directory that cannot say is asked nothing.
+type DirectoryGroups interface {
+	UserGroups(ctx context.Context, username string) (groups []string, found bool, err error)
+}
+
 // Authenticator verifies a username + password and returns a Principal. The
 // Active Directory / LDAP implementation is the production identity source;
 // the returned Principal's role comes from the user's directory groups.
@@ -174,7 +182,9 @@ func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password
 	// Normalize the login to lower-case: AD/LDAP binds are case-insensitive, so
 	// "Alice" and "alice" authenticate identically — canonicalizing keeps one actor
 	// spelling in the audit trail and makes user grants match consistently.
-	return &Principal{Name: CanonicalName(username), Role: role, Roles: roles}, nil
+	// Its groups ride with the sign-in (PAMv2's Phase 16), for grants that
+	// name a group: the memberOf values, in one spelling.
+	return &Principal{Name: CanonicalName(username), Role: role, Roles: roles, Groups: CanonicalGroups(groups)}, nil
 }
 
 // adAccountDisable is the ACCOUNTDISABLE bit in AD's userAccountControl.
@@ -214,6 +224,32 @@ func (a *LDAPAuthenticator) UserStatus(ctx context.Context, username string) (bo
 		return true, true, nil
 	}
 	return true, n&adAccountDisable == 0, nil
+}
+
+// UserGroups reports username's groups (memberOf) now, in one spelling; found
+// is false for no such user or an ambiguous one.
+func (a *LDAPAuthenticator) UserGroups(ctx context.Context, username string) ([]string, bool, error) {
+	c, err := a.dial(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("ldap: dial: %w", err)
+	}
+	defer c.Close()
+	if err := c.Bind(a.cfg.BindDN, a.cfg.BindPassword); err != nil {
+		return nil, false, fmt.Errorf("ldap: service bind failed: %w", err)
+	}
+	req := ldap.NewSearchRequest(
+		a.cfg.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 1, 0, false,
+		fmt.Sprintf(a.cfg.UserFilter, ldap.EscapeFilter(username)),
+		[]string{"memberOf"}, nil,
+	)
+	res, err := c.Search(req)
+	if err != nil {
+		return nil, false, fmt.Errorf("ldap: search: %w", err)
+	}
+	if len(res.Entries) != 1 {
+		return nil, false, nil
+	}
+	return CanonicalGroups(res.Entries[0].GetAttributeValues("memberOf")), true, nil
 }
 
 // ChangePassword sets username's AD password to newPassword over LDAPS (a Modify

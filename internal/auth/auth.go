@@ -394,6 +394,18 @@ func SubjectMatches(p *Principal, subjectType, subject string) bool {
 				return true
 			}
 		}
+	case store.GrantSubjectGroup:
+		// A group of people (PAMv2's Phase 16), never an agent; both sides in
+		// one spelling.
+		if p.IsAgent() {
+			return false
+		}
+		want := CanonicalGroup(subject)
+		for _, g := range CanonicalGroups(p.Groups) {
+			if g == want {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -866,7 +878,7 @@ func (p *Principal) ApproverGroups() []string {
 	for _, r := range p.effectiveRoles() {
 		out = append(out, string(r))
 	}
-	return append(out, p.Groups...)
+	return append(out, CanonicalGroups(p.Groups)...)
 }
 
 // CapabilityNames returns the stable names of every capability the principal
@@ -1132,7 +1144,7 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 			if perr == nil {
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
-				p.Groups = u.Groups
+				p.Groups = CanonicalGroups(u.Groups)
 				if u.TokenExpiresAt != nil {
 					at := *u.TokenExpiresAt
 					p.KeyExpiresAt = &at
@@ -1159,6 +1171,10 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 				return nil, perr
 			}
 			p.Roles = SplitRoles(s.Roles) // restore the multi-group union
+			// The groups the sign-in asserted (PAMv2's Phase 16), read at
+			// every use: leaving a group at the directory ends what it gives
+			// at the next sign-in, or when the session is revoked.
+			p.Groups = CanonicalGroups(s.Groups)
 			p.TunnelOnly = IsViewerScope(s.Scope)
 			p.MFAPending = s.Scope == SessionScopeMFAPending
 			p.ExtensionOnly = s.Scope == SessionScopeExtension
@@ -1204,7 +1220,7 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 			if u := rowFor(rows, s.Username); u != nil {
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
-				p.Groups = u.Groups
+				p.Groups = CanonicalGroups(s.Groups, u.Groups)
 			}
 			return p, nil
 		}

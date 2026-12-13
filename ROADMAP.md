@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–15 are shipped. Phases 16–22 are planned.**
+**Phases 0–16 are shipped. Phases 17–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1077,7 +1077,7 @@ nothing new unless a run finds a defect.
   has become a CI job, every defect a run found is fixed with a test, and a release carries
   Phases 8 to 15. Tagging it is the maintainer's call.
 
-## Phase 16 — Groups as grant subjects ⬜
+## Phase 16 — Groups as grant subjects ✅
 
 From Tier 9 of the comparison (WALLIX Bastion's user groups and target groups). A grant
 names a person, a role or an agent; a directory's groups map onto the four roles and nothing
@@ -1099,6 +1099,12 @@ else, so "the DBAs reach the databases" is one grant per DBA.
 - **Done when** the row is struck in Tier 9, a person who joins a group at the directory
   reaches its targets at their next sign-in and loses them when they leave it, with no grant
   written for them, and a deployment with no group grant decides every connection as before.
+- **Shipped (2026-12-13).** `subject_type: group` on grants, safe memberships, label and
+  restriction rules; `sessions.groups` (migration 0092) from every sign-in source;
+  `auth.CanonicalGroup`; reconciliation revokes a sign-in that asserts a group left
+  (`auth.DirectoryGroups`). Held by `TestAGroupGrantFollowsTheDirectory` (the API, the ranking,
+  reconciliation), `TestAGroupOpensASession` (the SSH proxy, a deny rule, no group grant as
+  before), `TestARuleNamesAGroup`, `TestApproversInOneSpelling` and `TestGroupsFromBefore`.
 
 ## Phase 17 — The record, searched and kept ⬜
 
@@ -1298,6 +1304,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 16 shipped**: groups as grant subjects, at every door, from every sign-in source. |
 | 2026-12-13 | **Phase 15 shipped**: every run a runner can do is CI; `strict` and SCIM from a real tenant moved to the open items; v0.2.0, carrying Phases 8 to 15, pinned for the maintainer to tag. |
 | 2026-12-13 | Phase 15: the runs on real software are CI's `real-software` job; `-carry-chain-key`. Left: `strict` on Windows, SCIM from a real tenant, the release. |
 | 2026-12-13 | **Phase 14 shipped**: DM, DN, EB, EE and EF fixed, each with a test; `docs/SECURITY-GAPS.md` lists no open finding. |

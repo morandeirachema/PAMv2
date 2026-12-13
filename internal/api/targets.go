@@ -418,11 +418,11 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case in.SubjectType != "user" && in.SubjectType != "role" && in.SubjectType != store.GrantSubjectAgent:
-		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user", "role" or "agent"`)
+	case in.SubjectType != "user" && in.SubjectType != "role" && in.SubjectType != store.GrantSubjectAgent && in.SubjectType != store.GrantSubjectGroup:
+		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user", "role", "group" or "agent"`)
 		return
-	case validName(in.Subject) != nil:
-		writeError(w, http.StatusUnprocessableEntity, "subject "+validName(in.Subject).Error())
+	case validSubject(in.SubjectType, in.Subject) != nil:
+		writeError(w, http.StatusUnprocessableEntity, "subject "+validSubject(in.SubjectType, in.Subject).Error())
 		return
 	case in.SubjectType == store.GrantSubjectAgent && !agentNameRe.MatchString(in.Subject):
 		writeError(w, http.StatusUnprocessableEntity, "an agent's name is lower-case letters, digits and hyphens, 63 at most")

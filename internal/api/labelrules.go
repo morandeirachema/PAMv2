@@ -41,11 +41,11 @@ func (s *Server) createLabelRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case in.SubjectType != "user" && in.SubjectType != "role":
-		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user" or "role"`)
+	case in.SubjectType != "user" && in.SubjectType != "role" && in.SubjectType != store.GrantSubjectGroup:
+		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user", "role" or "group"`)
 		return
-	case validName(in.Subject) != nil:
-		writeError(w, http.StatusUnprocessableEntity, "subject "+validName(in.Subject).Error())
+	case validSubject(in.SubjectType, in.Subject) != nil:
+		writeError(w, http.StatusUnprocessableEntity, "subject "+validSubject(in.SubjectType, in.Subject).Error())
 		return
 	}
 	if in.SubjectType == "role" {

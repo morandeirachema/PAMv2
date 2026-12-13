@@ -75,6 +75,9 @@ type Store interface {
 type Subject struct {
 	Name  string
 	Roles []string
+	// Groups are the person's groups in one spelling (PAMv2's Phase 16): a
+	// rule that names a group applies to its members.
+	Groups []string
 }
 
 // Validate refuses a rule that could not mean anything: an unknown
@@ -162,6 +165,12 @@ func applies(r store.RestrictionRule, sub Subject) bool {
 	case "role":
 		for _, role := range sub.Roles {
 			if strings.EqualFold(r.Subject, role) {
+				return true
+			}
+		}
+	case store.GrantSubjectGroup:
+		for _, g := range sub.Groups {
+			if strings.EqualFold(strings.TrimSpace(r.Subject), g) {
 				return true
 			}
 		}

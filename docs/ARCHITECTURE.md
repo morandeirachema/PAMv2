@@ -298,7 +298,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 52 tables, 91 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 47 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
+| **Database** | PostgreSQL, 52 tables, 92 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 47 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
@@ -367,6 +367,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 | Date | Change |
 |---|---|
 | 2026-12-10 | Phase 13: one risk engine; 28 of the agent broker's packages. |
+| 2026-12-13 | Phase 16: 92 migrations of the server's (`0092`, groups as grant subjects: `sessions.groups`, a group in label and restriction rules). |
 | 2026-12-13 | Phases 14 and 15: 91 migrations of the server's (`0090`, the spelling a second factor was sealed under; `0091`, a key's expiry); the bootstrap key means one thing at both halves' doors (`PAM_API_KEY_MODE`, shared). |
 | 2026-12-12 | The audit of 2026-12-12: the tables and migrations are counted again (52 and 89 of the server's since Phases 9, 11 and 12; 47 migrations of the agent broker's since Phases 5 and 9). |
 | 2026-12-10 | Phase 8, step 8: four package names are shared, each a layer and said why; the import rule names what the agent broker now imports; 29 of its packages; eight CI jobs. |

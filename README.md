@@ -43,12 +43,12 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 15 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 16 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
-  runs on real software as CI (an upgrade from the last release on every push). Phases 16 to 22
-  are planned: seven rows of the comparison with commercial PAM. The
+  runs on real software as CI (an upgrade from the last release on every push), and groups as
+  grant subjects. Phases 17 to 22 are planned: six rows of the comparison with commercial PAM. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -290,7 +290,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | ✅ |
 | 14 | **What the audits left open.** The five open findings of the self-audit, each closed with a test | ✅ |
 | 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | ✅ |
-| 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | Planned |
+| 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | ✅ |
 | 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | Planned |
 | 18 | **One account, many targets.** A shared account vaulted once and rotated once | Planned |
 | 19 | **Certificates at the door.** A person's X.509 certificate at the console, an agent's X.509-SVID at `/mcp` | Planned |

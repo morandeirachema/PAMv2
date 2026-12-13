@@ -414,6 +414,9 @@ func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope
 		TokenHash: hashHex(token),
 		ExpiresAt: time.Now().Add(ttl).UTC(),
 		TargetID:  targetID,
+		// The groups the sign-in asserted (PAMv2's Phase 16), read at every
+		// use of this session for grants that name a group.
+		Groups: auth.CanonicalGroups(p.Groups),
 	}
 	// Where this login came from (Phase 294), so its owner can tell it from
 	// their other ones in a list. Informational only.

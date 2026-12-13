@@ -384,6 +384,10 @@ func Load(r io.Reader) (*Engine, error) {
 		default:
 			return nil, fmt.Errorf("policy: rule %q has invalid effect %q", r.ID, r.Effect)
 		}
+		// One vocabulary of groups (PAMv2's Phase 16): an approver is a role or
+		// a group, read in the one spelling a person's groups are, so "DBAs"
+		// here admits the "dbas" a directory asserts.
+		r.Approvers = oneSpelling(r.Approvers)
 		if r.Effect == EffectRequireApproval && len(r.Approvers) == 0 {
 			return nil, fmt.Errorf("policy: rule %q requires approval but lists no approvers", r.ID)
 		}
@@ -598,4 +602,17 @@ func renderScope(tmpl string, args map[string]any, validate bool) (string, error
 		return "", fmt.Errorf("scope requires argument %q, which the call did not supply", missing)
 	}
 	return out, nil
+}
+
+// oneSpelling is a list of approvers (roles and groups) in one spelling each,
+// lower-case without surrounding spaces, as auth.CanonicalGroup spells a
+// person's groups (PAMv2's Phase 16); empty entries are dropped.
+func oneSpelling(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if c := strings.ToLower(strings.TrimSpace(n)); c != "" && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
