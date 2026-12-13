@@ -22,17 +22,17 @@ func TestWebhookSignedAndBounded(t *testing.T) {
 		var ev Event
 		_ = json.Unmarshal(b, &ev)
 		sig := r.Header.Get(SignatureHeader)
-		received <- got{ev, sig, Verify([]byte("shh-secret"), b, sig)}
+		received <- got{ev, sig, Verify([]byte("shh-a-webhook-secret"), b, sig)}
 	}))
 	defer srv.Close()
-	w := NewWebhook(srv.URL, time.Second, "shh-secret")
+	w := NewWebhook(srv.URL, time.Second, "shh-a-webhook-secret")
 	w.Notify(context.Background(), Event{Type: "broker.approval.pending", Actor: "bot", Detail: "x"})
 	select {
 	case g := <-received:
 		if g.ev.Type != "broker.approval.pending" || g.ev.Time.IsZero() || !g.ok || g.sig == "" {
 			t.Fatalf("%+v", g)
 		}
-		if Verify([]byte("other"), []byte("{}"), g.sig) {
+		if Verify([]byte("another-webhook-secret"), []byte("{}"), g.sig) {
 			t.Fatal("verified under the wrong secret")
 		}
 	case <-time.After(3 * time.Second):

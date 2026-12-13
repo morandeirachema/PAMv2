@@ -316,6 +316,23 @@ terminated by a trusted reverse proxy, leave `PAM_REQUIRE_HTTPS` off and set
 `PAM_TRUSTED_PROXY_HOPS` so per-IP auth throttling reads the real client IP from
 `X-Forwarded-For`. Use `sslmode=verify-full` and, later, LDAPS for AD.
 
+**What PAMv2 serves over TLS and SSH** follows one cipher profile in every build (PAMv2's Phase
+22):
+- TLS 1.2 or later.
+- In TLS 1.2, ECDHE with an AEAD cipher only: no RSA key transport and no CBC, after NSA's
+  guidance on obsolete TLS.
+- The hybrid post-quantum key exchanges, ML-KEM-1024 with P-384 among them.
+
+A deployment that must run a FIPS 140-3 validated module runs **the FIPS build** instead:
+- the image `ghcr.io/morandeirachema/pamv2:<version>-fips`, or the binary `pam-server-fips`;
+- the Go Cryptographic Module v1.0.0, enforcing;
+- `pam-server -version` says so.
+
+It refuses what that module does not approve, by name: TOTP (enrol a security key), RADIUS,
+PostgreSQL MD5 password authentication, WinRM NTLM, and an HMAC secret under 14 bytes. It reads
+and writes the same database as the standard build. [FIPS](FIPS.md) lists every algorithm and
+what each build does with it.
+
 ---
 
 ## 4. Configuration reference
@@ -6406,6 +6423,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |
 | 2026-12-13 | Phase 19: *Signing in with a client certificate* (`PAM_CLIENT_CA_FILE`, `PAM_CLIENT_CRL_FILE`, `PAM_CLIENT_CERT_NAME`, `PAM_CLIENT_CERT_MFA`, `PAM_CLIENT_CERT_HEADER`, `POST /api/login/certificate`). |

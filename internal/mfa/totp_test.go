@@ -1,6 +1,7 @@
 package mfa
 
 import (
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 // vector: seed "12345678901234567890", T=59s → 8-digit 94287082, so the
 // 6-digit truncation is 287082.
 func TestRFC6238Vector(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	secret := b32.EncodeToString([]byte("12345678901234567890"))
 	got, err := Code(secret, time.Unix(59, 0))
 	if err != nil {
@@ -23,6 +25,7 @@ func TestRFC6238Vector(t *testing.T) {
 // TestValidateRoundtrip proves a fresh code validates, a code one step off is
 // accepted within skew, and stale or malformed codes are rejected.
 func TestValidateRoundtrip(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	secret, err := GenerateSecret()
 	if err != nil {
 		t.Fatal(err)

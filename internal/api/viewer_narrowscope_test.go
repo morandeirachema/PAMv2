@@ -72,7 +72,7 @@ func TestViewerTunnelRefusesNarrowScopes(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + itoa(id) + "/rdp?token=" + tok
-			c, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+			c, resp, err := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 			if err == nil {
 				c.Close(websocket.StatusNormalClosure, "")
 				t.Fatalf("a %s opened the RDP tunnel", tc.name)
@@ -116,7 +116,7 @@ func TestViewerTunnelRefusesNarrowScopes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + itoa(id) + "/rdp?token=" + tok + "&width=800&height=600"
-	c, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	c, _, err := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatalf("the legitimate tunnel token was refused after the fix: %v", err)
 	}

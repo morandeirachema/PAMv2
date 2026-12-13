@@ -61,6 +61,7 @@ flowchart LR
   end
   subgraph n_Other["Other"]
     n_accountscan[accountscan]
+    n_aesgcm[aesgcm]
     n_agents_config[agents/config]
     n_agents_pgstore[agents/pgstore]
     n_agents_program[agents/program]
@@ -79,6 +80,8 @@ flowchart LR
     n_evidence[evidence]
     n_evidencetest[evidencetest]
     n_expect[expect]
+    n_fips[fips]
+    n_fipstest[fipstest]
     n_icap[icap]
     n_inventorycsv[inventorycsv]
     n_jwtutil[jwtutil]
@@ -115,6 +118,7 @@ flowchart LR
   n_alert --> n_logging
   n_analytics --> n_store
   n_api --> n_accountscan
+  n_api --> n_aesgcm
   n_api --> n_alert
   n_api --> n_analytics
   n_api --> n_auditchain
@@ -130,6 +134,7 @@ flowchart LR
   n_api --> n_escrow
   n_api --> n_evidence
   n_api --> n_expect
+  n_api --> n_fips
   n_api --> n_guacd
   n_api --> n_icap
   n_api --> n_inventorycsv
@@ -170,8 +175,11 @@ flowchart LR
   n_auth --> n_oidc
   n_auth --> n_radius
   n_auth --> n_store
+  n_config --> n_fips
   n_conjur --> n_logging
+  n_endpointagent --> n_fips
   n_endpointagent --> n_probe
+  n_escrow --> n_aesgcm
   n_escrow --> n_store
   n_escrow --> n_vault
   n_evidencetest --> n_auditchain
@@ -188,6 +196,7 @@ flowchart LR
   n_memstore --> n_auditchain
   n_memstore --> n_session
   n_memstore --> n_store
+  n_mfa --> n_fips
   n_ocsf --> n_analytics
   n_ocsf --> n_store
   n_oidc --> n_jwtutil
@@ -210,6 +219,7 @@ flowchart LR
   n_pam_server --> n_conjur
   n_pam_server --> n_escrow
   n_pam_server --> n_evidence
+  n_pam_server --> n_fips
   n_pam_server --> n_icap
   n_pam_server --> n_k8s
   n_pam_server --> n_keycustody
@@ -245,6 +255,7 @@ flowchart LR
   n_proxy --> n_banner
   n_proxy --> n_cmdguard
   n_proxy --> n_expect
+  n_proxy --> n_fips
   n_proxy --> n_icap
   n_proxy --> n_logging
   n_proxy --> n_oncall
@@ -260,13 +271,18 @@ flowchart LR
   n_proxy --> n_telnet
   n_proxy --> n_vault
   n_proxy --> n_winrm
+  n_radius --> n_fips
+  n_recording --> n_aesgcm
   n_report --> n_auditfmt
   n_report --> n_csvcell
   n_report --> n_store
   n_restrict --> n_store
+  n_rotate --> n_fips
   n_rotate --> n_store
   n_rotate --> n_winrm
+  n_session --> n_aesgcm
   n_session --> n_logging
+  n_slack --> n_fips
   n_storetest --> n_auditchain
   n_storetest --> n_session
   n_storetest --> n_store
@@ -274,6 +290,9 @@ flowchart LR
   n_store --> n_auditfmt
   n_store --> n_session
   n_store --> n_timeframe
+  n_vaulttest --> n_aesgcm
+  n_vault --> n_aesgcm
+  n_winrm --> n_fips
 ```
 
 ## 2. Domain data model

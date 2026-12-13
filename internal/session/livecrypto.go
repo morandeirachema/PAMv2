@@ -37,12 +37,11 @@ package session
 // recording on disk remains the faithful, hash-chained copy either way.
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"strconv"
 	"strings"
 	"time"
@@ -70,11 +69,7 @@ func newLiveSealer(key []byte) (*liveSealer, error) {
 	if len(key) != LiveBusKeySize {
 		return nil, fmt.Errorf("session: live-bus key must be %d bytes, got %d", LiveBusKeySize, len(key))
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := aesgcm.New(key)
 	if err != nil {
 		return nil, err
 	}
@@ -85,21 +80,16 @@ func newLiveSealer(key []byte) (*liveSealer, error) {
 // different session's frame or a different kind of message. The nonce is random
 // per call and prefixed to the ciphertext.
 func (s *liveSealer) seal(aad string, plaintext []byte) ([]byte, error) {
-	nonce := make([]byte, s.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return s.aead.Seal(nonce, nonce, plaintext, []byte(aad)), nil
+	return s.aead.Seal(nil, nil, plaintext, []byte(aad)), nil // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one
 }
 
 // open reverses seal, returning errLiveAuth for anything that does not
 // authenticate under the same key and aad.
 func (s *liveSealer) open(aad string, blob []byte) ([]byte, error) {
-	n := s.aead.NonceSize()
-	if len(blob) < n {
+	if len(blob) < aesgcm.NonceSize {
 		return nil, errLiveAuth
 	}
-	out, err := s.aead.Open(nil, blob[:n], blob[n:], []byte(aad))
+	out, err := s.aead.Open(nil, nil, blob, []byte(aad))
 	if err != nil {
 		return nil, errLiveAuth
 	}

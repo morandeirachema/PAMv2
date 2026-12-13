@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,6 +88,7 @@ func TestRevealFailsClosedWithoutAudit(t *testing.T) {
 // could re-enrol MFA onto their own device — or mint ten codes that each stand in
 // for the second factor — with nothing durable recording the change.
 func TestMFASecretDeliveryFailsClosedWithoutAudit(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	fs := &failAuditStore{Store: memstore.New()}
 	masterKey, err := vault.GenerateMasterKey()
 	if err != nil {

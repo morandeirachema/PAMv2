@@ -3,7 +3,14 @@
 > Every protocol PAMv2 speaks or brokers, and every cryptographic mechanism it
 > relies on — with the file that implements each one.
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
+
+**The FIPS build and the cipher profile** (PAMv2's Phase 22) have a page of their own,
+[FIPS](FIPS.md): every algorithm below marked approved or not by the Go Cryptographic Module
+v1.0.0, what the FIPS build does with each that is not, and the TLS and SSH profile both builds
+serve (TLS 1.2 or later, ECDHE with AEAD only, the hybrid post-quantum groups, CNSA's order for
+SSH in the FIPS build). Every AES-GCM envelope below is sealed through `internal/aesgcm`, the
+random-nonce form that module allows, in the same bytes as before.
 
 **A note on runtime secret refresh, because it looks like cryptography and is not.** The Conjur
 refresher fingerprints each secret as the first 8 bytes of its SHA-256 to notice
@@ -602,6 +609,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 22: the FIPS build and the cipher profile ([FIPS](FIPS.md)); `internal/aesgcm`; Phase 18's `SharedAccountAAD`. |
 | 2026-12-12 | The audit of 2026-12-12: §2.3's table says what its prose said since Phase 6 (the chain and its signed head are always on, and the chain library's). |
 | 2026-12-07 | Phase 6, step 3a: the primary trail is chained always. |
 | 2026-12-07 | Phase 5, step 4: agent identity and proof of possession are the agent broker's. |

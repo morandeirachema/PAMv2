@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 // deliberately, so an account can reach zero silently — one lost phone away from
 // a support ticket.
 func TestMFAStatusReportsRecoveryCodesLeft(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv := newTestServer(t)
 	tok := seedUser(t, srv, "mona", "user")
 

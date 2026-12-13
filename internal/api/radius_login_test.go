@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net/http"
 	"strings"
 	"testing"
@@ -46,6 +47,7 @@ func newRADIUSForTest(t *testing.T) (*radiustest.Server, *auth.RADIUSAuthenticat
 // state, and answering it with the code (no password) mints the session; a
 // wrong code or forged state is refused and audited.
 func TestRADIUSLoginMode(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	_, ra := newRADIUSForTest(t)
 	dir := fakeAuthenticator{username: "alice", password: "dir-pw", role: auth.RoleUser}
 	srv, st := newTestServerOpts(t, auth.NewChain(dir, ra), api.Options{RADIUS: ra})
@@ -113,6 +115,7 @@ func TestRADIUSLoginMode(t *testing.T) {
 // RADIUS server for the code. No code → mfa_required; a wrong code → refused;
 // the right one → a session; the server unreachable → 503, never a session.
 func TestRADIUSSecondFactorMode(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	_, ra := newRADIUSForTest(t)
 	dir := fakeAuthenticator{username: "alice", password: "dir-pw", role: auth.RoleAdmin}
 	srv, st := newTestServerOpts(t, dir, api.Options{RADIUS: ra, RADIUSSecondFactor: true})
@@ -175,6 +178,7 @@ func TestRADIUSSecondFactorMode(t *testing.T) {
 // too. Before this test each of those spellings was a different PAMv1 user with
 // no factor enrolled, and signed in on the password alone.
 func TestRADIUSLoginCannotDodgeMFABySpellingTheNameDifferently(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	policy := func(user, pass string, _ []byte) (byte, []radiustest.Attr) {
 		if strings.EqualFold(strings.TrimSpace(user), "rae") && pass == "radius-pw" {
 			return radiustest.CodeAccessAccept, nil

@@ -12,6 +12,7 @@ import (
 	"encoding/base32"
 	"encoding/binary"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"net/url"
 	"strings"
 	"time"
@@ -64,6 +65,9 @@ func hotp(key []byte, counter uint64) string {
 
 // Code returns the TOTP code for secret at time t.
 func Code(secret string, t time.Time) (string, error) {
+	if err := Refused(); err != nil {
+		return "", err
+	}
 	key, err := decodeSecret(secret)
 	if err != nil {
 		return "", err
@@ -83,7 +87,7 @@ func Validate(secret, code string, t time.Time) bool {
 // skew window (anti-replay). The comparison is constant-time.
 func ValidateStep(secret, code string, t time.Time) (int64, bool) {
 	key, err := decodeSecret(secret)
-	if err != nil || len(code) != digits {
+	if err != nil || len(code) != digits || Refused() != nil {
 		return 0, false
 	}
 	base := t.Unix() / int64(period.Seconds())
@@ -145,4 +149,12 @@ func ProvisioningURI(secret, account, issuer string) string {
 	q.Set("digits", fmt.Sprint(digits))
 	q.Set("period", fmt.Sprint(int(period.Seconds())))
 	return "otpauth://totp/" + label + "?" + q.Encode()
+}
+
+// Refused is TOTP in the FIPS build's enforcing mode (PAMv2's Phase 22):
+// RFC 6238 is HMAC-SHA-1, which its module refuses, so no TOTP is enrolled,
+// verified or computed there; a security key (WebAuthn) is the second
+// factor. nil in every other build.
+func Refused() error {
+	return fips.Refuse("TOTP (RFC 6238 is HMAC-SHA-1; enrol a security key)")
 }

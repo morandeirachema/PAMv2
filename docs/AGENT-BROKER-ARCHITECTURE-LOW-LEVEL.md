@@ -3165,6 +3165,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 22: `sshexec` narrows SSH in the FIPS build (`fips.SSH`), the agents' door serves the cipher profile (`fips.TLS`), and `PAM_SIEM_SECRET` under 14 bytes is refused in that build. |
 | 2026-12-13 | Phase 19: `jwtid.SPIFFE.X509`, a bundle's `x509-svid` authorities (`x5c`) kept beside its JWT keys, `Verifier.VerifyX509SVID` and `AcceptsX509`; `agentid.JWTVerifier.VerifyX509` (`KindX509`, `ProofMTLS`), `Identity.ProofMethod` and `Proof()`; `api.Options.AgentCerts` and `ClientCertHeader`, `agentAuth`'s certificate path and `serveAgent`; the door's `GetConfigForClient` asks for a certificate only while an issuer takes X.509-SVIDs; `parked_calls.proof` (migration 0058); `proof:mtls` on rows, `caller.proof: mtls`; `Options.CertificateStill` holds a person's certificate sign-in at the console. |
 | 2026-12-13 | Phase 18: `Credential.SharedAccountID` from the server's inventory, `store.SecretAAD` in every tool that opens a credential and in the rotation, and `rotatable` refuses a shared account's attachment (it rotates at its home, in the server). |
 | 2026-12-13 | Phase 15: `-carry-chain-key` and `audit_hmac_key_before`, the chain from before a move beside a server verified under it (`beforeChainKey`). |

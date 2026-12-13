@@ -4,12 +4,12 @@
 package vaulttest
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"strings"
 )
 
@@ -30,36 +30,21 @@ func SealV1(masterKey, plaintext, aad string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	nonce := make([]byte, 12)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	ct := data.Seal(nil, nonce, []byte(plaintext), []byte(aad))
+	sealed := data.Seal(nil, nil, []byte(plaintext), []byte(aad)) // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one; nonce || ciphertext
 
 	kek, err := gcm(key)
 	if err != nil {
 		return "", err
 	}
-	wrapNonce := make([]byte, 12)
-	if _, err := rand.Read(wrapNonce); err != nil {
-		return "", err
-	}
-	wrapped := append(wrapNonce, kek.Seal(nil, wrapNonce, dek, []byte("pamvmcp-dek"))...)
+	wrapped := kek.Seal(nil, nil, dek, []byte("pamvmcp-dek")) // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one; nonce || wrapped key
 
 	// uint16(len(wrapped)) || wrapped || nonce(12) || ciphertext
-	buf := make([]byte, 2+len(wrapped)+len(nonce)+len(ct))
+	buf := make([]byte, 2+len(wrapped)+len(sealed))
 	binary.BigEndian.PutUint16(buf, uint16(len(wrapped)))
 	n := 2
 	n += copy(buf[n:], wrapped)
-	n += copy(buf[n:], nonce)
-	copy(buf[n:], ct)
+	copy(buf[n:], sealed)
 	return "v1:" + base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-func gcm(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
+func gcm(key []byte) (cipher.AEAD, error) { return aesgcm.New(key) }

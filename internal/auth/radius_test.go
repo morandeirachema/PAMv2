@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,7 @@ func newRADIUS(t *testing.T, srv *radiustest.Server) *RADIUSAuthenticator {
 // ErrUnauthorized, a challenge is a ChallengeError that Continue completes,
 // and a chain falls through a directory refusal into RADIUS.
 func TestRADIUSAuthenticator(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	srv := radiustest.New(t, "s3cret", radiusPolicy).Start()
 	a := newRADIUS(t, srv)
 	ctx := context.Background()
@@ -106,6 +108,7 @@ func TestRADIUSAuthenticator(t *testing.T) {
 // TestRADIUSServerDownFailsClosed: no server → an error, never an accept, and
 // SecondFactor reports the error rather than false-and-nil.
 func TestRADIUSServerDownFailsClosed(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	a, err := NewRADIUSAuthenticator(RADIUSConfig{Addr: "127.0.0.1:1", Secret: "x",
 		client: &radius.Client{Addr: "127.0.0.1:1", Secret: []byte("x"), Timeout: 100 * time.Millisecond, Retries: 1}})
 	if err != nil {
@@ -137,6 +140,7 @@ func (refusingAuthenticator) Authenticate(context.Context, string, string) (*Pri
 // second factor is not accepted, and the error names the way out. A deployment
 // that allows such answers, for a server that cannot do better, still works.
 func TestRADIUSRefusesAnUnprotectedAnswer(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	srv := radiustest.New(t, "s3cret", radiusPolicy)
 	srv.Legacy.Store(true)
 	srv.Start()
@@ -179,6 +183,7 @@ func TestRADIUSRefusesAnUnprotectedAnswer(t *testing.T) {
 // canonical spelling whatever was typed, when the server accepts the account
 // under several (as a server backed by a directory does).
 func TestRADIUSOneAccountIsOneName(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	policy := func(user, pass string, _ []byte) (byte, []radiustest.Attr) {
 		if strings.EqualFold(user, "alice") && pass == "pw" {
 			return radiustest.CodeAccessAccept, nil

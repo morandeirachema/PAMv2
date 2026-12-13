@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"net"
 	"net/url"
 	"os"
@@ -500,6 +501,11 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 || cfg.ConfigReload < 0 {
 		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS, PAM_APPROVAL_GRACE_MIN and PAM_CONFIG_RELOAD_SEC must not be negative"))
+	}
+	// The FIPS build's module refuses an HMAC key under 112 bits (PAMv2's
+	// Phase 22): the SIEM stream's signing secret is refused here, by name.
+	if fips.HMACKeyTooShort(cfg.SIEMSecret) {
+		errs = append(errs, errors.New("PAM_SIEM_SECRET must be at least 14 bytes in the FIPS build (an HMAC key under 112 bits is refused)"))
 	}
 	if cfg.AdminMCP && !cfg.MCPEnabled() {
 		errs = append(errs, errors.New("PAM_ADMIN_MCP=true needs the MCP front door (PAM_MCP_ADDR is off)"))

@@ -102,7 +102,7 @@ func TestADesktopSessionIsStamped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
-	owner, _, err := websocket.Dial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	owner, _, err := wsDial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatalf("owner dial: %v", err)
 	}

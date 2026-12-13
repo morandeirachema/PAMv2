@@ -233,7 +233,7 @@ func TestBrowserTerminalEndToEnd(t *testing.T) {
 	// Open the terminal.
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, env.wsURL(env.tgt.ID, "token="+tok+"&cols=80&rows=24"), &websocket.DialOptions{Subprotocols: []string{"pamv1-terminal"}})
+	ws, _, err := wsDial(ctx, env.wsURL(env.tgt.ID, "token="+tok+"&cols=80&rows=24"), &websocket.DialOptions{Subprotocols: []string{"pamv1-terminal"}})
 	if err != nil {
 		t.Fatalf("open terminal: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestBrowserTerminalEndToEnd(t *testing.T) {
 	// The token was spent by this session: a second WebSocket is refused.
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel2()
-	if ws2, resp, err := websocket.Dial(ctx2, env.wsURL(env.tgt.ID, "token="+tok), nil); err == nil {
+	if ws2, resp, err := wsDial(ctx2, env.wsURL(env.tgt.ID, "token="+tok), nil); err == nil {
 		ws2.Close(websocket.StatusNormalClosure, "")
 		t.Fatal("a spent terminal token opened a second session")
 	} else if resp == nil || resp.StatusCode != http.StatusUnauthorized {
@@ -314,7 +314,7 @@ func TestBrowserTerminalTokenIsBoundToItsTarget(t *testing.T) {
 	tok := jsonMap(t, d)["token"].(string)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if ws, resp, err := websocket.Dial(ctx, env.wsURL(other, "token="+tok), nil); err == nil {
+	if ws, resp, err := wsDial(ctx, env.wsURL(other, "token="+tok), nil); err == nil {
 		ws.Close(websocket.StatusNormalClosure, "")
 		t.Fatal("a token minted for web-01 opened other-01")
 	} else if resp == nil || resp.StatusCode != http.StatusForbidden {

@@ -144,6 +144,16 @@ jobs:
         run: |
           node --version
           go test -race -coverpkg="$(go list ./... | paste -sd, -)" -coverprofile=coverage.out ./...
+      - name: test (the FIPS build, enforcing)
+        # PAMv2's Phase 22: the whole suite once more with the toolchain's FIPS
+        # 140-3 module, in its enforcing mode. A test that needs an algorithm
+        # the module refuses (TOTP's HMAC-SHA-1, RADIUS's MD5, PostgreSQL's MD5
+        # password exchange, SAML's SHA-1 key transport) skips itself by name
+        # (internal/fips/fipstest), never by failing.
+        env:
+          GOFIPS140: v1.0.0
+          GODEBUG: fips140=only
+        run: go test -count=1 ./...
       - name: coverage summary
         # Printed, not gated. A threshold picked today would be arbitrary; the
         # first useful thing is that a slide is visible in the log.
@@ -488,6 +498,10 @@ jobs:
           check-latest: true
       - name: build image
         run: docker build -f deploy/docker/Dockerfile -t pamv2:ci .
+      - name: build the FIPS image
+        run: docker build -f deploy/docker/Dockerfile --build-arg GOFIPS140=v1.0.0 -t pamv2:ci-fips .
+      - name: the FIPS image (a database moved, a sign-in, a session, the trail verified)
+        run: ./.github/scripts/real-software/fips-image.sh pamv2:ci pamv2:ci-fips
       - name: the upgrade from the last release (v0.1.1, populated)
         run: ./.github/scripts/real-software/upgrade-from-release.sh pamv2:ci
       - name: the databases of before (v0.1.0's agent broker, made the one and moved beside a server)

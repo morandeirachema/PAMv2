@@ -483,7 +483,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 		}
 	}
 
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"guacamole"}})
+	ws, err := acceptWebSocket(w, r, &websocket.AcceptOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		return // Accept already wrote the response
 	}

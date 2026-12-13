@@ -367,6 +367,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 | Date | Change |
 |---|---|
 | 2026-12-10 | Phase 13: one risk engine; 28 of the agent broker's packages. |
+| 2026-12-13 | Phase 22: one source, two builds: the standard one and the FIPS one (the Go Cryptographic Module v1.0.0, enforcing), one stored format and one cipher profile for both ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 19: 96 migrations of the server's (`sessions.cert_sha256`, 0096) and 48 of the agent broker's (`parked_calls.proof`, 0058). |
 | 2026-12-13 | Phase 18: 56 tables and 95 migrations of the server's (`shared_accounts`, 0095); a credential's secret may be its shared account's, sealed under the account (`store.SecretAAD`). |
 | 2026-12-13 | Phase 17: 55 tables and 94 migrations of the server's (`session_index` and `session_index_state`, 0093; `audit_anchor`, 0094). |

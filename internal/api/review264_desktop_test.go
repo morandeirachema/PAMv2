@@ -54,7 +54,7 @@ func newDesktopEnv(t *testing.T) *desktopEnv {
 	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
 	e := &desktopEnv{t: t, ctx: ctx, srv: srv.URL, st: st, g: g}
 	e.dial = func(path string) (*websocket.Conn, *http.Response, error) {
-		return websocket.Dial(ctx, wsBase+path, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+		return wsDial(ctx, wsBase+path, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	}
 	owner, _, err := e.dial("/api/targets/" + itoa(id) + "/rdp?token=" + tok)
 	if err != nil {

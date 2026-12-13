@@ -35,6 +35,10 @@ func (s *Server) mfaEnroll(w http.ResponseWriter, r *http.Request) {
 		storeError(w, gerr)
 		return
 	}
+	if err := mfa.Refused(); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	secret, err := mfa.GenerateSecret()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "secret generation failed")

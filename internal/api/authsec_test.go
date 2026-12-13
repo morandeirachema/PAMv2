@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -22,6 +23,7 @@ import (
 // replaced or removed without proving the current code — so a stolen session
 // token cannot strip a victim's MFA.
 func TestMFAChangeRequiresCurrentFactor(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerAuthn(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser})
 	_, data := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "ad-alice", "password": "pw"})
 	sessTok, _ := jsonMap(t, data)["token"].(string)
@@ -49,6 +51,7 @@ func TestMFAChangeRequiresCurrentFactor(t *testing.T) {
 // TestTOTPCodeCannotBeReplayed proves a valid TOTP accepted once is rejected on
 // a second login within the same skew window (anti-replay).
 func TestTOTPCodeCannotBeReplayed(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerAuthn(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser})
 	_, data := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "ad-alice", "password": "pw"})
 	sessTok, _ := jsonMap(t, data)["token"].(string)

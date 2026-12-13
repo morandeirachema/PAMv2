@@ -14,6 +14,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -257,10 +258,16 @@ func selfSignedCert(t *testing.T) (certPath, keyPath string) {
 
 // TestBuildInfo pins the default build identity: a binary compiled without the
 // release ldflags must report "dev (none)" — the honest answer for a
-// self-compiled build — rather than something that looks released.
+// self-compiled build — rather than something that looks released — and
+// which build it is (PAMv2's Phase 22): "standard", or the FIPS build's
+// module and mode.
 func TestBuildInfo(t *testing.T) {
-	if got := buildInfo(); got != "dev (none)" {
-		t.Fatalf("buildInfo() = %q, want %q", got, "dev (none)")
+	want := "dev (none) standard"
+	if fips140.Enabled() {
+		want = "dev (none) fips140 " + fips140.Version()
+	}
+	if got := buildInfo(); !strings.HasPrefix(got, want) {
+		t.Fatalf("buildInfo() = %q, want %q", got, want)
 	}
 }
 

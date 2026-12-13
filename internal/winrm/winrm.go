@@ -6,6 +6,7 @@ package winrm
 import (
 	"bytes"
 	"context"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"time"
 
 	mw "github.com/masterzen/winrm"
@@ -82,6 +83,11 @@ func resultFrom(stdout, stderr *limitedBuffer, code int) Result {
 func (c Client) newClient(endpoint *mw.Endpoint, user, password string) (*mw.Client, error) {
 	if !c.NTLM {
 		return mw.NewClient(endpoint, user, password)
+	}
+	// NTLMv2 is MD4 and MD5, which the FIPS build's module refuses (PAMv2's
+	// Phase 22): Basic over HTTPS is that build's WinRM.
+	if err := fips.Refuse("WinRM NTLM (MD4 and MD5; use Basic over HTTPS)"); err != nil {
+		return nil, err
 	}
 	params := mw.NewParameters("PT60S", "en-US", 153600)
 	params.TransportDecorator = func() mw.Transporter { return &mw.ClientNTLM{} }

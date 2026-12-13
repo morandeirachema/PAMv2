@@ -1,6 +1,7 @@
 package winrm
 
 import (
+	"crypto/fips140"
 	"testing"
 
 	"context"
@@ -17,6 +18,9 @@ import (
 // without error (the NTLM path must not mutate shared library defaults).
 func TestNewClientAuthSelection(t *testing.T) {
 	for _, ntlm := range []bool{false, true} {
+		if ntlm && fips140.Enforced() {
+			continue // the FIPS build refuses NTLM (MD4, MD5): TestNTLMIsRefusedInTheFIPSBuild
+		}
 		c := Client{HTTPS: true, NTLM: ntlm}
 		endpoint := mw.NewEndpoint("host", 5986, true, false, nil, nil, nil, 0)
 		if _, err := c.newClient(endpoint, "CONTOSO\\svc", "pw"); err != nil {
@@ -69,5 +73,17 @@ func TestRunErrorDoesNotLeakPassword(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), password) {
 		t.Fatalf("the error message contains the vaulted password: %v", err)
+	}
+}
+
+// TestNTLMIsRefusedInTheFIPSBuild (PAMv2's Phase 22): NTLMv2 is MD4 and MD5,
+// which the FIPS build's module refuses, and the client says so by name.
+func TestNTLMIsRefusedInTheFIPSBuild(t *testing.T) {
+	if !fips140.Enforced() {
+		t.Skip("the standard build speaks NTLM")
+	}
+	c := Client{HTTPS: true, NTLM: true}
+	if _, err := c.newClient(mw.NewEndpoint("host", 5986, true, false, nil, nil, nil, 0), "CONTOSO\\svc", "pw"); err == nil || !strings.Contains(err.Error(), "NTLM") {
+		t.Fatalf("NTLM in the FIPS build: %v", err)
 	}
 }

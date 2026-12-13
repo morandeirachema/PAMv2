@@ -47,6 +47,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"log/slog"
 	"net"
@@ -236,12 +237,12 @@ func serveTunnel(ctx context.Context, cfg Config, server string, log *slog.Logge
 	// Bound the handshake the way the proxy bounds its own upstream dials: a
 	// server that accepts TCP and then says nothing must not park us forever.
 	_ = raw.SetDeadline(time.Now().Add(cfg.DialTimeout))
-	sconn, chans, reqs, err := ssh.NewClientConn(raw, server, &ssh.ClientConfig{
+	sconn, chans, reqs, err := ssh.NewClientConn(raw, server, fips.Client(&ssh.ClientConfig{
 		User:            LoginPrefix + cfg.Name,
 		Auth:            []ssh.AuthMethod{ssh.Password(cfg.Key)},
 		HostKeyCallback: cfg.HostKey,
 		Timeout:         cfg.DialTimeout,
-	})
+	}))
 	if err != nil {
 		raw.Close()
 		return false, fmt.Errorf("handshake: %w", err)

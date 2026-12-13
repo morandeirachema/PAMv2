@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -423,6 +424,7 @@ func TestLoginSession(t *testing.T) {
 // TestMFAEnrollmentAndLogin walks enrollment, then proves login requires a valid
 // OTP once MFA is confirmed (and rejects a wrong code).
 func TestMFAEnrollmentAndLogin(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerAuthn(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser})
 
 	// 1. First login (no MFA yet) → session token.
@@ -501,6 +503,7 @@ func enrollMFA(t *testing.T, srv *httptest.Server, sessTok string) string {
 // enrollment-only session (blocked from everything else) and gains full access
 // only after enrolling and presenting an OTP.
 func TestEnforceMFAPolicy(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerOpts(t,
 		fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser},
 		api.Options{MFARequired: true})
@@ -538,6 +541,7 @@ func TestEnforceMFAPolicy(t *testing.T) {
 // TestRecoveryCodes verifies a recovery code can stand in for the OTP once and is
 // then single-use.
 func TestRecoveryCodes(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerAuthn(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser})
 
 	// Get a session, enroll+confirm MFA.

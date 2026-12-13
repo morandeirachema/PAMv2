@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"log/slog"
 	"net"
@@ -483,6 +484,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		p.log.Info("SSH targets routed through a jump host", "jump", cfg.Jump.Addr)
 	}
 	p.sshCfg = &ssh.ServerConfig{PasswordCallback: p.authenticate}
+	fips.SSH(&p.sshCfg.Config) // approved algorithms in the FIPS build (PAMv2's Phase 22)
 	if cfg.PublicKeyLogin {
 		// A person's registered SSH or FIDO2 (sk-) key (PAMv2's Phase 12),
 		// beside the token as a password, which keeps working.
@@ -1510,6 +1512,7 @@ func (p *Proxy) dialUpstream(ctx context.Context, target *store.Target, cred *st
 		HostKeyCallback: p.hostKeyCallbackFor(ctx, target, actor),
 		Timeout:         p.dialTimeout,
 	}
+	fips.SSH(&cfg.Config)
 	addr := fmt.Sprintf("%s:%d", target.Host, target.Port)
 	// Route the raw TCP connection through the jump-host dialer when configured
 	// (targets reachable only via a bastion); otherwise dial directly.
@@ -1569,12 +1572,12 @@ func jumpDial(jc JumpConfig, timeout time.Duration) (func(addr string) (net.Conn
 		hostCB = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented trust-any default (jump host); pin with PAM_SSH_KNOWN_HOSTS
 	}
 	return func(addr string) (net.Conn, error) {
-		bastion, err := ssh.Dial("tcp", jc.Addr, &ssh.ClientConfig{
+		bastion, err := ssh.Dial("tcp", jc.Addr, fips.Client(&ssh.ClientConfig{
 			User:            jc.User,
 			Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
 			HostKeyCallback: hostCB,
 			Timeout:         timeout,
-		})
+		}))
 		if err != nil {
 			return nil, fmt.Errorf("jump host dial: %w", err)
 		}

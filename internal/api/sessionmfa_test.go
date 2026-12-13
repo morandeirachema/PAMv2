@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -99,6 +100,7 @@ func smfaTicket(t *testing.T, st store.Store, user, role string, targetID int64)
 // no one-time-code factor where to go instead, and that the ticket it returns
 // is refused as an API key everywhere, its own mint route included.
 func TestSessionMFATicketMint(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	ctx := context.Background()
 	srv, st := newTestServerOpts(t, nil, api.Options{})
 	tid := smfaTarget(t, srv, "web-01", "ssh", nil)
@@ -177,6 +179,7 @@ func TestSessionMFATicketMint(t *testing.T) {
 // one narrow scope `authenticated` admits — cannot trade a freshly confirmed
 // factor for a ticket, which resolves to the user's FULL role.
 func TestSessionMFAEnrollOnlyCannotMint(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerOpts(t, fakeAuthenticator{username: "ad-alice", password: "pw", role: auth.RoleUser},
 		api.Options{MFARequired: true})
 	smfaTarget(t, srv, "web-01", "ssh", nil)
@@ -334,7 +337,7 @@ func TestSessionMFAViewer(t *testing.T) {
 		return "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + itoa(id) + "/rdp?token=" + tok
 	}
 	dial := func(tok string) (*websocket.Conn, error) {
-		c, _, err := websocket.Dial(ctx, wsURL(tok), &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+		c, _, err := wsDial(ctx, wsURL(tok), &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 		return c, err
 	}
 

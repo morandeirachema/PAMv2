@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"net"
 	"strings"
@@ -146,6 +147,7 @@ func (c Config) dial(ctx context.Context, host string, port int, user string, au
 		hk = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented trust-any default; pin with PAM_SSH_KNOWN_HOSTS
 	}
 	cfg := &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{auth}, HostKeyCallback: hk, Timeout: c.timeout()}
+	fips.SSH(&cfg.Config) // approved algorithms in the FIPS build (PAMv2's Phase 22)
 	addr := net.JoinHostPort(host, fmt.Sprint(port))
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	if err != nil {

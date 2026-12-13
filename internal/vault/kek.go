@@ -2,11 +2,10 @@ package vault
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"os"
 )
 
@@ -41,11 +40,7 @@ func NewLocalKEK(masterKey string) (*LocalKEK, error) {
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("vault: PAM_MASTER_KEY must be 32 bytes, urlsafe-base64 encoded")
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := aesgcm.New(key)
 	if err != nil {
 		return nil, err
 	}
@@ -55,21 +50,16 @@ func NewLocalKEK(masterKey string) (*LocalKEK, error) {
 // Wrap seals the data key with AES-256-GCM under the local key, prepending a
 // fresh random nonce to the returned blob.
 func (k *LocalKEK) Wrap(_ context.Context, dek []byte) ([]byte, error) {
-	nonce := make([]byte, k.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return k.aead.Seal(nonce, nonce, dek, []byte(kekAAD)), nil
+	return k.aead.Seal(nil, nil, dek, []byte(kekAAD)), nil // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one
 }
 
 // Unwrap reverses Wrap, returning ErrInvalidToken if the blob is too short or
 // fails GCM authentication.
 func (k *LocalKEK) Unwrap(_ context.Context, wrapped []byte) ([]byte, error) {
-	n := k.aead.NonceSize()
-	if len(wrapped) <= n {
+	if len(wrapped) <= aesgcm.NonceSize {
 		return nil, ErrInvalidToken
 	}
-	dek, err := k.aead.Open(nil, wrapped[:n], wrapped[n:], []byte(kekAAD))
+	dek, err := k.aead.Open(nil, nil, wrapped, []byte(kekAAD))
 	if err != nil {
 		return nil, ErrInvalidToken
 	}

@@ -23,14 +23,14 @@ func sign(secret, timestamp, body string) string {
 // signed, fresh request verifies; a wrong secret, a tampered body, a stale
 // timestamp and a missing signature are all refused.
 func TestVerifySignature(t *testing.T) {
-	secret := "shh"
+	secret := "shh-a-slack-signing-secret"
 	body := `{"hello":"world"}`
 	now := strconv.FormatInt(time.Now().Unix(), 10)
 
 	if !VerifySignature(secret, now, body, sign(secret, now, body)) {
 		t.Fatal("a correctly signed, fresh request must verify")
 	}
-	if VerifySignature("wrong-secret", now, body, sign(secret, now, body)) {
+	if VerifySignature("wrong-slack-signing-secret", now, body, sign(secret, now, body)) {
 		t.Fatal("a signature computed with a different secret must not verify")
 	}
 	if VerifySignature(secret, now, body+"tampered", sign(secret, now, body)) {
@@ -51,7 +51,7 @@ func TestVerifySignature(t *testing.T) {
 // TestSignAndParseToken proves the button-value token round-trips, and
 // that forgery, tampering and expiry are all refused.
 func TestSignAndParseToken(t *testing.T) {
-	secret := "shh"
+	secret := "shh-a-slack-signing-secret"
 	exp := time.Now().Add(time.Hour)
 
 	tok := SignToken(secret, 42, "approved", exp)
@@ -63,7 +63,7 @@ func TestSignAndParseToken(t *testing.T) {
 		t.Fatalf("got (%d, %q), want (42, approved)", gotID, gotDecision)
 	}
 
-	if _, _, err := ParseToken("wrong-secret", tok); err == nil {
+	if _, _, err := ParseToken("wrong-slack-signing-secret", tok); err == nil {
 		t.Fatal("a token signed with a different secret must not parse")
 	}
 	tampered := strings.Replace(tok, "42", "43", 1)

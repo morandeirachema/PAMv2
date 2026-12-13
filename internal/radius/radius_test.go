@@ -3,6 +3,7 @@ package radius
 import (
 	"context"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 )
 
 func TestHidePasswordRoundTrip(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	var auth [16]byte
 	copy(auth[:], "0123456789abcdef")
 	for _, pw := range []string{"a", "sixteen-bytes!!!", "a rather longer password that spans three blocks"} {
@@ -40,6 +42,7 @@ func policyFor(t *testing.T) radiustest.Policy {
 }
 
 func TestAuthenticateAcceptRejectChallenge(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	// The fake recovers the password with the real inverse, so the test's
 	// policy sees plaintext only if the client hid it correctly.
 	srv := radiustest.New(t, "s3cret", policyFor(t)).Start()
@@ -70,6 +73,7 @@ func TestAuthenticateAcceptRejectChallenge(t *testing.T) {
 }
 
 func TestResponseFromWrongSecretIsIgnored(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	srv := radiustest.New(t, "s3cret", policyFor(t))
 	srv.BadSecret.Store(true)
 	srv.Start()
@@ -84,6 +88,7 @@ func TestResponseFromWrongSecretIsIgnored(t *testing.T) {
 }
 
 func TestRetransmitThenAnswer(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	srv := radiustest.New(t, "s3cret", policyFor(t))
 	srv.Drop.Store(1)
 	srv.Start()
@@ -95,6 +100,7 @@ func TestRetransmitThenAnswer(t *testing.T) {
 }
 
 func TestClientRefusesUnusableInput(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	c := &Client{Addr: "127.0.0.1:1", Secret: []byte("x")}
 	if _, err := c.Authenticate(context.Background(), "", "pw", nil); err == nil {
 		t.Fatal("empty username accepted")
@@ -111,6 +117,7 @@ func TestClientRefusesUnusableInput(t *testing.T) {
 // with a Message-Authenticator: the fake verifies it as a patched server does
 // and drops a request without one, so an answer arriving at all is the proof.
 func TestRequestCarriesMessageAuthenticator(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	srv := radiustest.New(t, "s3cret", policyFor(t)).Start()
 	c := &Client{Addr: srv.Addr(), Secret: []byte("s3cret"), NASIdentifier: "pamv1", Timeout: time.Second}
 	res, err := c.Authenticate(context.Background(), "alice", "correct horse", nil)
@@ -142,6 +149,7 @@ func TestRequestCarriesMessageAuthenticator(t *testing.T) {
 // like, and it must not be believed: not for the right password, and above all
 // not for the wrong one.
 func TestAcceptWithoutMessageAuthenticatorIsRefused(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	srv := radiustest.New(t, "s3cret", policyFor(t))
 	srv.Legacy.Store(true)
 	srv.Start()
@@ -169,6 +177,7 @@ func TestAcceptWithoutMessageAuthenticatorIsRefused(t *testing.T) {
 // right and whose Message-Authenticator is wrong is discarded like any other
 // that fails verification, even by a client that allows unprotected answers.
 func TestWrongMessageAuthenticatorIsIgnored(t *testing.T) {
+	fipstest.Skip(t, "RADIUS (MD5)")
 	for _, allow := range []bool{false, true} {
 		srv := radiustest.New(t, "s3cret", policyFor(t))
 		srv.BadMessageAuth.Store(true)

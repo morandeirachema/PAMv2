@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"log/slog"
 	"net"
@@ -762,7 +763,7 @@ func (d *DBProxy) maybeUpstreamTLS(conn net.Conn, host string) (net.Conn, error)
 			cfg.ServerName = host
 		}
 	} else {
-		cfg = &tls.Config{ServerName: host, InsecureSkipVerify: true} // #nosec G402 -- legacy trust-any fallback; verify via PAM_DB_UPSTREAM_CA / _TLS_VERIFY
+		cfg = &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // #nosec G402 -- legacy trust-any fallback; verify via PAM_DB_UPSTREAM_CA / _TLS_VERIFY
 	}
 	tconn := tls.Client(conn, cfg)
 	if err := tconn.Handshake(); err != nil {
@@ -788,6 +789,11 @@ func pgAuthUpstream(fe *pgproto3.Frontend, user, password string) error {
 				return err
 			}
 		case *pgproto3.AuthenticationMD5Password:
+			// MD5 password authentication is refused by the FIPS build's
+			// module (PAMv2's Phase 22): the target must offer SCRAM-SHA-256.
+			if err := fips.Refuse("PostgreSQL MD5 password authentication (use SCRAM-SHA-256 on the target)"); err != nil {
+				return err
+			}
 			fe.Send(&pgproto3.PasswordMessage{Password: md5Password(user, password, m.Salt)})
 			if err := fe.Flush(); err != nil {
 				return err

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–21 are shipped. Phase 22 is planned.**
+**Phases 0–22 are shipped.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1264,7 +1264,7 @@ speaks its own protocol on its own port is not a target at all.
   its capture read back; no grant, no port; the ceiling ends the session),
   `TestATCPTargetHoldsNoCredential` and `TestNoToolOpensATunnel`.
 
-## Phase 22 — A FIPS build ⬜
+## Phase 22 — A FIPS build ✅
 
 From Tier 8 of the comparison (Teleport's FIPS binaries). The Go toolchain carries a FIPS 140-3
 cryptographic module of its own, and nothing in PAMv2 says which of its algorithms stay
@@ -1286,6 +1286,17 @@ outside it.
   module, which certificate, and that PAMv2 itself holds none.
 - **Done when** the row is struck in Tier 8, `pam-server -version` says which build it is, and
   the FIPS image starts, signs a person in, opens a session and verifies its trail in CI.
+- **Shipped (2026-12-13).** `GOFIPS140=v1.0.0` (the Go Cryptographic Module v1.0.0, CMVP #5247),
+  enforcing by itself (`cmd/pam-server/fips_enforced.go`); `internal/fips` (`Build`, `SSH` in
+  RFC 9212's CNSA order, `TLS` and `Groups`, `Refuse`, `HMACKeyTooShort`) and `fipstest`;
+  `internal/aesgcm` for every AES-GCM envelope, in the same bytes; TOTP, RADIUS, PostgreSQL MD5,
+  WinRM NTLM and short HMAC secrets refused by name; the WebSocket handshake outside
+  enforcement; the inventory in [docs/FIPS.md](docs/FIPS.md), with the cipher profile both
+  builds serve (NSA's guidance on obsolete TLS, RFC 9151, RFC 9212, the hybrid post-quantum
+  groups); CI's `test` job runs the suite again in enforcing mode, and `real-software` runs
+  `fips-image.sh`; the release publishes `<version>-fips` and `pam-server-fips`. Held by
+  `TestATokenMovesBetweenBuilds`, `TestBothFormsReadEachOther`, `TestTheTLSProfile`,
+  `TestSSHInTheFIPSBuild`, `TestBuildInfo` and the FIPS image's run.
 
 **Not a phase.** Multi-tenancy stays a scope decision: one deployment serves one organisation.
 Endpoint privilege management stays a non-goal. What needs infrastructure this repository
@@ -1357,6 +1368,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 22 shipped**: a FIPS build of the same source, enforcing, its inventory, and one cipher profile for both builds (NSA, CNSA). Every phase of the roadmap has shipped. |
 | 2026-12-13 | **Phase 21 shipped**: `tcp` targets reached by a forwarded port after the same admission as a session, recorded and captured as `.pcap`; no agent tool opens one. |
 | 2026-12-13 | **Phase 20 shipped**: an escrow export, sealed to a recipient's public key on a schedule, opened offline with the file and the key alone. |
 | 2026-12-13 | **Phase 19 shipped**: a person's client certificate signs them in and holds at every request; an agent's X.509-SVID at the agents' door, `proof:mtls`. |

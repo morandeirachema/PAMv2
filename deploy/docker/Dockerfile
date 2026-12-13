@@ -17,6 +17,11 @@ FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d9
 # real values.
 ARG VERSION=dev
 ARG COMMIT=none
+# The FIPS build (PAMv2's Phase 22): --build-arg GOFIPS140=v1.0.0 builds with
+# the toolchain's FIPS 140-3 module, the Go Cryptographic Module v1.0.0
+# (CMVP certificate #5247), which that build runs in its enforcing mode
+# (cmd/pam-server/fips_enforced.go); "off", the default, is the standard build.
+ARG GOFIPS140=off
 WORKDIR /src
 COPY go.mod go.sum ./
 # Cache the module downloads and the Go build cache across builds. Without the
@@ -30,7 +35,7 @@ RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
     --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
-    CGO_ENABLED=0 go build -trimpath \
+    CGO_ENABLED=0 GOFIPS140=${GOFIPS140} go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
     -o /out/pam-server ./cmd/pam-server
 

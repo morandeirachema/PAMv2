@@ -76,6 +76,9 @@ func totpSeed(in string) (string, error) {
 	if len(seed)*5/8 < minTOTPSeedBytes {
 		return "", fmt.Errorf("a TOTP seed must be at least %d base32 characters", (minTOTPSeedBytes*8+4)/5)
 	}
+	if err := mfa.Refused(); err != nil {
+		return "", err // the FIPS build computes no TOTP (PAMv2's Phase 22)
+	}
 	if _, err := mfa.Code(seed, time.Now()); err != nil {
 		return "", errors.New("the TOTP seed is not valid base32")
 	}
@@ -120,6 +123,10 @@ func (s *Server) totpCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	if err := mfa.Refused(); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	code, err := mfa.Code(seed, now)
 	if err != nil {
 		s.log.Error("totp credential: stored seed unusable", "credential", cred.ID, "err", err)

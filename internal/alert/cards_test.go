@@ -164,10 +164,10 @@ func TestWebhookSlackSigned(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
-		got <- Verify([]byte("s3cret"), b, r.Header.Get(SignatureHeader)) && m["blocks"] != nil
+		got <- Verify([]byte("s3cret-webhook-key"), b, r.Header.Get(SignatureHeader)) && m["blocks"] != nil
 	}))
 	defer srv.Close()
-	NewWebhookFormat(srv.URL, time.Second, "s3cret", FormatSlack).Notify(context.Background(), Event{Type: "x", Detail: "y"})
+	NewWebhookFormat(srv.URL, time.Second, "s3cret-webhook-key", FormatSlack).Notify(context.Background(), Event{Type: "x", Detail: "y"})
 	select {
 	case ok := <-got:
 		if !ok {

@@ -11,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
 	"github.com/morandeirachema/pamv2/internal/agents/store/trail"
 	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	"log/slog"
 	"net/http"
@@ -753,13 +754,13 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	// takes X.509-SVIDs (PAMv2's Phase 19), read at each handshake, so a
 	// reloaded issuers file decides the next one. Requested, never required,
 	// and verified by the bundle in agentAuth: the handshake proves the key.
-	httpSrv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-		c := &tls.Config{MinVersion: tls.VersionTLS12}
+	httpSrv.TLSConfig = fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		c := fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12})
 		if v := issuerSet.Load(); v != nil && v.AcceptsX509() {
 			c.ClientAuth = tls.RequestClientCert
 		}
 		return c, nil
-	}}
+	}})
 	errc := make(chan error, 2)
 	serve := func(name string, s *http.Server) {
 		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())

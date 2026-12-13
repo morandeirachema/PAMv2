@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net"
 	"strings"
 	"testing"
@@ -153,6 +154,7 @@ func waitAuditDetail(t *testing.T, st store.Store, action, want string) {
 // they bring a ticket; break-glass bypasses while the bootstrap key does not;
 // and a target that does not require it is untouched.
 func TestSessionMFAProxy(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
 	st := memstore.New()
 	v := mustVault(t)

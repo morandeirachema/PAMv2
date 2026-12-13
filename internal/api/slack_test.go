@@ -533,7 +533,7 @@ func TestSlackNotConfigured(t *testing.T) {
 	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/access-requests/%d/slack-notify", reqID), bob, nil); code != http.StatusServiceUnavailable {
 		t.Fatalf("notify with Slack unconfigured: %d %s, want 503", code, d)
 	}
-	code, d := postSlackInteractivity(t, srv, "any-secret", "irrelevant", "U1", "x", "")
+	code, d := postSlackInteractivity(t, srv, "any-slack-signing-secret", "irrelevant", "U1", "x", "")
 	if code != http.StatusUnauthorized {
 		t.Fatalf("interactivity with Slack unconfigured: %d %s, want 401", code, d)
 	}

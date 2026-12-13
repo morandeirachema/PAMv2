@@ -43,14 +43,14 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 21 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 22 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
   runs on real software as CI (an upgrade from the last release on every push), groups as grant
   subjects, the record searched and kept, one account for many targets, certificates at the door,
-  an escrow export, and tunnels to what speaks no protocol PAMv2 knows. Phase 22 is planned: the
-  last row of the comparison with commercial PAM, a FIPS build. The
+  an escrow export, tunnels to what speaks no protocol PAMv2 knows, and a FIPS build with one
+  cipher profile for both builds. Every phase of the roadmap has shipped. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -298,7 +298,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 19 | **Certificates at the door.** A person's X.509 certificate at the console, an agent's X.509-SVID at `/mcp` | ✅ |
 | 20 | **Secrets that survive the PAM.** A scheduled escrow export sealed to a key PAMv2 does not hold | ✅ |
 | 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | ✅ |
-| 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | Planned |
+| 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | ✅ |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

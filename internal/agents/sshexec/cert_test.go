@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/pem"
@@ -62,7 +63,10 @@ func TestCAPublicKey(t *testing.T) {
 		}
 	}
 
-	weak, _ := rsa.GenerateKey(rand.Reader, 1024)
+	// A 1024-bit key is what the CA refuses; the FIPS build's module will not
+	// even make one, so it is made outside enforcement (PAMv2's Phase 22).
+	var weak *rsa.PrivateKey
+	fips140.WithoutEnforcement(func() { weak, _ = rsa.GenerateKey(rand.Reader, 1024) })
 	weakPEM, _ := caPEM(t, weak)
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	encBlk, err := ssh.MarshalPrivateKeyWithPassphrase(priv, "", []byte("hunter2"))

@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"net"
 	"net/http"
@@ -228,14 +229,14 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 	password := auth.TerminalPassword(token, r.URL.Query().Get("ticket"))
 	clientIP := s.clientIP(r)
 
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"pamv1-terminal"}})
+	ws, err := acceptWebSocket(w, r, &websocket.AcceptOptions{Subprotocols: []string{"pamv1-terminal"}})
 	if err != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	client, err := ssh.Dial("tcp", s.sshProxyAddr, &ssh.ClientConfig{
+	client, err := ssh.Dial("tcp", s.sshProxyAddr, fips.Client(&ssh.ClientConfig{
 		User: credUser + "@" + target.Name,
 		Auth: []ssh.AuthMethod{ssh.Password(password),
 			// The proxy asks for a justification in-band where the target
@@ -253,7 +254,7 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 		HostKeyCallback: ssh.FixedHostKey(s.sshProxyHostKey),
 		ClientVersion:   auth.TerminalClientVersion(clientIP),
 		Timeout:         15 * time.Second,
-	})
+	}))
 	if err != nil {
 		// The proxy has already audited the precise gate; this records that
 		// the browser door saw it, with the browser's address.

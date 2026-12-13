@@ -187,14 +187,14 @@ func TestADesktopNeedsItsJustification(t *testing.T) {
 		return jsonMap(t, data)["token"].(string)
 	}
 
-	if c, resp, err := websocket.Dial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+mint(), &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); err == nil {
+	if c, resp, err := wsDial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+mint(), &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); err == nil {
 		c.Close(websocket.StatusNormalClosure, "")
 		t.Fatal("a desktop opened without a justification")
 	} else if resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("desktop without a justification: %v (response %v), want 403", err, resp)
 	}
 
-	owner, _, err := websocket.Dial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+mint()+"&reason="+"quarterly+patch+window", &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	owner, _, err := wsDial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+mint()+"&reason="+"quarterly+patch+window", &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatalf("desktop with a justification: %v", err)
 	}

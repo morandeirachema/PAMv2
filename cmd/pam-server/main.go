@@ -26,6 +26,7 @@ import (
 	agentconfig "github.com/morandeirachema/pamv2/internal/agents/config"
 	"github.com/morandeirachema/pamv2/internal/agents/program"
 	agentpg "github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"log/slog"
 	"net"
@@ -99,7 +100,9 @@ var (
 )
 
 // buildInfo renders the version and commit as a single human-readable string.
-func buildInfo() string { return version + " (" + commit + ")" }
+// buildInfo is the version, the commit, and which build this is: "standard"
+// or the FIPS build's module and mode (PAMv2's Phase 22).
+func buildInfo() string { return version + " (" + commit + ") " + fips.Build() }
 
 // main parses the utility flags and dispatches: -genkey prints a fresh vault
 // master key, -hashkey prints the SHA-256 of a break-glass key read from stdin,
@@ -1838,7 +1841,7 @@ func run() error {
 			if cerr != nil {
 				return fmt.Errorf("db proxy tls: %w", cerr)
 			}
-			dbClientTLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+			dbClientTLS = fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}})
 		}
 		if cfg.RequireDBClientTLS && dbClientTLS == nil {
 			return errors.New("PAM_REQUIRE_DB_CLIENT_TLS is set but no TLS is configured for the database proxy operator leg; set PAM_TLS_CERT and PAM_TLS_KEY")
@@ -2013,7 +2016,7 @@ func serveAndShutDown(ctx context.Context, stop func(), cfg *config.Config, hand
 		return errors.New("PAM_REQUIRE_HTTPS is set but native TLS is not configured; set PAM_TLS_CERT and PAM_TLS_KEY (or terminate TLS at a trusted proxy and unset PAM_REQUIRE_HTTPS)")
 	}
 	if tlsEnabled {
-		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		srv.TLSConfig = fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12}) // the cipher profile (PAMv2's Phase 22)
 		if clientCert != nil {
 			// Asked for, never required: a person without one signs in as
 			// before. What one presents is verified again, CRL included, at
@@ -2030,7 +2033,7 @@ func serveAndShutDown(ctx context.Context, stop func(), cfg *config.Config, hand
 			errc <- srv.ListenAndServe()
 		}
 	}()
-	log.Info("pam-server listening", "version", version, "commit", commit, "addr", cfg.ListenAddr, "tls", tlsEnabled,
+	log.Info("pam-server listening", "version", version, "commit", commit, "build", fips.Build(), "addr", cfg.ListenAddr, "tls", tlsEnabled,
 		"breakglass", cfg.BreakGlassKeyHash != "", "log_level", cfg.LogLevel)
 
 	// drainProxies cancels the run context (so each proxy's Serve returns) and

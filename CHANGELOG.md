@@ -12,6 +12,34 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 22: a FIPS build (2026-12-13)
+
+- **A second build of the same source**: `GOFIPS140=v1.0.0` builds `pam-server` with the Go
+  toolchain's FIPS 140-3 module (the Go Cryptographic Module v1.0.0, CMVP certificate #5247),
+  which that build runs in its enforcing mode by itself (`cmd/pam-server/fips_enforced.go`).
+  `pam-server -version` says which build it is; the release publishes the image as
+  `<version>-fips` and the binary as `pam-server-fips`, signed and attested as the others are.
+  A build with a validated module, not a validated product.
+- **An inventory first** (`docs/FIPS.md`): every algorithm, where it is used, approved or not,
+  and what the FIPS build does. Every AES-GCM envelope is sealed through `internal/aesgcm`, the
+  random-nonce form the module allows, in the same bytes as before, so a database moves
+  between the builds (`TestATokenMovesBetweenBuilds`, and the FIPS image takes over a database
+  the standard image wrote in CI).
+- **What the module does not approve is refused, by name**: TOTP (HMAC-SHA-1; a security key is
+  that build's second factor), RADIUS and PostgreSQL MD5 password authentication (MD5), WinRM
+  NTLM (MD4, MD5), an operator HMAC secret under 112 bits, legacy SAML key transport. SSH is
+  narrowed to the approved algorithms in RFC 9212's CNSA order; the WebSocket handshake's SHA-1
+  runs outside enforcement, as framing.
+- **One cipher profile for both builds**, after NSA's guidance on obsolete TLS and the CNSA
+  profiles (RFC 9151, RFC 9212): TLS 1.2 or later everywhere; on PAMv2's listeners, ECDHE with
+  AEAD only in TLS 1.2 (no RSA key transport, no CBC) and the hybrid post-quantum groups,
+  ML-KEM-1024 with P-384 among them.
+- **CI runs the whole suite again under the FIPS build's enforcing mode**; a test that needs a
+  refused algorithm skips itself by name (`internal/fips/fipstest`). The `real-software` job
+  runs the FIPS image: it signs a person in, opens a session through the proxy with a real
+  OpenSSH client, and verifies its trail.
+- An empty or short Slack signing secret verifies nothing, in both builds.
+
 ### Phase 21: tunnels to what speaks no protocol PAMv2 knows (2026-12-13)
 
 - **A `tcp` target**: a host and the port its own protocol listens on, with no credential,

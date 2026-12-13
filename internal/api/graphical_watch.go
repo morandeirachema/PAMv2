@@ -317,7 +317,7 @@ func (s *Server) sessionView(w http.ResponseWriter, r *http.Request) {
 		id, j.protocol, j.target, j.actor)) { // id named a live registry entry
 		return
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"guacamole"}})
+	ws, err := acceptWebSocket(w, r, &websocket.AcceptOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		return
 	}

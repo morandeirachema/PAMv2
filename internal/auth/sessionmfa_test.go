@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"testing"
 	"time"
 
@@ -118,6 +119,7 @@ func TestCheckSessionMFA(t *testing.T) {
 // is typed — login, the ticket mint and the SSH proxy's prompt: a TOTP code is
 // accepted once per time step, a recovery code once ever, anything else never.
 func TestVerifySecondFactor(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	ctx := context.Background()
 	st := memstore.New()
 	secret, err := mfa.GenerateSecret()
@@ -161,6 +163,7 @@ func TestVerifySecondFactor(t *testing.T) {
 // from v0.1.1; a spelling that names another person does not open it either,
 // so an envelope moved into someone else's row stays shut.
 func TestVerifySecondFactorSealedAs(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	ctx := context.Background()
 	st := memstore.New()
 	key, err := vault.GenerateMasterKey()

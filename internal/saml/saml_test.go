@@ -2,6 +2,7 @@ package saml_test
 
 import (
 	"context"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"io"
 	"net/url"
 	"strings"
@@ -204,6 +205,7 @@ func TestNameAndGroupAttributes(t *testing.T) {
 // assertion to the SP's published certificate and the SP must decrypt it and
 // still verify the signature underneath.
 func TestEncryptedAssertion(t *testing.T) {
+	fipstest.Skip(t, "the test identity provider's key transport, RSA-OAEP with SHA-1")
 	key, cert := samltest.SelfSigned(t, "sp")
 	k, c := samltest.PEM(key, cert)
 	sp, idp := newSP(t, func(cfg *saml.Config) { cfg.SPKeyPEM, cfg.SPCertPEM = k, c })
@@ -256,6 +258,9 @@ func TestEncryptedAssertionKeyTransport(t *testing.T) {
 		"rsa-1_5":               {xmlenc.PKCS1v15(), "xmlenc#rsa-1_5", false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if name != "rsa-oaep, sha-256" {
+				fipstest.Skip(t, "SAML key transport by "+name)
+			}
 			sp, idp := newSP(t, func(cfg *saml.Config) { cfg.SPKeyPEM, cfg.SPCertPEM = k, c })
 			idp.IDP.AssertionEncrypter = tc.enc
 			requestID, resp := login(t, sp, idp)

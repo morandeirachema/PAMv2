@@ -474,8 +474,9 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   bloqueo de una identidad; MFA por sesión; permisos por caja fuerte;
   concesiones y denegaciones por etiquetas; concesiones a una sola
   credencial; terminal SSH en el portal; aprobación por niveles y por
-  responsable directo; RADIUS. Abiertos: un modo de build FIPS y la
-  multitenencia, esta última una decisión de alcance.
+  responsable directo; RADIUS; y una compilación FIPS (fase 22 de PAMv2), con
+  un único perfil de cifrado para ambas compilaciones. Abierta: la
+  multitenencia, una decisión de alcance.
 - **[Nivel 9](SERVER.md#tier-9--wallix-bastion--access-manager--one-idaas-research-2026-09-15)** (WALLIX Bastion, Access Manager, One IDaaS):
   ver y reproducir sesiones RDP/VNC en el portal y compartirlas en vivo,
   derechos por subprotocolo, profundidad de aprobación,

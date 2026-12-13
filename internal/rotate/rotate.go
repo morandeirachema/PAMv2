@@ -18,6 +18,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"math/big"
 	"regexp"
@@ -212,6 +213,7 @@ func (c SSHConnector) dialAuth(target store.Target, username string, auth ssh.Au
 		HostKeyCallback: cb,
 		Timeout:         c.timeout(),
 	}
+	fips.SSH(&cfg.Config) // approved algorithms in the FIPS build (PAMv2's Phase 22)
 	return ssh.Dial("tcp", fmt.Sprintf("%s:%d", target.Host, target.Port), cfg)
 }
 

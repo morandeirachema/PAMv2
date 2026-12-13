@@ -70,7 +70,7 @@ func TestTheSharedSettingsMeanOneThing(t *testing.T) {
 		"PAM_USER_TOKEN_TTL_HOURS": " 12 ",
 		"PAM_DEVICE_HEADER":        " X-Client-Cert-Fingerprint ",
 		"PAM_LISTEN_ADDR":          " 127.0.0.1:18080 ",
-		"PAM_ALERT_WEBHOOK_SECRET": " shh\n",
+		"PAM_ALERT_WEBHOOK_SECRET": " shh-a-webhook-secret\n",
 		"PAM_API_KEY_MODE":         " Always\n",
 		// Behind a trusted hop (above), a forwarded certificate's header,
 		// which the server reads only with a client CA (PAMv2's Phase 19).

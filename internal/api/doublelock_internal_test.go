@@ -1,9 +1,8 @@
 package api
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"encoding/hex"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"testing"
 )
 
@@ -21,10 +20,9 @@ func TestDoubleLockOpensLegacyFormat(t *testing.T) {
 		salt[i] = byte(i + 1)
 	}
 	vKey, aesKey := deriveDoubleLock(pw, salt, doubleLockLegacyIters)
-	block, _ := aes.NewCipher(aesKey)
-	aead, _ := cipher.NewGCM(block)
-	nonce := make([]byte, aead.NonceSize())
-	ct := aead.Seal(nil, nonce, []byte("the-secret"), nil)
+	aead, _ := aesgcm.New(aesKey)
+	sealed := aead.Seal(nil, nil, []byte("the-secret"), nil)
+	nonce, ct := sealed[:aesgcm.NonceSize], sealed[aesgcm.NonceSize:]
 	saltHex := hex.EncodeToString(salt)
 	legacyVerifier := saltHex + ":" + hex.EncodeToString(vKey)
 	legacyEnc := saltHex + ":" + hex.EncodeToString(nonce) + ":" + hex.EncodeToString(ct)

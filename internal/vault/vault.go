@@ -14,13 +14,13 @@ package vault
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"strings"
 )
 
@@ -113,11 +113,9 @@ func (v *Vault) Encrypt(ctx context.Context, plaintext, aad string) (string, err
 	if err != nil {
 		return "", err
 	}
-	nonce := make([]byte, nonceSize)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	ct := aead.Seal(nil, nonce, []byte(plaintext), []byte(aad))
+	// nonce || ciphertext, the nonce drawn by the module (aesgcm, PAMv2's
+	// Phase 22): the layout this token has always had.
+	sealed := aead.Seal(nil, nil, []byte(plaintext), []byte(aad)) // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one
 
 	wrapped, err := v.kek.Wrap(ctx, dek)
 	if err != nil {
@@ -127,12 +125,11 @@ func (v *Vault) Encrypt(ctx context.Context, plaintext, aad string) (string, err
 		return "", errors.New("vault: wrapped data key too large")
 	}
 
-	buf := make([]byte, 2+len(wrapped)+nonceSize+len(ct))
+	buf := make([]byte, 2+len(wrapped)+len(sealed))
 	binary.BigEndian.PutUint16(buf, uint16(len(wrapped)))
 	n := 2
 	n += copy(buf[n:], wrapped)
-	n += copy(buf[n:], nonce)
-	copy(buf[n:], ct)
+	copy(buf[n:], sealed)
 	return tokenPrefix + base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
@@ -158,8 +155,7 @@ func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) 
 		return "", ErrInvalidToken
 	}
 	wrapped := blob[2 : 2+wl]
-	nonce := blob[2+wl : 2+wl+nonceSize]
-	ct := blob[2+wl+nonceSize:]
+	sealed := blob[2+wl:] // nonce || ciphertext
 
 	dek, err := unwrap(ctx, wrapped)
 	if err != nil {
@@ -171,7 +167,7 @@ func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) 
 	if err != nil {
 		return "", ErrInvalidToken
 	}
-	pt, err := aead.Open(nil, nonce, ct, []byte(aad))
+	pt, err := aead.Open(nil, nil, sealed, []byte(aad))
 	if err != nil {
 		return "", ErrInvalidToken
 	}
@@ -181,11 +177,10 @@ func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) 
 // unwrapV1 opens a data key the agent broker's own local KEK wrapped:
 // nonce(12) || AES-256-GCM(master key, dek, "pamvmcp-dek").
 func (v *Vault) unwrapV1(_ context.Context, wrapped []byte) ([]byte, error) {
-	n := v.v1.NonceSize()
-	if len(wrapped) <= n {
+	if len(wrapped) <= aesgcm.NonceSize {
 		return nil, ErrInvalidToken
 	}
-	dek, err := v.v1.Open(nil, wrapped[:n], wrapped[n:], []byte(v1KEKAAD))
+	dek, err := v.v1.Open(nil, nil, wrapped, []byte(v1KEKAAD))
 	if err != nil {
 		return nil, ErrInvalidToken
 	}
@@ -194,11 +189,7 @@ func (v *Vault) unwrapV1(_ context.Context, wrapped []byte) ([]byte, error) {
 
 // newGCM builds an AES-256-GCM AEAD from a 32-byte key.
 func newGCM(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
+	return aesgcm.New(key)
 }
 
 // zero overwrites b with zeros; used to wipe transient key material.

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,7 @@ func TestLoadValidation(t *testing.T) {
 		}
 	})
 	t.Run("radius needs a secret, a host:port and a known mode", func(t *testing.T) {
+		fipstest.Skip(t, "RADIUS (MD5)")
 		setRequired(t)
 		t.Setenv("PAM_RADIUS_ADDR", "radius.example")
 		t.Setenv("PAM_RADIUS_MODE", "both")
@@ -50,6 +52,7 @@ func TestLoadValidation(t *testing.T) {
 		}
 	})
 	t.Run("radius requires Message-Authenticator unless told otherwise", func(t *testing.T) {
+		fipstest.Skip(t, "RADIUS (MD5)")
 		setRequired(t)
 		t.Setenv("PAM_RADIUS_ADDR", "radius.example:1812")
 		t.Setenv("PAM_RADIUS_SECRET", "s")
@@ -144,7 +147,7 @@ func TestLoadValidation(t *testing.T) {
 	})
 	t.Run("slack signing secret without webhook", func(t *testing.T) {
 		setRequired(t)
-		t.Setenv("PAM_SLACK_SIGNING_SECRET", "shh")
+		t.Setenv("PAM_SLACK_SIGNING_SECRET", "shh-a-slack-signing-secret")
 		// PAM_SLACK_WEBHOOK_URL deliberately omitted.
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_SLACK_WEBHOOK_URL") {
 			t.Fatalf("Load() = %v, want PAM_SLACK_WEBHOOK_URL error", err)
@@ -153,7 +156,7 @@ func TestLoadValidation(t *testing.T) {
 	t.Run("slack webhook and signing secret together", func(t *testing.T) {
 		setRequired(t)
 		t.Setenv("PAM_SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/x")
-		t.Setenv("PAM_SLACK_SIGNING_SECRET", "shh")
+		t.Setenv("PAM_SLACK_SIGNING_SECRET", "shh-a-slack-signing-secret")
 		if _, err := Load(); err != nil {
 			t.Fatalf("both set together must be accepted: %v", err)
 		}

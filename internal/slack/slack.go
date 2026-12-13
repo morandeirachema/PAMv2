@@ -32,6 +32,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"net/http"
 	"strconv"
 	"strings"
@@ -74,6 +75,11 @@ func VerifySignature(signingSecret, timestamp, body, sig string) bool {
 	}
 	age := time.Since(time.Unix(ts, 0))
 	if age < -signatureFreshness || age > signatureFreshness {
+		return false
+	}
+	// No secret verifies nothing; and the FIPS build's module refuses an
+	// HMAC key under 112 bits outright (PAMv2's Phase 22).
+	if len(signingSecret) < fips.MinHMACKeyBytes {
 		return false
 	}
 	mac := hmac.New(sha256.New, []byte(signingSecret))

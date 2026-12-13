@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"net"
 	"net/url"
 	"os"
@@ -1255,6 +1256,24 @@ func validate(cfg *Config) []string {
 		errs = append(errs, "PAM_ESCROW_DIR needs PAM_ESCROW_RECIPIENT_FILE, the public key every export is sealed to")
 	case cfg.EscrowIntervalHours < 1 || cfg.EscrowIntervalHours > 24*31:
 		errs = append(errs, "PAM_ESCROW_INTERVAL_HOURS must be between 1 and 744")
+	}
+	// The FIPS build's module refuses an HMAC key under 112 bits (PAMv2's
+	// Phase 22): an operator's signing secret is refused here, by name,
+	// rather than at its first use.
+	if cfg.WinRMNTLM {
+		if err := fips.Refuse("PAM_WINRM_AUTH=ntlm (NTLMv2 is MD4 and MD5; use Basic over HTTPS)"); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if cfg.RADIUSAddr != "" {
+		if err := fips.Refuse("PAM_RADIUS_ADDR (RADIUS hides the password and signs packets with MD5)"); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	for name, v := range map[string]string{"PAM_ALERT_WEBHOOK_SECRET": cfg.AlertWebhookSecret, "PAM_SLACK_SIGNING_SECRET": cfg.SlackSigningSecret} {
+		if fips.HMACKeyTooShort(v) {
+			errs = append(errs, name+" must be at least 14 bytes in the FIPS build (an HMAC key under 112 bits is refused)")
+		}
 	}
 	if cfg.TCPCaptureMaxMB < 1 || cfg.TCPCaptureMaxMB > 100000 {
 		errs = append(errs, "PAM_TCP_CAPTURE_MAX_MB must be between 1 and 100000")

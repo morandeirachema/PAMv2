@@ -137,7 +137,7 @@ func TestRDPTunnelEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + itoa(id) + "/rdp?token=" + tok + "&width=800&height=600"
-	c, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	c, _, err := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatalf("ws dial: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestRDPClipboardReachesGuacd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + strconv.FormatInt(id, 10) + "/rdp?token=" + tok
-	if c, _, derr := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
+	if c, _, derr := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
 		defer c.Close(websocket.StatusNormalClosure, "")
 	}
 
@@ -375,7 +375,7 @@ func TestRDPClipboardTargetOverrideReachesGuacd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + strconv.FormatInt(id, 10) + "/rdp?token=" + tok
-	if c, _, derr := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
+	if c, _, derr := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
 		defer c.Close(websocket.StatusNormalClosure, "")
 	}
 

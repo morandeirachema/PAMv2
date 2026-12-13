@@ -228,7 +228,7 @@ func (s *Server) shareDesktop(w http.ResponseWriter, r *http.Request) {
 		sid, j.protocol, j.target, j.actor, mode)) {
 		return
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"guacamole"}})
+	ws, err := acceptWebSocket(w, r, &websocket.AcceptOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		return
 	}

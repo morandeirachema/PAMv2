@@ -31,13 +31,13 @@ package recording
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"io"
 	"strconv"
 	"strings"
@@ -93,11 +93,7 @@ func NewSealer(ctx context.Context, w io.Writer, kw KeyWrapper, name string) (*S
 	if strings.ContainsAny(token, "\r\n") {
 		return nil, errors.New("recording: wrapped key contains a newline")
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := aesgcm.New(key)
 	if err != nil {
 		return nil, err
 	}
@@ -127,21 +123,14 @@ func (s *Sealer) Write(p []byte) (int, error) {
 
 // seal encrypts one chunk and frames it onto the underlying writer.
 func (s *Sealer) seal(p []byte) error {
-	nonce := make([]byte, s.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return err
-	}
-	ct := s.aead.Seal(nil, nonce, p, chunkAAD(s.name, s.index))
+	sealed := s.aead.Seal(nil, nil, p, chunkAAD(s.name, s.index)) // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one; nonce || ciphertext
 	s.index++
 	var hdr [4]byte
-	binary.BigEndian.PutUint32(hdr[:], uint32(len(nonce)+len(ct)))
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(sealed)))
 	if _, err := s.w.Write(hdr[:]); err != nil {
 		return err
 	}
-	if _, err := s.w.Write(nonce); err != nil {
-		return err
-	}
-	_, err := s.w.Write(ct)
+	_, err := s.w.Write(sealed)
 	return err
 }
 
@@ -192,11 +181,7 @@ func Open(ctx context.Context, r io.Reader, kw KeyWrapper, name string) (io.Read
 	if err != nil {
 		return nil, fmt.Errorf("recording: data key: %w", err)
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := aesgcm.New(key)
 	if err != nil {
 		return nil, err
 	}
@@ -246,15 +231,14 @@ func (o *opener) next() error {
 		return io.ErrUnexpectedEOF
 	}
 	n := binary.BigEndian.Uint32(hdr[:])
-	if n < uint32(o.aead.NonceSize()+o.aead.Overhead()) || n > maxChunk+uint32(o.aead.NonceSize()+o.aead.Overhead()) {
+	if n < uint32(o.aead.Overhead()) || n > maxChunk+uint32(o.aead.Overhead()) { // Overhead: the nonce and the tag
 		return fmt.Errorf("recording: chunk %d has an implausible length %d", o.index, n)
 	}
 	frame := make([]byte, n)
 	if _, err := io.ReadFull(o.r, frame); err != nil {
 		return io.ErrUnexpectedEOF
 	}
-	ns := o.aead.NonceSize()
-	pt, err := o.aead.Open(nil, frame[:ns], frame[ns:], chunkAAD(o.name, o.index))
+	pt, err := o.aead.Open(nil, nil, frame, chunkAAD(o.name, o.index))
 	if err != nil {
 		return fmt.Errorf("recording: chunk %d failed authentication (tampered, reordered or from another recording)", o.index)
 	}

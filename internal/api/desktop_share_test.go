@@ -44,7 +44,7 @@ func TestDesktopShare(t *testing.T) {
 	defer cancel()
 	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
 	gdial := func(path string) (*websocket.Conn, *http.Response, error) {
-		return websocket.Dial(ctx, wsBase+path, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+		return wsDial(ctx, wsBase+path, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	}
 	owner, _, err := gdial("/api/targets/" + itoa(id) + "/rdp?token=" + tok)
 	if err != nil {

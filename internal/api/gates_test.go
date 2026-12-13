@@ -187,7 +187,7 @@ func TestRDPRefusedWhenRecordingRequired(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + itoa(id) + "/rdp?token=" + tok
-	c, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	c, _, err := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err == nil {
 		c.Close(websocket.StatusNormalClosure, "")
 		t.Fatal("the RDP tunnel opened even though recording is required and unconfigured")

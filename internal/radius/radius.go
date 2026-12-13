@@ -36,6 +36,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"net"
 	"time"
 )
@@ -126,6 +127,11 @@ type Client struct {
 // It returns the decoded answer, or an error for a transport failure or a
 // response that failed verification.
 func (c *Client) Authenticate(ctx context.Context, username, password string, state []byte) (Result, error) {
+	// RADIUS hides the password and signs its packets with MD5, which the
+	// FIPS build's module refuses (PAMv2's Phase 22).
+	if err := fips.Refuse("RADIUS (it hides the password and signs packets with MD5)"); err != nil {
+		return Result{}, err
+	}
 	if c.Addr == "" || len(c.Secret) == 0 {
 		return Result{}, errors.New("radius: server address and shared secret are required")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"net"
 	"strconv"
@@ -339,12 +340,12 @@ func TestSessionForensicsEndToEnd(t *testing.T) {
 // standing in for the API server's one-shot SSH connector.
 func runOverSSH(t *testing.T, host string, port int, user, secret, cmd string) string {
 	t.Helper()
-	c, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", host, port), &ssh.ClientConfig{
+	c, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", host, port), fips.Client(&ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{ssh.Password(secret)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 		Timeout:         5 * time.Second,
-	})
+	}))
 	if err != nil {
 		t.Errorf("forensic dial: %v", err)
 		return ""

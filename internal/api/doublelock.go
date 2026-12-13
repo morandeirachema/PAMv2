@@ -1,14 +1,13 @@
 package api
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/aesgcm"
 	"net/http"
 	"strconv"
 	"strings"
@@ -104,19 +103,12 @@ func sealDoubleLock(plaintext, password string) (verifier, enc string, err error
 		return "", "", err
 	}
 	verifierKey, aesKey := deriveDoubleLock(password, salt, doubleLockIters)
-	block, err := aes.NewCipher(aesKey)
+	aead, err := aesgcm.New(aesKey)
 	if err != nil {
 		return "", "", err
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", "", err
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", "", err
-	}
-	ct := aead.Seal(nil, nonce, []byte(plaintext), nil)
+	sealed := aead.Seal(nil, nil, []byte(plaintext), nil) // #nosec G407 -- the random-nonce AEAD (internal/aesgcm): a nil nonce asks the module to draw one
+	nonce, ct := sealed[:aesgcm.NonceSize], sealed[aesgcm.NonceSize:]
 	prefix := "i=" + strconv.Itoa(doubleLockIters) + ";"
 	saltHex := hex.EncodeToString(salt)
 	verifier = prefix + saltHex + ":" + hex.EncodeToString(verifierKey)
@@ -163,15 +155,11 @@ func openDoubleLock(enc, password string) (string, error) {
 		return "", errDoubleLockCorrupt
 	}
 	_, aesKey := deriveDoubleLock(password, salt, iters)
-	block, err := aes.NewCipher(aesKey)
-	if err != nil {
+	aead, err := aesgcm.New(aesKey)
+	if err != nil || len(nonce) != aesgcm.NonceSize {
 		return "", errDoubleLockCorrupt
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", errDoubleLockCorrupt
-	}
-	pt, err := aead.Open(nil, nonce, ct, nil)
+	pt, err := aead.Open(nil, nil, append(nonce, ct...), nil)
 	if err != nil {
 		return "", errDoubleLockCorrupt
 	}

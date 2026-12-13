@@ -51,7 +51,7 @@ func TestBrowserTerminalWithSessionMFAKeepsTheBrowserAddress(t *testing.T) {
 
 	wctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(wctx, env.wsURL(env.tgt.ID, "token="+tok+"&ticket="+ticket+"&cols=80&rows=24"), &websocket.DialOptions{
+	ws, _, err := wsDial(wctx, env.wsURL(env.tgt.ID, "token="+tok+"&ticket="+ticket+"&cols=80&rows=24"), &websocket.DialOptions{
 		Subprotocols: []string{"pamv1-terminal"}, HTTPHeader: http.Header{"X-Forwarded-For": {"203.0.113.9"}},
 	})
 	if err != nil {

@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,6 +46,7 @@ func totpCred(t *testing.T, srv *httptest.Server, name, secret string) (int64, i
 // until when it is good, and audits the asking. Every route that hands a
 // stored secret out as data refuses this one, break-glass included.
 func TestATOTPCredentialGivesCodesAndNeverItsSeed(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, st := newTestServerOpts(t, nil, api.Options{})
 	pasted := "gezd gnbv gy3t qojq gezd gnbv gy3t qojq"
 	id, code, data := totpCred(t, srv, "aws-root", pasted)
@@ -106,6 +108,7 @@ func TestATOTPCredentialGivesCodesAndNeverItsSeed(t *testing.T) {
 // PAM_REVEAL_DISABLED — the policy that no stored secret leaves as data,
 // which a code does not break.
 func TestTOTPCodeIsGatedLikeASecretButNotByRevealDisabled(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerOpts(t, nil, api.Options{RevealDisabled: true})
 	id, code, data := totpCred(t, srv, "aws-root", rfcSeed)
 	if id == 0 {
@@ -129,6 +132,7 @@ func TestTOTPCodeIsGatedLikeASecretButNotByRevealDisabled(t *testing.T) {
 // compute with is refused rather than stored to produce wrong codes; so is a
 // seed that is too short or not base32.
 func TestTOTPSeedsAreCheckedBeforeTheyAreVaulted(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerOpts(t, nil, api.Options{})
 	uri := "otpauth://totp/Example:root?secret=" + rfcSeed + "&issuer=Example&algorithm=SHA1&digits=6&period=30"
 	id, code, data := totpCred(t, srv, "from-uri", uri)
@@ -168,6 +172,7 @@ func TestTOTPSeedsAreCheckedBeforeTheyAreVaulted(t *testing.T) {
 // TestATOTPSeedIsNotAnApplicationSecret: the application-secrets API hands a
 // granted secret to a program. A TOTP seed is never one of them.
 func TestATOTPSeedIsNotAnApplicationSecret(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, _ := newTestServerOpts(t, nil, api.Options{AppSecretsEnabled: true})
 	id, code, data := totpCred(t, srv, "aws-root", rfcSeed)
 	if id == 0 {
@@ -192,6 +197,7 @@ func TestATOTPSeedIsNotAnApplicationSecret(t *testing.T) {
 // second factor this is, the code IS the access. Until Phase 308 the route
 // decrypted the vault's copy directly and answered without it.
 func TestADoubleLockedTOTPCredentialNeedsItsPassword(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, st := newTestServerOpts(t, nil, api.Options{})
 	id, code, data := totpCred(t, srv, "registrar", rfcSeed)
 	if id == 0 {

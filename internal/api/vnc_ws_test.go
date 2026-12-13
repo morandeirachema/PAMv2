@@ -106,7 +106,7 @@ func TestVNCTunnelEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + strconv.FormatInt(id, 10) + "/vnc?token=" + tok
-	if c, _, derr := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
+	if c, _, derr := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
 		defer c.Close(websocket.StatusNormalClosure, "")
 	}
 
@@ -155,7 +155,7 @@ func TestVNCClipboardPolicyReachesGuacd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + strconv.FormatInt(id, 10) + "/vnc?token=" + tok
-	if c, _, derr := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
+	if c, _, derr := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); derr == nil {
 		defer c.Close(websocket.StatusNormalClosure, "")
 	}
 	<-selectCh
@@ -189,7 +189,7 @@ func TestViewerRefusedWhenClipboardUnenforceable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/targets/" + strconv.FormatInt(id, 10) + "/vnc?token=" + tok
-	c, _, derr := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	c, _, derr := wsDial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if derr == nil {
 		c.Close(websocket.StatusNormalClosure, "")
 		t.Fatal("the tunnel opened even though guacd cannot enforce the clipboard policy")

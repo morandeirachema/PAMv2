@@ -137,7 +137,7 @@ func TestGraphicalSessionWatchAndReplay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
-	owner, _, err := websocket.Dial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	owner, _, err := wsDial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatalf("owner dial: %v", err)
 	}
@@ -188,18 +188,18 @@ func TestGraphicalSessionWatchAndReplay(t *testing.T) {
 		t.Errorf("watch token as an API key: want 403, got %d", code)
 	}
 	auditHas(t, st, "authz.denied", "reason:watch-only-token")
-	if _, resp, err := websocket.Dial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+watchTok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+	if _, resp, err := wsDial(ctx, wsBase+"/api/targets/"+itoa(id)+"/rdp?token="+watchTok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Errorf("watch token at the RDP tunnel must be refused with 403, got err=%v", err)
 	}
 	// And the RDP token is not a watch token.
 	_, data = do(t, srv, "POST", "/api/rdp-token", testAPIKey, nil)
 	rdpTok := jsonMap(t, data)["token"].(string)
-	if _, resp, err := websocket.Dial(ctx, wsBase+"/api/sessions/"+sid+"/view?token="+rdpTok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+	if _, resp, err := wsDial(ctx, wsBase+"/api/sessions/"+sid+"/view?token="+rdpTok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Errorf("an RDP token at the watch door must be refused with 403, got err=%v", err)
 	}
 
 	// Join: guacd is asked to add a READ-ONLY user to the owner's connection.
-	watcher, _, err := websocket.Dial(ctx, wsBase+"/api/sessions/"+sid+"/view?token="+watchTok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	watcher, _, err := wsDial(ctx, wsBase+"/api/sessions/"+sid+"/view?token="+watchTok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatalf("watcher dial: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestGraphicalSessionWatchAndReplay(t *testing.T) {
 	auditHas(t, st, "session.monitor", "session:"+sid+" protocol:rdp target:win-rdp actor:bootstrap-admin mode:read-only")
 
 	// The token is spent.
-	if _, resp, err := websocket.Dial(ctx, wsBase+"/api/sessions/"+sid+"/view?token="+watchTok, nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+	if _, resp, err := wsDial(ctx, wsBase+"/api/sessions/"+sid+"/view?token="+watchTok, nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("a spent watch token: want 401, got err=%v", err)
 	}
 
@@ -320,7 +320,7 @@ func TestGraphicalRecordingCapEndsSession(t *testing.T) {
 	tok := jsonMap(t, data)["token"].(string)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/targets/"+itoa(id)+"/rdp?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	c, _, err := wsDial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/targets/"+itoa(id)+"/rdp?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestGraphicalRecordingSealed(t *testing.T) {
 	tok := jsonMap(t, data)["token"].(string)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/targets/"+itoa(id)+"/vnc?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
+	c, _, err := wsDial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/targets/"+itoa(id)+"/vnc?token="+tok, &websocket.DialOptions{Subprotocols: []string{"guacamole"}})
 	if err != nil {
 		t.Fatal(err)
 	}

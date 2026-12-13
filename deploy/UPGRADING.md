@@ -832,6 +832,22 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 22: a FIPS build
+
+- **The standard build tightens its TLS.** PAMv2's own listeners (the API and console, the
+  agents' door, the database proxies' operator leg) now accept, in TLS 1.2, ECDHE with an AEAD
+  cipher only. A client that offers nothing but CBC suites or RSA key transport is refused;
+  every current browser, `curl` and database driver offers more. TLS 1.3 is unchanged. No
+  migration.
+- **A Slack signing secret under 14 bytes verifies nothing**, in every build; Slack's own are
+  32 characters.
+- **The FIPS build is a separate image and binary** (`<version>-fips`, `pam-server-fips`), not
+  a setting. Moving a deployment to it keeps its database: the stored formats are the same.
+  Before you move, enrol people's security keys (TOTP is refused there), move off RADIUS, WinRM
+  NTLM and PostgreSQL MD5 password authentication on targets, and make operator HMAC secrets
+  14 bytes or longer; the FIPS build refuses to start with RADIUS, NTLM or a short secret
+  configured, and names which.
+
 ## Phase 21: tunnels to what speaks no protocol PAMv2 knows
 
 - **A new protocol, `tcp`.** Nothing changes for existing targets. A `tcp` target is reached

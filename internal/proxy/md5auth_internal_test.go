@@ -1,6 +1,10 @@
 package proxy
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
+)
 
 // TestMD5Password pins md5Password against vectors computed independently
 // (Python hashlib, not this code) for PostgreSQL's MD5 auth construction:
@@ -8,6 +12,7 @@ import "testing"
 // function at all — cleartext and SCRAM-SHA-256 upstream auth both have a
 // dedicated test, but MD5, still common in real pg_hba.conf configs, did not.
 func TestMD5Password(t *testing.T) {
+	fipstest.Skip(t, "PostgreSQL MD5 password authentication (MD5)")
 	cases := []struct {
 		user, password string
 		salt           [4]byte

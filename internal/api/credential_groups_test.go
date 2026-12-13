@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/fips/fipstest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -166,6 +167,7 @@ func TestAGroupRotationIsAllOrNothing(t *testing.T) {
 // TestGroupMembership: only password credentials join, a credential belongs to
 // one group, and a credential alone in its group rotates alone.
 func TestGroupMembership(t *testing.T) {
+	fipstest.Skip(t, "TOTP (HMAC-SHA-1)")
 	srv, do2, f, _, creds, gid := groupFixture(t)
 	code, data := do2(http.MethodPost, "/api/credential-groups", map[string]any{"name": "solo"})
 	if code != http.StatusCreated {
