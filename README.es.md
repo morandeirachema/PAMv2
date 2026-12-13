@@ -48,13 +48,13 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 14 de 22 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 15 de 22 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo, una sola vista
-  del riesgo y lo que las auditorías dejaron abierto, cerrado. Las fases 15 a 22 están
-  planificadas: una ejecución en un despliegue real (empezada el 2026-12-12) y siete filas de la
-  comparación con los PAM comerciales. La última versión es la v0.1.1, el programa único, firmada y atestiguada
+  del riesgo, lo que las auditorías dejaron abierto, cerrado, y las ejecuciones con software real
+  como CI (una actualización desde la última versión en cada push). Las fases 16 a 22 están
+  planificadas: siete filas de la comparación con los PAM comerciales. La última versión es la v0.1.1, el programa único, firmada y atestiguada
   ([changelog](CHANGELOG.md)): lleva las fases 2 a 7. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
@@ -169,10 +169,10 @@ Para que nadie lo dé por hecho:
   recogen lo que el proyecto encontró en sí mismo, incluidos sus errores. No hay ningún hallazgo
   abierto: los cinco que dejó la auditoría del 2026-12-12 (DM, DN, EB, EE, EF) los cerró la
   fase 14 de la hoja de ruta.
-- Las fases 8 a 14 se han ejecutado en un despliegue real solo en parte: el 2026-12-12 pasaron
-  una actualización real desde la v0.1.1, un cliente OpenSSH real y un clúster de Kubernetes
-  real, tras corregir tres defectos que salieron allí; un proveedor SCIM real no se ha probado.
-  Eso es la fase 15, y va antes de una versión.
+- La CI actualiza la imagen de la última versión, con datos, en cada push, y ejecuta un cliente
+  OpenSSH real, un clúster de Kubernetes real y SQL Server con un certificado propio contra lo
+  que construye (fase 15). Sin ejecutar en ningún sitio: SCIM desde un proveedor real, el modo TLS
+  `strict` de SQL Server (necesita SQL Server en Windows) y una llave FIDO2 en el proxy.
 
 ## Destinos compatibles
 
@@ -281,7 +281,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 12 | **Inicio de sesión a fondo.** Duración e inactividad de la sesión, una ventana para el segundo factor, recuperación del factor, claves SSH en el proxy | ✅ |
 | 13 | **Una vista del riesgo.** Personas y agentes ordenados juntos por privilegio, hallazgos filtrados, un motor de puntuación | ✅ |
 | 14 | **Lo que las auditorías dejaron abierto.** Los cinco hallazgos abiertos de la autoauditoría, cada uno cerrado con una prueba | ✅ |
-| 15 | **Ejecutarlo donde va a ejecutarse.** La actualización, las bases de datos antiguas y clientes reales, en un despliegue real; después, una versión | Planificada |
+| 15 | **Ejecutarlo donde va a ejecutarse.** La actualización, las bases de datos antiguas y clientes reales, en un despliegue real; después, una versión | ✅ |
 | 16 | **Grupos como sujetos de un permiso.** Un permiso y una pertenencia a una caja fuerte nombran un grupo del directorio | Planificada |
 | 17 | **El registro, buscado y conservado.** Sesiones pasadas y ejecuciones de agentes por quién, objetivo y cuándo; una retención que la cadena admita | Planificada |
 | 18 | **Una cuenta, muchos objetivos.** Una cuenta compartida guardada una vez y rotada una vez | Planificada |

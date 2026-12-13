@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–14 are shipped. Phases 15–22 are planned.**
+**Phases 0–15 are shipped. Phases 16–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1030,7 +1030,7 @@ with a test that fails without its fix.
   (`TestTheBuildImagesAreTheToolchain`). `CHANGELOG.md` names all five under `[Unreleased]`, for
   the release that will carry them.
 
-## Phase 15 — Run where it will run ⬜
+## Phase 15 — Run where it will run ✅
 
 Two audits ended with the same sentence: not run on a real deployment. One of them had found a
 migration that stopped every existing deployment from starting, which CI had passed. This
@@ -1067,8 +1067,12 @@ nothing new unless a run finds a defect.
 - **CI since 2026-12-13.** Every run a runner can do is a job (`real-software`, and a step of
   `mssql`; `.github/scripts/real-software/`), and the decision is taken: `pam-server
   -carry-chain-key` carries the agent broker's chain key across a move, and its chain from before
-  verifies there. Left: what no runner has (`strict` against SQL Server on Windows, SCIM from a
-  real provider's tenant), and the release, which is the maintainer's.
+  verifies there.
+- **Shipped (2026-12-13).** Two checks need what no runner and no machine here has, and moved to
+  the open items below by the maintainer's decision, beside the FIDO2 key and the Entra ID
+  token: `PAM_MSSQL_TLS=strict` against SQL Server on Windows, and SCIM from a real provider's
+  tenant. The release that carries Phases 8 to 15 is v0.2.0: its commit pins every manifest, and
+  the maintainer tags it.
 - **Done when** every box of [docs/MAC-MINI.md](docs/MAC-MINI.md) is ticked with its date or
   has become a CI job, every defect a run found is fixed with a test, and a release carries
   Phases 8 to 15. Tagging it is the maintainer's call.
@@ -1276,9 +1280,13 @@ its part of the code is next touched, or as a phase of its own.
   one transient refusal while the previous policy stays in force; the manual says to replace
   the file whole.
 
-- **`PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server.** CI runs the SQL Server
-  suites with `require`; the two stricter modes have not been run against a real server
-  ([`docs/MAC-MINI.md`](docs/MAC-MINI.md)).
+- **`PAM_MSSQL_TLS=strict` against a real SQL Server.** `verify` runs against SQL Server with a
+  certificate of its own in CI's `mssql` job since PAMv2's Phase 15; `strict` (TDS 8.0) cannot run
+  there, because SQL Server on Linux closes every strict connection (error 17821), and needs a
+  SQL Server on Windows ([`docs/MAC-MINI.md`](docs/MAC-MINI.md)). Moved here from Phase 15.
+- **SCIM from a real provider.** An update and a deactivation of a person created in capitals,
+  from Entra ID or Okta (finding DQ is held by a test of the server's own SCIM endpoint). It
+  needs a provider's tenant ([`docs/MAC-MINI.md`](docs/MAC-MINI.md)). Moved here from Phase 15.
 
 **A scope decision the merge supersedes**
 
@@ -1290,6 +1298,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 15 shipped**: every run a runner can do is CI; `strict` and SCIM from a real tenant moved to the open items; v0.2.0, carrying Phases 8 to 15, pinned for the maintainer to tag. |
 | 2026-12-13 | Phase 15: the runs on real software are CI's `real-software` job; `-carry-chain-key`. Left: `strict` on Windows, SCIM from a real tenant, the release. |
 | 2026-12-13 | **Phase 14 shipped**: DM, DN, EB, EE and EF fixed, each with a test; `docs/SECURITY-GAPS.md` lists no open finding. |
 | 2026-12-12 | **Phase 15 run on the Mac mini**: the boxes this machine can run pass, three defects found and fixed with tests; Phase 15 stays open for `strict`, SCIM, a chain decision, the CI jobs and the release. |

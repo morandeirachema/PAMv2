@@ -43,12 +43,12 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 14 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 15 of 22 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
-  say what they are, sign-in depth, one view of risk, and what the audits left open, closed.
-  Phases 15 to 22 are planned: a run on a real deployment (begun on 2026-12-12), then seven rows
-  of the comparison with commercial PAM. The
+  say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
+  runs on real software as CI (an upgrade from the last release on every push). Phases 16 to 22
+  are planned: seven rows of the comparison with commercial PAM. The
   latest release is v0.1.1, the one program, signed and attested
   ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
@@ -164,10 +164,10 @@ So nobody assumes it:
 - No outside party has audited PAMv2. The [self-audits](docs/SECURITY-GAPS.md) record what the
   project found in itself, including what it got wrong. No finding is open: the five the audit of
   2026-12-12 left (DM, DN, EB, EE, EF) were closed by the roadmap's Phase 14.
-- Phases 8 to 14 have run on a real deployment only in part: on 2026-12-12 a real upgrade from
-  v0.1.1, a real OpenSSH client and a real Kubernetes cluster passed, after three defects found
-  there were fixed; a real SCIM provider has not been tried. That is Phase 15, and it comes
-  before a release.
+- CI upgrades the last release's image, populated, on every push, and runs a real OpenSSH
+  client, a real Kubernetes cluster and SQL Server with a certificate of its own against what it
+  built (Phase 15). Not run anywhere: SCIM from a real provider, SQL Server's `strict` TLS mode
+  (it needs SQL Server on Windows), a FIDO2 key at the proxy.
 
 ## Supported targets
 
@@ -289,7 +289,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | ✅ |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | ✅ |
 | 14 | **What the audits left open.** The five open findings of the self-audit, each closed with a test | ✅ |
-| 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | Planned |
+| 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | ✅ |
 | 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | Planned |
 | 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | Planned |
 | 18 | **One account, many targets.** A shared account vaulted once and rotated once | Planned |

@@ -7,10 +7,10 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 14 of 22 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
-release v0.1.1; Phases 8 to 14 are on `main`, not yet released. Phase 14 (2026-12-13) closed what
-the audits left open. Phases 15 to 22 are planned: a run on a real deployment, begun on
-2026-12-12, then seven rows of the comparison with commercial products.
+**Phase 15 of 22 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1; Phases 8 to 15 are on `main`, and v0.2.0 will carry them. Phase 14 closed what the
+audits left open and Phase 15 made the runs on real software CI jobs (2026-12-13). Phases 16 to 22
+are planned: seven rows of the comparison with commercial products.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -19,7 +19,8 @@ the audits left open. Phases 15 to 22 are planned: a run on a real deployment, b
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases PAMv2, signed and attested: v0.1.1 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
-| Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | Phases 8 to 14 run on a real deployment only in part (Phase 15: SCIM from a real provider, SQL Server's strict TLS, a release) |
+| Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
+| CI upgrades the last release's image and runs real clients against what it built (Phase 15) | |
 | Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations | Groups as grant subjects, search of past sessions, one account for many targets, client certificates, an escrow export, raw TCP tunnels, a FIPS build (Phases 16 to 22) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
@@ -57,7 +58,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | ✅ Shipped |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | ✅ Shipped |
 | 14 | **What the audits left open.** The five open findings of the self-audit, each closed with a test | ✅ Shipped |
-| 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | Planned |
+| 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | ✅ Shipped |
 | 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | Planned |
 | 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | Planned |
 | 18 | **One account, many targets.** A shared account vaulted once and rotated once | Planned |
