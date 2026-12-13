@@ -292,7 +292,11 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		// until the join stays verifiable under the same key.
 		chain := o.Trail.Chain()
 		opts.Signers = o.Trail
-		before, err := auditchain.New(hmacKey, signKey, joined.Own())
+		beforeKey, err := beforeChainKey(ctx, st, v, hmacKey)
+		if err != nil {
+			return err
+		}
+		before, err := auditchain.New(beforeKey, signKey, joined.Own())
 		if err != nil {
 			return err
 		}

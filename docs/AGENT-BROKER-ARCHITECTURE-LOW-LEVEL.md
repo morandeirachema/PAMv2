@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -410,7 +410,7 @@ reads. Its tests run their own store in memory.
 `HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written by a release older than the run fields keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered is older than that coverage and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`);
 `Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
-come from custody (`internal/agents/program/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
+come from custody (`internal/agents/program/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards. The chain kept until the join to the one trail is verified under `audit_hmac_key_before` when that row exists (`beforeChainKey`), and under `audit_hmac_key` otherwise: `pam-server -carry-chain-key` (`CarryChainKey`, PAMv2's Phase 15) writes it before a database moves beside a server's, whose trail keeps its own key under `audit_hmac_key`; it reads and writes `public.key_material` over one connection and migrates nothing.
 **Signer rotation.** `SetSignKey` switches the head signer under the chain's lock (rows and the HMAC key are untouched);
 `SignHandover(next)` is the current signer's ed25519 signature over `"pamvmcp-signer-handover\x00" || next`, checked by `VerifyHandover(prev, next, sig)`.
 `api/signer.go` drives it: `POST /api/audit/signer/rotate` seals a fresh seed as `KeyMaterial` `audit_sign_seed.<kid>`, appends the chain row
@@ -3164,6 +3164,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 15: `-carry-chain-key` and `audit_hmac_key_before`, the chain from before a move beside a server verified under it (`beforeChainKey`). |
 | 2026-12-12 | Phase 15's runs: the one inventory admits exactly `store.CredKinds`, which `k8s_token_request` had been missing from, and `storetest` creates one credential of every kind over every store. |
 | 2026-12-12 | The audit of 2026-12-12: §4's listeners are the ones `pam-server` gives (`PAM_LISTEN_ADDR` under `/agents/`, `PAM_AGENT_BROKER_LISTEN_ADDR`, `PAM_MCP_ADDR` a second one). |
 | 2026-12-10 | The audit of Phases 8 to 13: an agent's score reads its own rows and leaves volume out (§2.13); a person named in policy is read in one spelling (§2.4); `program.Options.LoginIdle` holds the server's idle limit at the human door; the server's door reads a stop in `Admit` too. |

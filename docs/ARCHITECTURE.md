@@ -283,7 +283,9 @@ flowchart LR
     and handed over (`config.SharedSettings`, Phase 7).
   - `internal/agents/web` is the agent broker's console screens, served by `pam-server` under
     `/agents/` behind the one sign-in (Phase 7).
-- **One CI**, eight jobs since Phase 7 folded the agent broker's five into the module's, with the
+- **One CI**, nine jobs: eight since Phase 7 folded the agent broker's five into the module's, and
+  `real-software` since Phase 15 (the upgrade from the last release and the other runs on real
+  software, `.github/scripts/real-software/`), with the
   module-wide gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
 
 The server's packages are mapped in its

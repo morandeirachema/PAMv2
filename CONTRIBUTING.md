@@ -12,7 +12,7 @@ flowchart LR
     b --> c["Change the code<br/>and its docs together"]
     c --> d["Run the checks<br/>locally"]
     d --> e["Open a PR"]
-    e --> f{"CI green?<br/>all 8 jobs"}
+    e --> f{"CI green?<br/>all 9 jobs"}
     f -- "no" --> c
     f -- "yes" --> g["Review and merge"]
 ```
@@ -180,7 +180,8 @@ The workflow reads nothing; a pass is a person's work:
 - CI must be green: gofmt, vet, staticcheck, govulncheck, gosec, build, the
   architecture-diagram drift gate, `go test -race` over the whole module (with
   the live-Postgres, live-SQL-Server, SoftHSM, image, manifest-validation,
-  Terraform and SOPS jobs alongside: eight jobs in all).
+  Terraform and SOPS jobs alongside, and the real-software job, which upgrades the last
+  release's image and runs real clients against the one built: nine jobs in all).
 - PRs are squash-merged; write the PR title as the commit subject you want in
   history.
 - Never include a real credential, hostname or key in code, tests, issues or

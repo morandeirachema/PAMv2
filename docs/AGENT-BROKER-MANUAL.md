@@ -109,7 +109,9 @@ curl -s localhost:8080/agents/readyz       # the agent broker's: liveness plus a
 `pam-server`'s flags for the agent broker: `-rewrap` converts the `v1:` tokens sealed before
 PAMv2's Phase 2, or moves every vault token to a new KEK (§12); `-checkpolicy FILE` loads a
 policy file with the server's loader and exits 0 only when it loads (§7.1; for CI, needs no
-other configuration); `-merge-people` (§5) and `-verify-export` (§8.3). `-genkey`, `-healthcheck`
+other configuration); `-merge-people` (§5) and `-verify-export` (§8.3); `-carry-chain-key`, run
+before this program's own database moves beside a server's (`deploy/UPGRADING.md`, Phase 7,
+step 4), so its chain from before the move verifies there. `-genkey`, `-healthcheck`
 and `-version` are the server's own.
 
 Operational logs go to stdout as JSON (`PAM_LOG_FORMAT=text` for humans). They never carry a
@@ -3803,6 +3805,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 15: `-carry-chain-key`, before a database moves beside a server's. |
 | 2026-12-13 | PAMv2's Phase 14: `PAM_API_KEY_MODE` is read by the server too, one setting for both halves' doors. |
 | 2026-12-10 | The audit of Phases 8 to 13: §6.9, an agent's score leaves volume out; §6.3, a person named in policy is read in one spelling; `agent.first_use` is 6 points. |
 | 2026-12-10 | PAMv2's Phase 13: §6.9, an agent is scored by the one engine; `PAM_RISK_SUSPEND_AT` on its scale. |

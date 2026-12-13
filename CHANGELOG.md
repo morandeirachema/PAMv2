@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 15: the runs on real software become CI (2026-12-13)
+
+- **A CI job, `real-software`**, runs on every push what the Mac mini ran by hand: the upgrade
+  from the last release's image (v0.1.1, populated, through `-one-name` and a KEK rotation), a
+  v0.1.0 agent broker database made the one and moved beside a server's, a real OpenSSH client at
+  the proxy, and per-call tokens on a real kind cluster with its audit log; and the `mssql` job
+  runs `PAM_MSSQL_TLS=verify` against a SQL Server with a certificate of its own. Each is a
+  script in `.github/scripts/real-software/` that starts what it needs in Docker and removes it,
+  and runs the same on a Mac. CI has nine jobs.
+- **The agent broker's chain from before a move verifies there.** `pam-server -carry-chain-key`,
+  in the agent broker's environment before its database moves beside a server's, seals its chain
+  key a second time as `audit_hmac_key_before`; the move copies it, and the agent broker verifies
+  the chain it kept until the join under it. `deploy/UPGRADING.md` (Phase 7, step 4) has the step.
+- **`docs/MAC-MINI.md` holds only what no runner has**: SQL Server on Windows for `strict`, a SCIM
+  provider's tenant, a FIDO2 key and an Entra ID tenant. A release carrying Phases 8 to 15 is the
+  maintainer's to tag.
+
 ### Phase 14: what the audits left open (2026-12-13)
 
 The five open findings of the self-audit, each closed with a test that fails without its fix;

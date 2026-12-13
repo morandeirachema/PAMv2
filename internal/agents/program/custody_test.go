@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/vault"
@@ -65,5 +66,75 @@ func TestSSLModeOf(t *testing.T) {
 		if got := sslModeOf(in); got != want {
 			t.Errorf("%s: %s", in, got)
 		}
+	}
+}
+
+// TestTheChainKeyIsCarried is PAMv2's Phase 15: an agent broker database moved
+// beside a server's loses its chain key to the server's, which has the same
+// name. -carry-chain-key seals it a second time as audit_hmac_key_before; the
+// chain this program wrote before the move is then verified under the carried
+// key, and under the key in custody when none was carried. A second carry
+// keeps it, and a carried key that is another chain's is never replaced.
+func TestTheChainKeyIsCarried(t *testing.T) {
+	ctx := context.Background()
+	mk, _ := vault.GenerateMasterKey()
+	v, _ := vault.New(mk)
+	st := memstore.New()
+	brokers, sign, err := loadChainKeys(ctx, st, v, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The agent broker's chain, written under its own key.
+	chain, err := auditchain.New(brokers, sign, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := chain.Append(ctx, auditchain.Event{Actor: "bot", Action: "tool_call.requested", Detail: "n:" + string(rune('0'+i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := beforeChainKey(ctx, st, v, brokers); err != nil || string(got) != string(brokers) {
+		t.Fatalf("nothing carried: the key in custody: %v", err)
+	}
+	if msg, err := carryChainKey(ctx, st, v); err != nil || !strings.HasPrefix(msg, "carried") {
+		t.Fatalf("carry: %q %v", msg, err)
+	}
+	if msg, err := carryChainKey(ctx, st, v); err != nil || !strings.HasPrefix(msg, "kept") {
+		t.Fatalf("a second carry: %q %v", msg, err)
+	}
+	// In the server's database the key in custody is the server's.
+	servers, _ := auditchain.GenerateKeyText()
+	serverKey, _ := auditchain.ParseKeyText(servers)
+	verify := func(key []byte) bool {
+		t.Helper()
+		c, err := auditchain.New(key, sign, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := c.Verify(ctx, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.OK
+	}
+	if verify(serverKey) {
+		t.Fatal("the chain verifies under the server's key: the test proves nothing")
+	}
+	before, err := beforeChainKey(ctx, st, v, serverKey)
+	if err != nil || !verify(before) {
+		t.Fatalf("the chain from before the move does not verify under the carried key: %v", err)
+	}
+	// A carried key that is not this chain's is never replaced.
+	other := memstore.New()
+	if _, _, err := loadChainKeys(ctx, other, v, ""); err != nil {
+		t.Fatal(err)
+	}
+	stale, _ := v.Encrypt(ctx, servers, store.KeyMaterialAAD(custodyHMACKeyBefore))
+	if err := other.PutKeyMaterial(ctx, custodyHMACKeyBefore, stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carryChainKey(ctx, other, v); err == nil || !strings.Contains(err.Error(), "refusing to replace") {
+		t.Fatalf("a carried key of another chain: %v", err)
 	}
 }

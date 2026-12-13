@@ -1064,6 +1064,11 @@ nothing new unless a run finds a defect.
   rewritten. Left: `strict` (SQL Server on Linux refuses TDS 8.0 connections), SCIM from a real
   provider, the agent broker's chain from before such a move (its keys share the server's names,
   a decision), the CI jobs, and the release.
+- **CI since 2026-12-13.** Every run a runner can do is a job (`real-software`, and a step of
+  `mssql`; `.github/scripts/real-software/`), and the decision is taken: `pam-server
+  -carry-chain-key` carries the agent broker's chain key across a move, and its chain from before
+  verifies there. Left: what no runner has (`strict` against SQL Server on Windows, SCIM from a
+  real provider's tenant), and the release, which is the maintainer's.
 - **Done when** every box of [docs/MAC-MINI.md](docs/MAC-MINI.md) is ticked with its date or
   has become a CI job, every defect a run found is fixed with a test, and a release carries
   Phases 8 to 15. Tagging it is the maintainer's call.
@@ -1285,6 +1290,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 15: the runs on real software are CI's `real-software` job; `-carry-chain-key`. Left: `strict` on Windows, SCIM from a real tenant, the release. |
 | 2026-12-13 | **Phase 14 shipped**: DM, DN, EB, EE and EF fixed, each with a test; `docs/SECURITY-GAPS.md` lists no open finding. |
 | 2026-12-12 | **Phase 15 run on the Mac mini**: the boxes this machine can run pass, three defects found and fixed with tests; Phase 15 stays open for `strict`, SCIM, a chain decision, the CI jobs and the release. |
 | 2026-12-12 | **Phases 14–22 planned**, after an audit of the whole repository (EC and ED fixed, EE and EF open): what the audits left open, a run on a real deployment, and the seven rows of the comparison that had no phase (groups as grant subjects, the record searched and kept, one account for many targets, certificates at the door, secrets that survive the PAM, raw TCP tunnels, a FIPS build). |

@@ -10,13 +10,15 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-12-12).** The agent broker ships with PAMv2, release v0.1.1. CI runs every live
-suite on every push, PostgreSQL and SQL Server included, and every job is green on `main`. On
-2026-12-12 every CI job and every box below that this machine can run was run
-([the record](TEST-RUN-2026-12-12-MACOS.md)); three defects were found and fixed with tests.
-**Open here**: `PAM_MSSQL_TLS=strict` (§1, needs a SQL Server on Windows), SCIM from a real
-provider (§6, needs a tenant), and the agent broker's chain from before a move into a server's
-database (§5, needs a decision). The Mac mini is for what CI cannot settle, and for any
+**State (2026-12-13).** The agent broker ships with PAMv2, release v0.1.1. CI runs every live
+suite on every push, PostgreSQL and SQL Server included, and since PAMv2's Phase 15 the runs this
+file used to hold too: the upgrade from the last release's image, the databases of before, a real
+OpenSSH client, per-call tokens on a real cluster (CI's `real-software` job) and
+`PAM_MSSQL_TLS=verify` against a SQL Server with a certificate of its own (a step of the `mssql`
+job), each a script in `.github/scripts/real-software/` that runs the same here
+([the record of their first runs](TEST-RUN-2026-12-12-MACOS.md)). **Open here**, because each needs
+something no runner has: `PAM_MSSQL_TLS=strict` (§1, a SQL Server on Windows), SCIM from a real
+provider (§6, a tenant), and a FIDO2 key at the proxy (§6, the hardware). The Mac mini is for what CI cannot settle, and for any
 tool newer than what the MacBook has (nothing is installed there). CI pins `gosec` to v2.30.0 for
 the agent broker's packages (`.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
 `gosec` here are new rules to read, not a regression.
@@ -41,6 +43,7 @@ follow-up commit and record it in the repository's root `CHANGELOG.md`, under `[
 - [x] `PAM_MSSQL_TLS=verify` against a real SQL Server (2026-12-12): the three live tests pass
   with SQL Server 2022 (CU28) presenting a certificate of its own, and fail with
   `x509: certificate signed by unknown authority` when `PAM_TEST_MSSQL_CA` names another CA.
+  A step of CI's `mssql` job since 2026-12-13 (`.github/scripts/real-software/mssql-verify.sh`).
 - [ ] `PAM_MSSQL_TLS=strict` (TDS 8.0) against a real SQL Server. CI's `mssql` job runs with
   `require` only. On 2026-12-12 SQL Server 2022 on Linux closed every strict connection with
   error 17821 (`A valid TLS certificate is not configured to accept strict (TDS 8.0 and above)
@@ -167,7 +170,9 @@ cluster, so this runs here, on a kind or k3d cluster:
   inventory lacked the kind); fixed, and the store contract now creates every kind over the
   server's inventory. Step 4: the trail's `jti` is the credential ID of the cluster's `list`, run
   as `pamv2-agent-tools`. Step 5, since the agent broker never shows its token: a token of the
-  same request (the minter's, ten minutes) answered `Unauthorized` after its life.
+  same request (the minter's, ten minutes) answered `Unauthorized` after its life. Steps 1 to 4 are
+  CI's `real-software` job since 2026-12-13 (`k8s-token-request.sh`), which checks the token's ten
+  minutes on the trail rather than wait them out.
 
 ## 5. Moving a database into the server's (PAMv2's Phase 3)
 
@@ -175,9 +180,8 @@ cluster, so this runs here, on a kind or k3d cluster:
   refuses to start or to `-rewrap` on a database with people, and its dump left out the agent
   broker's migration history. `deploy/UPGRADING.md` (Phase 7, step 4) now moves the database with
   `pam-server` alone, and that procedure was run end to end: a v0.1.0 database with a person, an
-  agent, a target and a call joins a server's, and the agent's call runs there. **Open**: the
-  agent broker's chain keys have the server's names, so its chain from before the move answers
-  409 on `before` there; a fix needs a decision on how a second chain's keys are kept.
+  agent, a target and a call joins a server's, and the agent's call runs there. CI's
+  `real-software` job runs it since 2026-12-13 (`databases-of-before.sh`).
   What the box asked: The procedure in `deploy/UPGRADING.md` ("Phase 3, step 1: one database") moves a
   populated agent broker database, started once on this release so that its tables are in
   `broker`, into a server's database, and the agent broker starts there with every row. CI proves the two programs share a database
@@ -188,16 +192,17 @@ cluster, so this runs here, on a kind or k3d cluster:
 - [x] (2026-12-12) A v0.1.0 database becomes the one: `-merge-people`, `-confirm`, then
   `pam-server -rewrap` (its keys are `v1:` tokens; the start refused them as a wrong master key,
   and now names the command), and `pam-server` starts with its inventory and trail joined; both
-  trails verify, and a rule written as `Dana` matches the owner stored as `dana`.
+  trails verify, and a rule written as `Dana` matches the owner stored as `dana`. CI's
+  `real-software` job runs it since 2026-12-13 (`databases-of-before.sh`).
   What the box asked: A database the agent broker wrote alone, before Phase 3 (v0.1.0's `pam-broker`), becomes the
   one: `pam-server -merge-people` in its environment moves its tables into `broker` and shows the
   plan, `-confirm` moves its people, and `pam-server` with `PAM_POLICY_FILE` then starts on it,
   with its inventory and trail joined. Before the first step, `pam-server` refuses the database
   (`TestTheAgentBrokersOldTablesStopTheServer` proves the refusal in CI, not the path through).
-- [ ] The agent broker's chain from before a move into a server's database verifies there
-  (`GET /api/audit/verify` on `/agents/`, `before`). Today it answers 409: its keys under custody
-  have the names the server's trail keeps its own under (Phase 6), and a key's sealing binds its
-  name. Until then the evidence export taken before the move is the record of that chain.
+- [x] (2026-12-13) The agent broker's chain from before a move into a server's database verifies
+  there (`GET /api/audit/verify` on `/agents/`, `before`): `pam-server -carry-chain-key` seals its
+  chain key a second time as `audit_hmac_key_before`, which the move copies and the agent broker
+  verifies that chain under (`TestTheChainKeyIsCarried`, and `databases-of-before.sh` in CI).
 
 ## 6. Phases 8 to 13 on a real deployment
 
@@ -213,7 +218,8 @@ is held by a test that builds the old shape by hand. What only a real deployment
   acts for its owner through a rule written as `Alice`. **It found a defect**: a second factor
   enrolled under capitals stopped opening (its secret is sealed under the name), and
   `-rotate-kek` stopped at it. Fixed (`mfa_enrollments.sealed_as`), and replayed on the fixed
-  build: a code verifies after the upgrade and after a KEK rotation.
+  build: a code verifies after the upgrade and after a KEK rotation. CI's `real-software` job runs
+  it since 2026-12-13 against the release image (`upgrade-from-release.sh`).
   What the box asked: A v0.1.1 `pam-server` with `PAM_POLICY_FILE`, populated (people in capitals, an agent with
   an owner in capitals, grants, a second factor), upgraded to `main`: it starts, migrations 0082
   to 0089 and the agent broker's 0056 and 0057 apply, every person signs in under the one
@@ -223,6 +229,7 @@ is held by a test that builds the old shape by hand. What only a real deployment
 - [x] (2026-12-12, OpenSSH 10.5p1) An `ed25519` key and an RSA 3072 key sign in through the proxy and
   run on the target, recorded; with `-o PubkeyAcceptedAlgorithms=ssh-rsa` the client finds the
   algorithm `not supported by server` and is refused; an unregistered key is refused, unrecorded.
+  CI's `real-software` job runs it since 2026-12-13 (`openssh-keys.sh`).
   What the box asked: `PAM_PROXY_PUBLICKEY_LOGIN=true` from a real OpenSSH client, with ordinary keys: an
   `ed25519` key registered (menu 47) signs in with `ssh -p 2222`; an RSA key of 3072 bits or more signs in
   (rsa-sha2), and `-o PubkeyAcceptedAlgorithms=ssh-rsa` is refused.
@@ -236,9 +243,11 @@ is held by a test that builds the old shape by hand. What only a real deployment
 
 ## 7. What comes after
 
-What comes next is PAMv2's roadmap (`ROADMAP.md`). The per-call SQL Server logins run in
-CI's `mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`), and every migration is covered by the
-contract suite in CI's `pgstore` job, so sections 2 and 3 are run instructions only.
-Once the last box of §1 is ticked, this file can shrink to whatever still needs a machine of its
-own. CI runs on `ubuntu-24.04` rather than `ubuntu-latest`, so the move to the next Ubuntu is a
-change made on purpose, not one the runner makes for us.
+What comes next is PAMv2's roadmap (`ROADMAP.md`). Every run this file held that a runner can do
+is a CI job (PAMv2's Phase 15): the per-call SQL Server logins (`mssqlexec.TestMSSQLLiveEphemeral`)
+and every migration (the contract suite in `pgstore`) since earlier, and since 2026-12-13 the five
+scripts of `.github/scripts/real-software/`. Sections 2 and 3 are run instructions only. What is
+left here needs a machine of its own: SQL Server on Windows for `strict`, a SCIM provider's
+tenant, a FIDO2 key, and a token from a real Entra ID tenant (ROADMAP, open items). CI runs on
+`ubuntu-24.04` rather than `ubuntu-latest`, so the move to the next Ubuntu is a change made on
+purpose, not one the runner makes for us.

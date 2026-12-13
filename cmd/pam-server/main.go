@@ -119,6 +119,7 @@ func main() {
 	oneName := flag.Bool("one-name", false, "list the rows one name per person (PAMv2 Phase 9) would make one; with -keep, keep those spellings' rows and delete the others'; an account deleted so loses its sign-ins, factors and grants too")
 	var keepNames evidence.ListFlag
 	flag.Var(&keepNames, "keep", "with -one-name: a spelling whose rows survive its clashes (repeatable, or comma-separated)")
+	carryChainKey := flag.Bool("carry-chain-key", false, "in the agent broker's environment, before its database moves beside a server's: seal its chain key a second time as audit_hmac_key_before, so its chain from before the move verifies there, and exit")
 	doRewrap := flag.Bool("rewrap", false, "re-seal every agent broker vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	// The offline check of an evidence pack (GET /api/audit/export?format=pack),
 	// both programs' since PAMv2's Phase 6 and this binary's alone since Phase 7.
@@ -166,6 +167,10 @@ func main() {
 		}
 	case *oneName:
 		if err := runOneName(keepNames, os.Stdout); err != nil {
+			fatal(err)
+		}
+	case *carryChainKey:
+		if err := program.CarryChainKey(); err != nil {
 			fatal(err)
 		}
 	case *doRewrap:

@@ -44,12 +44,12 @@ The suites that need a real PostgreSQL or SQL Server skip themselves unless
 
 ## Continuous integration
 
-One workflow, eight jobs, on every push to `main` and every pull request.
+One workflow, nine jobs, on every push to `main` and every pull request.
 
 ```mermaid
 flowchart LR
-    push["Push or pull request"] --> ci{"CI: 8 jobs in parallel"}
-    ci --> s["<b>The module</b><br/>test · pgstore · pkcs11 · docker<br/>manifests · terraform · sops · mssql"]
+    push["Push or pull request"] --> ci{"CI: 9 jobs in parallel"}
+    ci --> s["<b>The module</b><br/>test · pgstore · pkcs11 · docker<br/>manifests · terraform · sops · mssql · real-software"]
     s --> ok{"All green?"}
     ok -- "yes" --> merge["Mergeable"]
     ok -- "no" --> fix["Fix and push again"]

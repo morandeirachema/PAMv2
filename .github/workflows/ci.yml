@@ -460,3 +460,42 @@ jobs:
           PAM_TEST_MSSQL_TLS: require
         # -p 1: both packages build the same fixture in the same database.
         run: go test -race -count=1 -p 1 -v ./internal/agents/mssqlexec ./internal/agents/api -run 'TestMSSQLLive'
+      - name: PAM_MSSQL_TLS=verify against a SQL Server with a certificate of its own
+        # PAMv2's Phase 15: the run docs/MAC-MINI.md asked for, as a job. A
+        # second SQL Server, started by the script with a certificate a
+        # throwaway CA issued; the live tests pass under verify with that CA
+        # and are refused, on the certificate, with another. (strict needs a
+        # SQL Server on Windows: SQL Server on Linux refuses TDS 8.0.)
+        run: ./.github/scripts/real-software/mssql-verify.sh
+
+  # ---------------------------------------------------------------------------
+  # Real software (PAMv2's Phase 15): the runs docs/MAC-MINI.md listed, each a
+  # script in .github/scripts/real-software that starts what it needs in
+  # Docker and removes it, against the image this job builds. The upgrade from
+  # the last release's image comes first: an audit once found a migration that
+  # stopped every existing deployment from starting, which every other job
+  # here had passed, because each starts from an empty database.
+  # ---------------------------------------------------------------------------
+  real-software:
+    runs-on: ubuntu-24.04
+    env:
+      DOCKER_BUILDKIT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: build image
+        run: docker build -f deploy/docker/Dockerfile -t pamv2:ci .
+      - name: the upgrade from the last release (v0.1.1, populated)
+        run: ./.github/scripts/real-software/upgrade-from-release.sh pamv2:ci
+      - name: the databases of before (v0.1.0's agent broker, made the one and moved beside a server)
+        run: ./.github/scripts/real-software/databases-of-before.sh pamv2:ci
+      - name: a real OpenSSH client at the proxy (key sign-in, ssh-rsa refused)
+        run: ./.github/scripts/real-software/openssh-keys.sh pamv2:ci
+      - name: per-call Kubernetes tokens on a real cluster
+        run: |
+          go install sigs.k8s.io/kind@v0.33.0
+          PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/k8s-token-request.sh pamv2:ci
+

@@ -555,10 +555,15 @@ policy file is set (`PAM_POLICY_FILE`).
   `-rewrap` on a database that holds people until they merge, and its dump left out the agent
   broker's migration history. Found on a real move, PAMv2's Phase 15.)
   1. **Before anything, export and keep the agent broker's evidence**
-     (`GET /api/audit/export` on its listener, and `GET /api/audit/head`): see the warning below.
+     (`GET /api/audit/export` on its listener, and `GET /api/audit/head`), as before any move.
   2. Stop it. In its environment, run `pam-server -merge-people` and do **not** confirm: it moves
      its tables into the `broker` schema and shows a plan; its people stay in `broker.users`.
-  3. Copy its schema, its settings and its migration history into the server's database:
+     Then, in the same environment, `pam-server -carry-chain-key`: its chain key has the name the
+     server's trail keeps its own under (`audit_hmac_key`, Phase 6), so it is sealed a second time
+     as `audit_hmac_key_before`, which the server's database does not hold. It reads and writes
+     the key table alone and migrates nothing; a second run changes nothing.
+  3. Copy its schema, its settings, its migration history and the carried key into the server's
+     database:
 
      ```bash
      pg_dump --format=custom --no-owner --schema=broker --dbname="$BROKER_DATABASE_URL" \
@@ -567,6 +572,8 @@ policy file is set (`PAM_POLICY_FILE`).
        | pg_restore --no-owner --data-only --dbname="$SERVER_DATABASE_URL"
      psql "$BROKER_DATABASE_URL" -c "\copy (SELECT version, applied_at FROM schema_migrations WHERE version LIKE 'broker/%') TO STDOUT" \
        | psql "$SERVER_DATABASE_URL" -c "\copy schema_migrations (version, applied_at) FROM STDIN"
+     psql "$BROKER_DATABASE_URL" -c "\copy (SELECT name, value FROM key_material WHERE name = 'audit_hmac_key_before') TO STDOUT" \
+       | psql "$SERVER_DATABASE_URL" -c "\copy key_material (name, value) FROM STDIN"
      ```
 
   4. In the server's environment, with `PAM_POLICY_FILE`: `pam-server -merge-people`, then
@@ -577,13 +584,9 @@ policy file is set (`PAM_POLICY_FILE`).
   6. Start `pam-server` in the server's environment with `PAM_POLICY_FILE`: its inventory and its
      trail join the server's, as for a `pam-broker` on the server's database.
 
-  **Open: the agent broker's chain from before the move no longer verifies there.** Its keys
-  under custody have the names the server's trail keeps its own under (`audit_hmac_key`,
-  `audit_sign_seed`, Phase 6), so they cannot be copied beside the server's, and a key's
-  sealing binds its name, so they cannot be renamed in SQL. Its `GET /api/audit/verify` answers
-  409 on `before` from then on. The export of step 1, checked with `pam-server -verify-export`
-  against the head you kept, is the record of that chain. The fix needs a decision on how a
-  second chain's keys are kept, and is listed in `docs/MAC-MINI.md`.
+  The agent broker verifies its chain from before the move under the carried key (its
+  `GET /api/audit/verify` answers `before` with `ok: true`), and the server's trail under its own.
+  CI runs this procedure end to end on every push (`databases-of-before.sh`, PAMv2's Phase 15).
 - **Docker Compose.** `agentbroker/deploy/docker` is gone, and with it the agent broker's own
   PostgreSQL service: its database moves as the cases above say. In
   `deploy/docker/docker-compose.yml`, uncomment the agent broker's port (`8081`) and its policy
@@ -808,5 +811,7 @@ was in a release; a deployment that ran `main` in between should read this.
 - **A database v0.1.0's `pam-broker` wrote** needs `pam-server -rewrap` before its first start,
   and the start says so (Phase 7, step 4, above).
 - **Moving an agent broker database beside a server** has a new procedure (Phase 7, step 4,
-  above), with one thing open: its chain from before the move does not verify there.
+  above). Since the same day's `pam-server -carry-chain-key` its chain from before the move
+  verifies there too: a database moved by the first edition of the procedure, without it,
+  answers 409 on `before`, and its record is the evidence export taken before the move.
 
