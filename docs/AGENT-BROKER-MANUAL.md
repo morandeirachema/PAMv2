@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -137,7 +137,7 @@ a missing required variable stops the server with a message naming the variable.
 | `PAM_KEK_AWS_KEY_ID`, `PAM_KEK_AWS_REGION` | — | AWS KMS: the key and its region; the credentials are the AWS SDK's default chain |
 | `PAM_KEK_PKCS11_MODULE`, `PAM_KEK_PKCS11_PIN`, `PAM_KEK_PKCS11_KEY_LABEL`, `PAM_KEK_PKCS11_TOKEN_LABEL` | — | A PKCS#11 HSM, in a build tagged `pkcs11` |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
-| `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose |
+| `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose. Since PAMv2's Phase 14 the server reads the same setting and holds its own doors to it |
 | `PAM_NEW_KEK_PROVIDER`, `PAM_NEW_MASTER_KEY`, `PAM_NEW_KEK_*` | — | Read only by `pam-server -rewrap`: the KEK every token moves to, with the same options as the KEK in use (§12). `PAM_MASTER_KEY_OLD` is no longer read, and a run with it set is refused |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`, which since v0.1.62 also refuses reading private keys and cloud and tool credential files. A file with no patterns is a startup error |
@@ -3803,6 +3803,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 14: `PAM_API_KEY_MODE` is read by the server too, one setting for both halves' doors. |
 | 2026-12-10 | The audit of Phases 8 to 13: §6.9, an agent's score leaves volume out; §6.3, a person named in policy is read in one spelling; `agent.first_use` is 6 points. |
 | 2026-12-10 | PAMv2's Phase 13: §6.9, an agent is scored by the one engine; `PAM_RISK_SUSPEND_AT` on its scale. |
 | 2026-12-10 | PAMv2's Phase 11: agent keys begin `pama_`; `PAM_AGENT_KEY_MAX_DAYS`; menu 17, my API tokens. |

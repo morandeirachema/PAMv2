@@ -391,6 +391,7 @@ data:
   # PAM_USER_TOKEN_TTL_HOURS: "0"
   # PAM_EXTENSION_TOKEN_TTL_HOURS: "24"
   # PAM_PERSONAL_TOKEN_MAX_DAYS: "90"              # longest life of a token a person makes for themselves (1-3650)
+  # PAM_API_KEY_MODE: "bootstrap"                  # bootstrap: PAM_API_KEY is refused once an administrator exists; always: kept
   # PAM_AGENT_KEY_MAX_DAYS: "0"                    # ceiling on an agent key's life (0 = none, up to 3650)
   # PAM_LOGIN_TTL_HOURS: "12"                      # how long a portal login lasts (1-720)
   # PAM_LOGIN_IDLE_MIN: "0"                        # how long it may go unused (0 = no limit, else 5-1440), at /agents/ too

@@ -827,9 +827,9 @@ vault + proxy chokepoint, and is **out of scope** by design.
 
 ### Where it stands, and what's next
 
-What is still open is planned in PAMv2's [roadmap](../ROADMAP.md#after-phase-13), Phases 14
-to 22: the five open findings of the self-audit ([SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB,
-EE, EF) are Phase 14, a run on a real deployment is Phase 15, and the seven unstruck rows of
+What is still open is planned in PAMv2's [roadmap](../ROADMAP.md#after-phase-13), Phases 15
+to 22 (Phase 14 closed the five open findings of the self-audit, [SECURITY-GAPS.md](SECURITY-GAPS.md):
+DM, DN, EB, EE, EF): a run on a real deployment is Phase 15, and the seven unstruck rows of
 Tiers 8–10 above are Phases 16 to 22, one each (Tier 15 is struck whole). Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is

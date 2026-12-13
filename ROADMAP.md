@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–13 are shipped. Phases 14–22 are planned.**
+**Phases 0–14 are shipped. Phases 15–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -989,7 +989,7 @@ code when it begins. Three rules hold for all of them, beside the rules of the m
 - **Off unless set.** A deployment that sets nothing new behaves as before, and a test proves
   it, as Phase 12 did for each of its parts.
 
-## Phase 14 — What the audits left open ⬜
+## Phase 14 — What the audits left open ✅
 
 The five open findings of the [self-audit](docs/SECURITY-GAPS.md#open-findings), each closed
 with a test that fails without its fix.
@@ -1018,6 +1018,17 @@ with a test that fails without its fix.
 - **Done when** `docs/SECURITY-GAPS.md` lists no open finding, each of the five is in its index
   of fixed ones with the test that holds it, and the release that carries them names all five
   in its notes.
+- **Shipped (2026-12-13).** The maintainer chose `bootstrap` for an existing deployment: the
+  bootstrap key stops at both halves' doors once a person with the admin role exists, and
+  `PAM_API_KEY_MODE=always` keeps it at both (`TestTheBootstrapKeyMeansOneThing`). `-rotate-kek`
+  runs the agent broker's walk and finishes only when no token of either half is under the old
+  KEK (`TestOneRotationMovesBothHalves`). The ranking reads the estate once
+  (`TestTheRankingReadsTheEstateOnce`). A personal token and an SSH key made with an expiring
+  token end with it, migration 0091 (`TestATimeBoxedTokenBoxesWhatItMakes`,
+  `TestAnExpiredKeySignsNobodyIn`, `TestAKeyRegisteredBeforeExpiries`). Go 1.27.5 and
+  `golang.org/x/net` v0.64.0 in the module and both build images
+  (`TestTheBuildImagesAreTheToolchain`). `CHANGELOG.md` names all five under `[Unreleased]`, for
+  the release that will carry them.
 
 ## Phase 15 — Run where it will run ⬜
 
@@ -1274,6 +1285,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 14 shipped**: DM, DN, EB, EE and EF fixed, each with a test; `docs/SECURITY-GAPS.md` lists no open finding. |
 | 2026-12-12 | **Phase 15 run on the Mac mini**: the boxes this machine can run pass, three defects found and fixed with tests; Phase 15 stays open for `strict`, SCIM, a chain decision, the CI jobs and the release. |
 | 2026-12-12 | **Phases 14–22 planned**, after an audit of the whole repository (EC and ED fixed, EE and EF open): what the audits left open, a run on a real deployment, and the seven rows of the comparison that had no phase (groups as grant subjects, the record searched and kept, one account for many targets, certificates at the door, secrets that survive the PAM, raw TCP tunnels, a FIPS build). |
 | 2026-12-10 | Phase 13 shipped: one view of risk; the last rows of Tier 15 struck. All thirteen phases are shipped. |

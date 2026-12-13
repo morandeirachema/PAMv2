@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
 
 **On this page**
 
@@ -28,13 +28,9 @@
 
 ## Open findings
 
-| # | Finding | Why it matters | Status |
-|---|---|---|---|
-| DM | **The bootstrap key means two things in `pam-server`.** `PAM_API_KEY` is a permanent administrator at the server's doors, while the agent broker's doors, under its default `PAM_API_KEY_MODE=bootstrap`, refuse it once an administrator exists (2026-12-10 review of the merge). | One key, read once (Phase 7), grants less at one door than at the other: an operator who relies on the agent broker's refusal to retire the bootstrap key still holds a permanent administrator key at the server's door. Nothing is reached that the key's holder could not reach before the merge. | **Open.** Closing it is one decision: the server reads `PAM_API_KEY_MODE` too, so the key stops at both doors once an administrator exists. That changes what an existing deployment's key does, so it ships with a note in deploy/UPGRADING.md and a release, and it is the maintainer's to take. Until then: create an administrator, and unset `PAM_API_KEY`. |
-| DN | **A KEK rotation in `pam-server` takes two commands.** The server's `-rotate-kek` re-seals its tables (the one inventory's credentials, the shared key material), and only the agent broker's `-rewrap` re-seals its stored call outcomes and retained results (2026-12-10 review of the merge). | Fails closed: after only one of them, the start refuses on the tokens the other did not move (both halves check every token at start), so nothing opens under the wrong key, but the operator must know to run both. deploy/UPGRADING.md (Phase 3) says so. | **Open.** Closing it: `-rotate-kek` runs the agent broker's walk in the same run, so one command moves every token. |
-| EB | **The privilege ranking reads the whole estate for every subject.** `GET /api/access/ranking` resolves each person's and each agent's reach in turn, and sorts before it cuts to `limit` (2026-12-10 audit of Phases 8 to 13). | An administrator's read, audited, behind `manage_users`; on a large estate it is slow and holds the database busy while it runs. Closing it takes one pass over the grants for everyone, or a result kept for a few minutes. | Open |
-| EE | **What a person makes with a time-boxed token outlives it.** An administrator can give a person a token that stops by itself (`token_ttl_hours`, `PAM_USER_TOKEN_TTL_HOURS`). With it the person can mint a personal token good for `PAM_PERSONAL_TOKEN_MAX_DAYS` (90 by default) and register a key for the SSH proxy, which has no expiry at all; neither reads the expiry of the token that made it (2026-12-12 audit). | A contractor given a day keeps their rights for three months, or for as long as the key is registered. Only for a person with a local row, and every token and key is listed for an administrator (`GET /api/tokens`, `GET /api/ssh-keys`). | **Open.** The decision is what the expiry of a token means for the person behind it. A row's token is also minted, and never used, for a person who signs in through single sign-on, so refusing every credential of a row whose token has lapsed would cut them off. Closing it: a credential made while signed in with an expiring token carries that expiry (a personal token is capped by it; a proxy key gains an expiry of its own, a column and a migration). Planned in [Phase 14](../ROADMAP.md). Until then: lock or delete the person when their time is up, since both stop everything at once, or rotate their token, which since this audit ends what it made (EC). |
-| EF | **The image is built with a Go that the vulnerability gate does not check.** CI runs `govulncheck` with the newest Go 1.27, while both Dockerfiles pin their build image by digest and `go.mod` names `toolchain go1.27.4`. On 2026-12-12 the pinned build image is Go 1.27.4, and `govulncheck` under 1.27.4 reports six advisories in the standard library that this code reaches (`net/http`, its HTTP/2, `mime/multipart`, `encoding/json`; GO-2026-7037 to 7039, 7049, 7051, 7052), all fixed in Go 1.27.5; `golang.org/x/net` v0.62.0 is named by two of them and is fixed in v0.64.0 (2026-12-12 audit). | The gate is green while the binary a release ships is compiled from the older standard library. v0.1.1 was built so. The advisories are denial of service (CPU or memory under crafted requests), on listeners that already sit behind authentication for most routes. | **Open.** Closing it: `toolchain go1.27.5` and `golang.org/x/net` v0.64.0 in `go.mod`, both build images re-pinned to a 1.27.5 digest, and a test that holds the build image's Go to the module's toolchain line so the two cannot part again. Planned in [Phase 14](../ROADMAP.md). |
+None. The five open after the audit of 2026-12-12 (DM, DN, EB, EE, EF) were closed by
+[Phase 14](../ROADMAP.md) of the roadmap, each with a test that fails without its fix; they are in
+the [index of fixed findings](#fixed-findings) below.
 
 ## Accepted trade-offs
 
@@ -234,7 +230,7 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-162 findings, one line each, grouped by the review that found them. Each was closed with a
+167 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
@@ -327,6 +323,11 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 | DZ | The privilege ranking listed no person of a directory and no agent that only a grant to the agent role reaches, and counted a secret where the grant confers use alone | fixed (`TestTheRankingListsWhoWasMissing`) |
 | EA | A key at the SSH proxy had no throttle, was accepted with an `ssh-rsa` (SHA-1) signature, and could be seen and ended by its owner alone | fixed (`TestKeySignInIsThrottledAndTakesNoSHA1`, `TestAnAdministratorSeesAndEndsAPersonsKey`) |
 | EC | A rotation of a person's token (`POST /api/users/{id}/token`), which is for a token that may be in the wrong hands, ended neither the personal tokens nor the keys for the SSH proxy that the token could have made; and revoking a person's sign-ins ended their personal tokens and left their keys | fixed (both end both, each on record with its reason; `TestARotationEndsWhatTheOldTokenMade`, `TestRevokingSignInsEndsAPersonsKeys`) |
+| DM | The bootstrap key meant two things in `pam-server`: a permanent administrator at the server's doors, refused at the agent broker's once an administrator existed (`PAM_API_KEY_MODE=bootstrap`, its default) | fixed (PAMv2's Phase 14: the server reads `PAM_API_KEY_MODE` too, one shared setting, and under `bootstrap`, the default, refuses the key at every door once a person with the admin role exists; `always` keeps it everywhere; the start logs which; `TestTheBootstrapKeyMeansOneThing`, `TestTheSharedSettingsMeanOneThing`) |
+| DN | A KEK rotation in `pam-server` took two commands: `-rotate-kek` re-sealed the server's tables and only `-rewrap` the agent broker's call outcomes and retained results | fixed (PAMv2's Phase 14: `-rotate-kek` runs the agent broker's walk in the same run, one transaction, and reports the rotation finished only when every token of both halves opens under the new KEK; a database where the agent broker never ran gains no schema; `TestOneRotationMovesBothHalves`) |
+| EB | The privilege ranking read the whole estate (targets, safes, grants) once for every subject | fixed (PAMv2's Phase 14: `auth.ReachEstate`, one read for everyone, each subject's reach computed from it exactly as `ReachableTargets` computes it; `TestTheRankingReadsTheEstateOnce`: 57 store reads for ten people and 4,017 for a thousand before, the same number for both after) |
+| EE | What a person made with a time-boxed token outlived it: a personal token good for 90 days, a key for the SSH proxy with no expiry | fixed (PAMv2's Phase 14: a credential made while signed in with a row's expiring token ends with it, the personal token capped, the key given an expiry of its own, migration 0091, which the proxy enforces; a person signed in through a directory or single sign-on is not held to it; `TestATimeBoxedTokenBoxesWhatItMakes`, `TestAnExpiredKeySignsNobodyIn`, `TestAKeyRegisteredBeforeExpiries`) |
+| EF | The images were built with Go 1.27.4 while the vulnerability gate passed under 1.27.5: six standard-library advisories the code reaches were in the binary a release ships | fixed (PAMv2's Phase 14: `toolchain go1.27.5`, `golang.org/x/net` v0.64.0, both build images pinned to Go 1.27.5 by tag and digest, and `TestTheBuildImagesAreTheToolchain` holds the build images' Go to the toolchain line) |
 | ED | The SSH proxy's throttle counted only the keys nobody had registered, and the library asks about a key when it is offered, before anything is signed: whoever knew one registered public key, which is not a secret, could have the store read and a principal stashed without end and without being counted | fixed (every offered key is an attempt, as every password is; `TestAnOfferedKeyCountsBeforeItSigns`) |
 | CX | One person could still be two names in two places: an allow matched by the exact spelling, a second factor and a session limit per spelling | fixed (PAMv2's Phase 9: every sign-in source and every stored name in one spelling, migration 0083, `-one-name`) |
 | DB | A join took a sign-in that was only half done | fixed |
@@ -542,6 +543,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 14: DM, DN, EB, EE and EF fixed; no finding is open. |
 | 2026-12-12 | The repository audited before Phases 14 to 22 were planned: EC and ED fixed, EE and EF open. |
 | 2026-12-10 | Phases 8 to 13 audited the day they merged: DO to EA fixed, EB open. |
 | 2026-12-10 | PAMv2's Phase 10: the merge reviewed. DK and DL fixed, DM and DN open. |

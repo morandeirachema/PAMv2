@@ -13,7 +13,8 @@ value that makes no sense stops the program at startup rather than being ignored
 | Variable | Meaning |
 |---|---|
 | `PAM_MASTER_KEY` | The vault's root key. Generate one with the binary's `-genkey` flag. |
-| `PAM_API_KEY` | The bootstrap administrator's key: use it to create real users. The server's doors accept it for as long as it is set. The agent broker's doors, under `/agents/`, accept it only until the first `admin` user exists (`PAM_API_KEY_MODE=bootstrap`, the default; `always` keeps it). One key that means two things is an open finding, DM, and the roadmap's Phase 14. |
+| `PAM_API_KEY` | The bootstrap administrator's key: use it to create real users. Every door of `pam-server`, the server's and the agent broker's under `/agents/`, accepts it only until the first person with the admin role exists (`PAM_API_KEY_MODE=bootstrap`, the default since Phase 14 for both halves; `always` keeps it). |
+| `PAM_API_KEY_MODE` | `bootstrap` (default): `PAM_API_KEY` is refused at every door once an administrator exists, recorded as `auth.bootstrap_refused`. `always`: it stays a permanent administrator, logged as a warning at the start. |
 | `PAM_DATABASE_URL` | A PostgreSQL URL, or `memory` for a demo with no database. |
 | `PAM_LISTEN_ADDR` | Where the console and REST API listen, the agent broker's under `/agents/`. Default `:8080`. |
 | `PAM_TLS_CERT`, `PAM_TLS_KEY` | Serve HTTPS natively. |

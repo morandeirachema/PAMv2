@@ -89,7 +89,11 @@ when connecting through the proxy:
 
   ssh -p 2222 <credential-user>@<target-name>@<this-vm>
 
-It is a root-equivalent credential for this appliance. Rotate it by editing
+It is a root-equivalent credential for this appliance until you create the
+first person with the admin role (POST /api/users, or menu 6): from then on the
+key is refused at every door (PAM_API_KEY_MODE=bootstrap, the default), so sign
+in with that person's token. Set PAM_API_KEY_MODE=always in
+/etc/pamv2/pamv2.env to keep it instead. Rotate it by editing
 PAM_API_KEY in /etc/pamv2/pamv2.env and running systemctl restart pamv2, then
 DELETE this file:
 

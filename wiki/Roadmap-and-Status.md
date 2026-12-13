@@ -7,10 +7,10 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 13 of 22 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
-release v0.1.1; Phases 8 to 13 are on `main`, not yet released. Phases 14 to 22 are planned
-(2026-12-12): first what the audits left open, then a run on a real deployment, then seven rows
-of the comparison with commercial products.
+**Phase 14 of 22 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1; Phases 8 to 14 are on `main`, not yet released. Phase 14 (2026-12-13) closed what
+the audits left open. Phases 15 to 22 are planned: a run on a real deployment, begun on
+2026-12-12, then seven rows of the comparison with commercial products.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -19,7 +19,7 @@ of the comparison with commercial products.
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases PAMv2, signed and attested: v0.1.1 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
-| Two self-audits in December 2026, each fixed with tests | Five findings still open (Phase 14), and Phases 8 to 13 not yet run on a real deployment (Phase 15) |
+| Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | Phases 8 to 14 run on a real deployment only in part (Phase 15: SCIM from a real provider, SQL Server's strict TLS, a release) |
 | Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations | Groups as grant subjects, search of past sessions, one account for many targets, client certificates, an escrow export, raw TCP tunnels, a FIPS build (Phases 16 to 22) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
@@ -56,7 +56,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 11 | **Keys that say what they are.** Prefixed agent keys, a ceiling on their life, tokens people make for themselves | ✅ Shipped |
 | 12 | **Sign-in depth.** Login lifetime and idle timeout, a second-factor window, factor recovery, SSH keys at the proxy | ✅ Shipped |
 | 13 | **One view of risk.** People and agents ranked together by privilege, findings filtered, one scoring engine | ✅ Shipped |
-| 14 | **What the audits left open.** The five open findings of the self-audit, each closed with a test | Planned |
+| 14 | **What the audits left open.** The five open findings of the self-audit, each closed with a test | ✅ Shipped |
 | 15 | **Run where it will run.** The upgrade, the old databases and real clients, on a real deployment; then a release | Planned |
 | 16 | **Groups as grant subjects.** A grant and a safe membership name a directory group | Planned |
 | 17 | **The record, searched and kept.** Past sessions and agents' runs found by who, target and when; retention the chain allows | Planned |
@@ -132,13 +132,14 @@ people.
   left open, the cost of the privilege ranking on a large estate (EB). The audit of 2026-12-12
   fixed two more (EC, ED) and left two open: what a person makes with a time-boxed token
   outlives it (EE), and the image is built with a Go that the vulnerability gate does not check
-  (EF). All five are Phase 14.
+  (EF). Phase 14 closed all five on 2026-12-13.
   For SAML, people must still not be able to choose or change the attribute they are named by
   (a requirement on the provider, in the admin guide).
 - The server's own backlog: the feature rows not yet built in its comparison with commercial
   products are Phases 16 to 22, and one flaky test's cause is narrowed but not closed.
-- The agent broker's strictest SQL Server TLS modes have not been run against a real server
-  (Phase 15).
+- The agent broker's strictest SQL Server TLS mode, `strict`, has not been run against a real
+  server: SQL Server on Linux refuses TDS 8.0 connections, and it needs one on Windows (Phase 15;
+  `verify` passed on 2026-12-12).
 
 Each is described in the roadmap.
 

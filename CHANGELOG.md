@@ -12,6 +12,32 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 14: what the audits left open (2026-12-13)
+
+The five open findings of the self-audit, each closed with a test that fails without its fix;
+`docs/SECURITY-GAPS.md` lists no open finding. What an operator sees is in
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-14-what-the-audits-left-open).
+
+- **DM: the bootstrap key means one thing.** The server reads `PAM_API_KEY_MODE` too, one
+  setting for both halves. Under `bootstrap`, the default, the key stops at every door of
+  `pam-server` once a person with the admin role exists, as it already did at the agent broker's;
+  `always` keeps it at all of them. The start logs which. **An existing deployment that uses
+  `PAM_API_KEY` with an administrator present loses it at the server's doors**: create a person to
+  act with, or set `PAM_API_KEY_MODE=always`.
+- **DN: one command rotates the KEK.** `pam-server -rotate-kek` runs the agent broker's walk in the
+  same run and reports the rotation finished only when no token of either half is under the old
+  KEK. `-rewrap` stays, for the tokens sealed before Phase 2.
+- **EB: the privilege ranking reads the estate once**, however many people and agents there are
+  (`auth.ReachEstate`).
+- **EE: a time-boxed token boxes what it makes.** A personal token made with a row's expiring
+  token is capped by it, and a key for the SSH proxy registered with one carries its expiry
+  (`ssh_login_keys.expires_at`, migration 0091), which the proxy enforces (`proxy.auth_failed …
+  reason:key-expired`). A person signed in through a directory or single sign-on is not held to
+  it; keys registered before have no expiry.
+- **EF: the gate checks the Go the image is built with.** `toolchain go1.27.5`,
+  `golang.org/x/net` v0.64.0 (and `golang.org/x/crypto` v0.60.0 with it), both build images on
+  Go 1.27.5 pinned by tag and digest, and a test that holds them to the toolchain line.
+
 ### Phase 15 on the Mac mini (2026-12-12)
 
 Every CI job was run on the Mac mini against `main`, all green, and then what

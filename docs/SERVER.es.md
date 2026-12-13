@@ -573,9 +573,9 @@ por diseño.
 ### Dónde está, y qué viene después
 
 Lo que sigue abierto está planificado en la [hoja de ruta](../ROADMAP.md#after-phase-13) de PAMv2,
-Fases 14 a 22: los cinco hallazgos abiertos de la autoauditoría
-([SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB, EE, EF) son la Fase 14, una ejecución en un
-despliegue real es la Fase 15, y las siete filas sin tachar de los Niveles 8–10 son las Fases 16
+Fases 15 a 22 (la Fase 14 cerró los cinco hallazgos abiertos de la autoauditoría,
+[SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB, EE, EF): una ejecución en un despliegue real es
+la Fase 15, y las siete filas sin tachar de los Niveles 8–10 son las Fases 16
 a 22, una cada una (el Nivel 15 está entregado entero). La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura

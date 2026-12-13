@@ -753,6 +753,40 @@ them was in a release; a deployment that ran `main` in between should read this.
   key (menu 45). The privilege ranking lists the people of a directory who are signed in
   (`directory: true`) and what the agent role gives every agent (`every_agent: true`).
 
+## Phase 14: what the audits left open
+
+The five open findings of the self-audit, closed. Three change what a deployment sees.
+
+- **The bootstrap key stops at the server's doors once an administrator exists (DM).** The server
+  reads `PAM_API_KEY_MODE` now, as the agent broker always did, and both take one value. Under
+  `bootstrap`, the default, `PAM_API_KEY` is accepted until a person with the admin role exists,
+  then refused at every door, the server's API, its SSH and database proxies and the agent
+  broker's alike, each refusal recorded as `auth.bootstrap_refused` (at most once a minute per
+  door). Before, the server accepted it for ever. **Check before you upgrade**: a script, a
+  health probe or a person that still calls the server with `PAM_API_KEY` while an administrator
+  exists stops working. Give it a person's token (`POST /api/users`, or a personal token,
+  `POST /api/me/tokens`), or keep the old behaviour with `PAM_API_KEY_MODE=always`, which the
+  start logs as a warning. On the in-memory demo store the two halves keep their own people, so
+  each counts its own administrators; on PostgreSQL they read the one table of people.
+- **One command rotates the KEK (DN).** `pam-server -rotate-kek` now also re-seals the agent
+  broker's tokens (its call outcomes and retained results, any `v1:` token it sealed before
+  Phase 2, read under `PAM_MASTER_KEY`), in the same run, and reports the rotation finished only
+  when every token of both halves opens under the new KEK; its record,
+  `vault.kek_rotated`, counts the agent broker's (`agent_broker:converted=…,rewrapped=…,kept=…`).
+  A runbook that ran `-rewrap` after `-rotate-kek` can drop the second command (running it finds
+  everything kept). A database where the agent broker never ran is left without its schema.
+- **What a person makes with an expiring token ends with it (EE).** A person whose token expires
+  (`token_ttl_hours`, `PAM_USER_TOKEN_TTL_HOURS`) and who makes a personal token with it gets one
+  that ends no later than their token (`token.create … capped_by:token`); a key they register for
+  the SSH proxy carries that expiry (migration 0091, `ssh_login_keys.expires_at`, shown in
+  `GET /api/me/ssh-keys` and `GET /api/ssh-keys`), and after it the proxy refuses the key
+  (`proxy.auth_failed … reason:key-expired`). Keys registered before have no expiry and sign in as
+  before; a person who signs in through a directory or single sign-on is not held to the expiry
+  of a row's token they never used.
+- **The images are built with Go 1.27.5 (EF).** Nothing to change; rebuild your own images from
+  the Dockerfiles, which name Go's patch release and the module's toolchain together.
+- **The privilege ranking (EB)** reads the estate once: nothing to change.
+
 ## Phase 15: what the runs on real software fixed (2026-12-12)
 
 `docs/MAC-MINI.md` was run on the Mac mini (`docs/TEST-RUN-2026-12-12-MACOS.md`). Nothing of it

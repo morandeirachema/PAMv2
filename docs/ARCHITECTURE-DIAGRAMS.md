@@ -62,6 +62,7 @@ flowchart LR
   subgraph n_Other["Other"]
     n_accountscan[accountscan]
     n_agents_config[agents/config]
+    n_agents_pgstore[agents/pgstore]
     n_agents_program[agents/program]
     n_analytics[analytics]
     n_auditfmt[auditfmt]
@@ -187,6 +188,7 @@ flowchart LR
   n_pam_agent --> n_logging
   n_pam_agent --> n_probe
   n_pam_server --> n_agents_config
+  n_pam_server --> n_agents_pgstore
   n_pam_server --> n_agents_program
   n_pam_server --> n_alert
   n_pam_server --> n_analytics
@@ -604,6 +606,7 @@ erDiagram
     string Fingerprint
     string PublicKey
     time_Time CreatedAt
+    ptr_time_Time ExpiresAt
   }
   SSOSubject {
     int64 ID

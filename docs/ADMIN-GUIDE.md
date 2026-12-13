@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -334,6 +334,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_KEK_PKCS11_MODULE` / `_PIN` / `_KEY_LABEL` / `_TOKEN_LABEL` | pkcs11 only | — | On-prem HSM KEK — needs the `pkcs11`-tagged build (`deploy/docker/Dockerfile.pkcs11`). |
 | `PAM_API_KEY` | ✅ | — | Bootstrap admin key (X-API-Key / SSH password). **Must be ≥16 chars** on a real database (rejected at startup otherwise). |
 | `PAM_ALLOW_WEAK_API_KEY` | | `false` | Override the 16-char `PAM_API_KEY` floor (demos only; the `memory` store is already exempt). |
+| `PAM_API_KEY_MODE` | | `bootstrap` | When `PAM_API_KEY` is accepted, at the server's doors and the agent broker's alike: `bootstrap` mints the first administrator, then the key is refused (`auth.bootstrap_refused`) once a person with the admin role exists; `always` keeps it a permanent administrator. Before Phase 14 the server read only the latter. |
 | `PAM_DATABASE_URL` | ✅ | — | `postgres://…` (use `sslmode=verify-full`) or `memory` for demo. |
 | `PAM_BREAK_GLASS_KEY_HASH` | | (off) | Hex SHA-256 of the sealed emergency key. |
 | `PAM_LISTEN_ADDR` | | `:8080` | HTTP portal/API bind. |
@@ -1279,8 +1280,10 @@ ssh -i ~/.ssh/id_ed25519_sk -p 2222 root@web-01@pam-host
 
 The key's owner is read from their row at every login: a lock, a deactivation or a deletion
 stops their keys at once, and an administrator who revokes their sign-ins or rotates their token
-removes them. A key has no expiry of its own, and does not read the expiry of its owner's token
-(open finding EE of the [self-audit](SECURITY-GAPS.md#open-findings)). Past sign-in, a key login
+removes them. A key registered while its owner was signed in with a token that expires carries
+that expiry, and after it the proxy refuses the key (`proxy.auth_failed … reason:key-expired`);
+one registered with a token that does not expire, through a directory or single sign-on, or
+before PAMv2's Phase 14, has no expiry (`expires_at` in the lists). Past sign-in, a key login
 is a token login: the same gates, the same per-session MFA, the same recording. A key nobody
 registered is not recorded (a client offers every key it holds); a registered key whose owner is
 refused is `proxy.auth_failed` with `method:publickey`. `ssh_key.add` and `ssh_key.remove`
@@ -2362,10 +2365,10 @@ A personal token acts as its owner, with exactly their rights, IP allowlist and 
 at the server's doors and the agent broker's. It always expires, at most
 `PAM_PERSONAL_TOKEN_MAX_DAYS` days after it was made (default 90), and it stops at once when
 its owner is deleted, deactivated or locked. An administrator who revokes its owner's sign-ins or
-rotates their token removes it. It does not read the expiry of the token its owner signed in
-with: a person whose own token stops in a day can make one that lasts
-`PAM_PERSONAL_TOKEN_MAX_DAYS` (open finding EE of the [self-audit](SECURITY-GAPS.md#open-findings)),
-so end a person's time by locking or deleting them. It cannot make or manage another token, so a leaked
+rotates their token removes it. Made with a token that expires, it ends no later than that token
+(`token.create … capped_by:token`, PAMv2's Phase 14): a person whose own token stops in a day
+cannot make one that lasts longer. A person signed in through a directory or single sign-on is
+not held to the expiry of a row's token they never used. It cannot make or manage another token, so a leaked
 one cannot outlive itself; nor can the bootstrap or break-glass key make one. An administrator
 (`manage_users`) sees everyone's and revokes any: menu 45, `GET /api/tokens`,
 `DELETE /api/tokens/{id}`. `token.create` is written before the token is handed over and
