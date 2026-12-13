@@ -1071,8 +1071,8 @@ nothing new unless a run finds a defect.
 - **Shipped (2026-12-13).** Two checks need what no runner and no machine here has, and moved to
   the open items below by the maintainer's decision, beside the FIDO2 key and the Entra ID
   token: `PAM_MSSQL_TLS=strict` against SQL Server on Windows, and SCIM from a real provider's
-  tenant. The release that carries Phases 8 to 15 is v0.2.0: its commit pins every manifest, and
-  the maintainer tags it.
+  tenant. The release that carries Phases 8 to 15 is v0.2.0, tagged on 2026-12-13 on the commit
+  that pins every manifest.
 - **Done when** every box of [docs/MAC-MINI.md](docs/MAC-MINI.md) is ticked with its date or
   has become a CI job, every defect a run found is fixed with a test, and a release carries
   Phases 8 to 15. Tagging it is the maintainer's call.
@@ -1368,6 +1368,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Release v0.2.0**: Phases 8 to 15, from one of each to the runs on real software as CI. |
 | 2026-12-13 | **Phase 22 shipped**: a FIPS build of the same source, enforcing, its inventory, and one cipher profile for both builds (NSA, CNSA). Every phase of the roadmap has shipped. |
 | 2026-12-13 | **Phase 21 shipped**: `tcp` targets reached by a forwarded port after the same admission as a session, recorded and captured as `.pcap`; no agent tool opens one. |
 | 2026-12-13 | **Phase 20 shipped**: an escrow export, sealed to a recipient's public key on a schedule, opened offline with the file and the key alone. |

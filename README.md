@@ -47,12 +47,12 @@ target and never the requester, and every action leaves a record the requester c
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
-  runs on real software as CI (an upgrade from the last release on every push), groups as grant
+  runs on real software as CI (an upgrade from v0.1.1 on every push), groups as grant
   subjects, the record searched and kept, one account for many targets, certificates at the door,
   an escrow export, tunnels to what speaks no protocol PAMv2 knows, and a FIPS build with one
   cipher profile for both builds. Every phase of the roadmap has shipped. The
-  latest release is v0.1.1, the one program, signed and attested
-  ([changelog](CHANGELOG.md)): it carries Phases 2 to 7. `pam-server` is
+  latest release is v0.2.0, signed and attested
+  ([changelog](CHANGELOG.md)): it carries Phases 8 to 15. `pam-server` is
   the one binary, and it runs the agent broker in its process when the agent broker's policy
   file is set.
 - **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
@@ -156,7 +156,7 @@ Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 So nobody assumes it:
 
-- v0.1.1 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
+- v0.2.0 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
   maintainer's decision. v0.1.0 was the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
@@ -166,7 +166,7 @@ So nobody assumes it:
 - No outside party has audited PAMv2. The [self-audits](docs/SECURITY-GAPS.md) record what the
   project found in itself, including what it got wrong. No finding is open: the five the audit of
   2026-12-12 left (DM, DN, EB, EE, EF) were closed by the roadmap's Phase 14.
-- CI upgrades the last release's image, populated, on every push, and runs a real OpenSSH
+- CI upgrades a populated v0.1.1 on every push, and runs a real OpenSSH
   client, a real Kubernetes cluster and SQL Server with a certificate of its own against what it
   built (Phase 15). Not run anywhere: SCIM from a real provider, SQL Server's `strict` TLS mode
   (it needs SQL Server on Windows), a FIDO2 key at the proxy.

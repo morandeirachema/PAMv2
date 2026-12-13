@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The upgrade from the last release (PAMv2's Phase 15, the run CI had missed:
+# The upgrade from v0.1.1, the release before one name per person (PAMv2's Phase 15, the run CI had missed:
 # an audit once found a migration that stopped every existing deployment from
 # starting). A populated release image with the agent broker on, upgraded to
 # the image under test, on one PostgreSQL database:
@@ -16,7 +16,7 @@
 #     still opens under it.
 #
 # Usage: upgrade-from-release.sh [NEW_IMAGE] (default pamv2:ci). OLD_IMAGE
-# defaults to the last release, ghcr.io/morandeirachema/pamv2:0.1.1.
+# defaults to that release, ghcr.io/morandeirachema/pamv2:0.1.1.
 . "$(dirname "$0")/lib.sh"
 
 OLD_IMAGE=${OLD_IMAGE:-ghcr.io/morandeirachema/pamv2:0.1.1}

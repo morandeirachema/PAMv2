@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.2.0.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -284,7 +284,7 @@ flowchart LR
   - `internal/agents/web` is the agent broker's console screens, served by `pam-server` under
     `/agents/` behind the one sign-in (Phase 7).
 - **One CI**, nine jobs: eight since Phase 7 folded the agent broker's five into the module's, and
-  `real-software` since Phase 15 (the upgrade from the last release and the other runs on real
+  `real-software` since Phase 15 (the upgrade from v0.1.1 and the other runs on real
   software, `.github/scripts/real-software/`), with the
   module-wide gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
 

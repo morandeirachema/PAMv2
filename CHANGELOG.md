@@ -147,6 +147,23 @@ kept as it was written:
   the privilege ranking (a target traced to the group that gives it), the review and campaigns.
 - **A group never matches an agent.** A deployment with no group grant decides as before.
 
+## [0.2.0] - 2026-12-13
+
+PAMv2's third release: Phases 8 to 15, from one of each to the runs on real software as CI. One
+package for each job, one name per person, the merge reviewed, keys that say what they are,
+sign-in depth, one view of risk, what the audits left open closed, and every run a runner can do
+made a CI job. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.2.0`, `pam-server` with the agent broker in it | `sha256:6aa00da9dce4cbb04c8ce727938ddc6938e21bf9d805daf79625eb00c8905cac` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.2.0) carries the
+`pam-server` and `pam-agent` binaries, the image's SBOM, `SHA256SUMS`, and the command that
+verifies the image's signature. A deployment of v0.1.1 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, from "Phase 8: one of each" on. It holds
+everything below, back to v0.1.1.
+
 ### Phase 15: the runs on real software become CI (2026-12-13)
 
 - **A CI job, `real-software`**, runs on every push what the Mac mini ran by hand: the upgrade

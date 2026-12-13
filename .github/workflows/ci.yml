@@ -482,7 +482,7 @@ jobs:
   # Real software (PAMv2's Phase 15): the runs docs/MAC-MINI.md listed, each a
   # script in .github/scripts/real-software that starts what it needs in
   # Docker and removes it, against the image this job builds. The upgrade from
-  # the last release's image comes first: an audit once found a migration that
+  # v0.1.1, populated, comes first: an audit once found a migration that
   # stopped every existing deployment from starting, which every other job
   # here had passed, because each starts from an empty database.
   # ---------------------------------------------------------------------------
@@ -502,7 +502,7 @@ jobs:
         run: docker build -f deploy/docker/Dockerfile --build-arg GOFIPS140=v1.0.0 -t pamv2:ci-fips .
       - name: the FIPS image (a database moved, a sign-in, a session, the trail verified)
         run: ./.github/scripts/real-software/fips-image.sh pamv2:ci pamv2:ci-fips
-      - name: the upgrade from the last release (v0.1.1, populated)
+      - name: the upgrade from v0.1.1, populated
         run: ./.github/scripts/real-software/upgrade-from-release.sh pamv2:ci
       - name: the databases of before (v0.1.0's agent broker, made the one and moved beside a server)
         run: ./.github/scripts/real-software/databases-of-before.sh pamv2:ci

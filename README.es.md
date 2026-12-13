@@ -53,12 +53,12 @@ español.
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo, una sola vista
   del riesgo, lo que las auditorías dejaron abierto, cerrado, y las ejecuciones con software real
-  como CI (una actualización desde la última versión en cada push), los grupos como sujetos de
+  como CI (una actualización desde la v0.1.1 en cada push), los grupos como sujetos de
   concesión, el registro buscado y conservado, una cuenta para muchos objetivos, los
   certificados en la puerta, un depósito cifrado de los secretos, túneles a lo que no habla
   ningún protocolo que PAMv2 conozca y una compilación FIPS con un único perfil de cifrado para
-  ambas compilaciones. Todas las fases de la hoja de ruta están publicadas. La última versión es la v0.1.1, el programa único, firmada y atestiguada
-  ([changelog](CHANGELOG.md)): lleva las fases 2 a 7. `pam-server` es el único binario, y ejecuta el bróker de
+  ambas compilaciones. Todas las fases de la hoja de ruta están publicadas. La última versión es la v0.2.0, firmada y atestiguada
+  ([changelog](CHANGELOG.md)): lleva las fases 8 a 15. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
@@ -161,7 +161,7 @@ Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 Para que nadie lo dé por hecho:
 
-- La v0.1.1 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
+- La v0.2.0 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
   decisión del mantenedor. La v0.1.0 fue la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).
@@ -172,7 +172,7 @@ Para que nadie lo dé por hecho:
   recogen lo que el proyecto encontró en sí mismo, incluidos sus errores. No hay ningún hallazgo
   abierto: los cinco que dejó la auditoría del 2026-12-12 (DM, DN, EB, EE, EF) los cerró la
   fase 14 de la hoja de ruta.
-- La CI actualiza la imagen de la última versión, con datos, en cada push, y ejecuta un cliente
+- La CI actualiza una v0.1.1 con datos en cada push, y ejecuta un cliente
   OpenSSH real, un clúster de Kubernetes real y SQL Server con un certificado propio contra lo
   que construye (fase 15). Sin ejecutar en ningún sitio: SCIM desde un proveedor real, el modo TLS
   `strict` de SQL Server (necesita SQL Server en Windows) y una llave FIDO2 en el proxy.
