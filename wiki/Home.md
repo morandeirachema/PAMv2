@@ -71,7 +71,8 @@ it got here: every phase of it has shipped.
 
 | | Version | Published image |
 |---|---|---|
-| PAMv2, `pam-server` | v0.2.0 | `ghcr.io/morandeirachema/pamv2:0.2.0`, signed and attested |
+| PAMv2, `pam-server` | v0.3.0 | `ghcr.io/morandeirachema/pamv2:0.3.0`, signed and attested |
+| PAMv2, `pam-server`, its FIPS build | v0.3.0 | `ghcr.io/morandeirachema/pamv2:0.3.0-fips`, signed and attested |
 | The agent broker, `pam-broker` (in `pam-server` since Phase 7) | v0.1.0, the last of its own | `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested |
 
 ## About this wiki

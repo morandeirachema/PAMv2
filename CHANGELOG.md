@@ -12,6 +12,25 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+PAMv2's fourth release: Phases 16 to 22, the seven rows of the comparison that had no phase.
+Groups as grant subjects, the record searched and kept, one account for many targets,
+certificates at the door, an escrow export, tunnels to what speaks no protocol PAMv2 knows, and a
+FIPS build with one cipher profile for both builds. The first release that publishes the FIPS
+build, as an image of its own and as binaries. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.3.0`, `pam-server` with the agent broker in it | `sha256:a290adfd8406fc33ccecf40a1ceb2b4db9c725e5612a50ea4f5f17ed90c75439` |
+| `ghcr.io/morandeirachema/pamv2:0.3.0-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:2385637ddb5c66e6e2a51c21353a26fa7bef2ad2ae4729959f18e1f756f2bd44` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.3.0) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.2.0 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, in its sections for Phases 16 to 22. It
+holds everything below, back to v0.2.0.
+
 ### Phase 22: a FIPS build (2026-12-13)
 
 - **A second build of the same source**: `GOFIPS140=v1.0.0` builds `pam-server` with the Go

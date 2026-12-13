@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.2.0.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
 
 **On this page**
 

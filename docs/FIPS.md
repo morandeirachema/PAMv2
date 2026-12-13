@@ -3,7 +3,7 @@
 > **Living document.** Update it with any change to an algorithm PAMv2 uses, to the build, or to
 > the cipher profile. See the [change log](#change-log).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.2.0.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: nobody outside the project has audited
 > it, and it is not production-ready.

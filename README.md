@@ -51,10 +51,9 @@ target and never the requester, and every action leaves a record the requester c
   subjects, the record searched and kept, one account for many targets, certificates at the door,
   an escrow export, tunnels to what speaks no protocol PAMv2 knows, and a FIPS build with one
   cipher profile for both builds. Every phase of the roadmap has shipped. The
-  latest release is v0.2.0, signed and attested
-  ([changelog](CHANGELOG.md)): it carries Phases 8 to 15. `pam-server` is
-  the one binary, and it runs the agent broker in its process when the agent broker's policy
-  file is set.
+  latest release is v0.3.0, signed and attested ([changelog](CHANGELOG.md)): it carries
+  Phases 16 to 22, and is the first with a FIPS image. `pam-server` is the one binary, and it
+  runs the agent broker in its process when the agent broker's policy file is set.
 - **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
   the [documentation hub](docs/README.md) for the reference documents.
@@ -156,7 +155,7 @@ Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 So nobody assumes it:
 
-- v0.2.0 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
+- v0.3.0 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
   maintainer's decision. v0.1.0 was the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.

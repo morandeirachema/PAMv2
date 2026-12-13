@@ -15,7 +15,7 @@
 > separate ask (the policy is in the [documentation hub](README.md)).
 
 [![CI](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.2.0-2c6d5c.svg)](../CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.3.0-2c6d5c.svg)](../CHANGELOG.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-hardened-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -56,7 +56,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The current release is PAMv2's
-**[v0.2.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.2.0)** (2026-12-13), which
+**[v0.3.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.3.0)** (2026-12-13), which
 publishes this program with the agent broker in it. What the server does: **JIT session
 brokering** for SSH, PostgreSQL, WinRM and in-portal RDP and SSH; **RBAC + custom profiles** with
 AD/Entra/OIDC login and TOTP MFA; **break-glass** with M-of-N quorum unseal; **safes** and
@@ -894,7 +894,7 @@ docker compose up --build
 > PostgreSQL. Use **`-k`**, not `-f`: `-f` on the directory sweeps up
 > `secret.example.yaml`, which declares `pam-secrets` with `CHANGE_ME` values and
 > would overwrite the secret you just created. (The manifests pin
-> `ghcr.io/morandeirachema/pamv2:0.2.0`, PAMv2's latest release. A deployment made
+> `ghcr.io/morandeirachema/pamv2:0.3.0`, PAMv2's latest release. A deployment made
 > under PAMv2's names moves as [deploy/UPGRADING.md](../deploy/UPGRADING.md) says.)
 
 ```bash
@@ -972,9 +972,9 @@ since PAMv2's Phase 7; v0.1.0 also published the agent broker's own image,
 `ghcr.io/morandeirachema/pamv2-broker`, the last release to do so.
 
 ```bash
-TAG=v0.2.0
+TAG=v0.3.0
 IMAGE=ghcr.io/morandeirachema/pamv2
-DIGEST=sha256:6aa00da9dce4cbb04c8ce727938ddc6938e21bf9d805daf79625eb00c8905cac   # from CHANGELOG.md or the release notes
+DIGEST=sha256:a290adfd8406fc33ccecf40a1ceb2b4db9c725e5612a50ea4f5f17ed90c75439   # from CHANGELOG.md or the release notes
 # (If your ~/.docker/config.json names a credential helper you do not have,
 #  these read-only pulls fail before they start: DOCKER_CONFIG=$(mktemp -d).)
 
@@ -1001,11 +1001,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 And to confirm what you are actually running:
 
 ```bash
-kubectl -n pamv2 exec deploy/pam-server -- /pam-server -version   # → pam-server 0.2.0 (<full commit sha>)
+kubectl -n pamv2 exec deploy/pam-server -- /pam-server -version   # → pam-server 0.3.0 (<full commit sha>)
 curl -s http://pam-server.pamv2:8080/metrics | grep pam_build_info      # same, for monitoring
 ```
 
-Every manifest here pins the tag `0.2.0`. A tag can be pushed again and a digest cannot, so
+Every manifest here pins the tag `0.3.0`. A tag can be pushed again and a digest cannot, so
 for production pin the digest instead: `image.digest` in the Helm chart, or
 `ghcr.io/morandeirachema/pamv2@sha256:…` in a manifest. Each release's digests are in
 [CHANGELOG.md](../CHANGELOG.md) and at the top of its release notes. The predecessor's

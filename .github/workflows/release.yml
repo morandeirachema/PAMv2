@@ -303,10 +303,10 @@ jobs:
           done
           version="${GITHUB_REF_NAME#v}"
           identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$GITHUB_REF_NAME"
-          image_section() { # title image digest
+          image_section() { # title image digest tag
             echo "### $1"
             echo
-            echo "\`$2:$version\`, digest"
+            echo "\`$2:$4\`, digest"
             echo
             echo "\`\`\`"
             echo "$3"
@@ -326,11 +326,10 @@ jobs:
             echo
             echo "Pull or deploy by digest, which no later push can move."
             echo
-            image_section "pam-server, the agent broker in it" "$IMAGE" "$SERVER_DIGEST"
+            image_section "pam-server, the agent broker in it" "$IMAGE" "$SERVER_DIGEST" "$version"
             echo "Helm: \`--set image.digest=$SERVER_DIGEST\`."
             echo
-            image_section "pam-server, the FIPS build (the Go Cryptographic Module v1.0.0, CMVP #5247, enforcing; a build with a validated module, not a validated product)" "$IMAGE" "$FIPS_DIGEST"
-            echo "Its tag is \`$version-fips\`."
+            image_section "pam-server, the FIPS build (the Go Cryptographic Module v1.0.0, CMVP #5247, enforcing; a build with a validated module, not a validated product)" "$IMAGE" "$FIPS_DIGEST" "$version-fips"
             echo
             echo "## Binaries"
             echo

@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.2.0.
+> Last updated: 2026-12-12 · Reflects: PAMv2 v0.3.0.
 
 > ⚠️ Educational project — see the note at the top of [AGENT-BROKER.md](AGENT-BROKER.md).
 
