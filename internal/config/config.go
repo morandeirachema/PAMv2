@@ -236,6 +236,11 @@ type Config struct {
 	// while RequireSupervision/RequireRecording are configured: neither has
 	// a mechanism that covers a raw, unrecordable byte stream.
 	SSHPortForward bool
+	// TCPCapture records a tcp target's tunnel bytes as a .pcap, sealed and
+	// chained like a recording (PAMv2's Phase 21); TCPCaptureMaxMB is its
+	// ceiling, past which the session ends.
+	TCPCapture      bool
+	TCPCaptureMaxMB int
 	// RequireSupervision refuses an interactive SSH session to proceed until a
 	// supervisor actively watches it (GET /api/sessions/{id}/stream) or
 	// SupervisionTimeout elapses — after-the-fact review isn't enough for a
@@ -949,6 +954,8 @@ func Load() (*Config, error) {
 		RotateAfterSession:      boolean("PAM_ROTATE_AFTER_SESSION", false),
 		RequireRecording:        boolean("PAM_REQUIRE_RECORDING", false),
 		SSHPortForward:          boolean("PAM_SSH_PORT_FORWARD", true),
+		TCPCapture:              boolean("PAM_TCP_CAPTURE", false),
+		TCPCaptureMaxMB:         integer("PAM_TCP_CAPTURE_MAX_MB", 100),
 		RequireSupervision:      boolean("PAM_REQUIRE_LIVE_SUPERVISION", false),
 		SupervisionTimeout:      time.Duration(integer("PAM_LIVE_SUPERVISION_TIMEOUT_SEC", 120)) * time.Second,
 		MaxSessionsPerUser:      integer("PAM_MAX_SESSIONS_PER_USER", 0),
@@ -1248,6 +1255,9 @@ func validate(cfg *Config) []string {
 		errs = append(errs, "PAM_ESCROW_DIR needs PAM_ESCROW_RECIPIENT_FILE, the public key every export is sealed to")
 	case cfg.EscrowIntervalHours < 1 || cfg.EscrowIntervalHours > 24*31:
 		errs = append(errs, "PAM_ESCROW_INTERVAL_HOURS must be between 1 and 744")
+	}
+	if cfg.TCPCaptureMaxMB < 1 || cfg.TCPCaptureMaxMB > 100000 {
+		errs = append(errs, "PAM_TCP_CAPTURE_MAX_MB must be between 1 and 100000")
 	}
 	// Break-glass quorum needs a threshold of at least 2; 1 or a negative value
 	// would pass startup yet leave the M-of-N unseal path permanently disabled.

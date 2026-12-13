@@ -491,9 +491,9 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
 - **[Nivel 10](SERVER.md#tier-10--wallix-bastion-12--access-manager-training-material-pass-2026-09-22)** (material de formación de WALLIX Bastion 12):
   las doce primeras filas entregadas (269–283, ver la sección *Pasada de
   paridad con WALLIX* más arriba), y el **depósito cifrado de credenciales**
-  (*credential escrow*, fase 20 de PAMv2). Abiertos: los **objetivos de túnel
-  TCP** con captura, TACACS+ y rlogin; la captura de pulsaciones queda fuera a
-  propósito.
+  (*credential escrow*, fase 20 de PAMv2), y los **objetivos de túnel TCP** con
+  captura `.pcap` (fase 21). Abiertos: TACACS+ y rlogin; la captura de
+  pulsaciones queda fuera a propósito.
 - **[Nivel 11](SERVER.md#tier-11--idira-palo-alto-networks-and-the-2026-gartner-magic-quadrant-leaders-2026-12-01)** (Idira —la línea de CyberArk, ahora de Palo Alto Networks— y los Líderes del Cuadrante Mágico de Gartner 2026: Palo Alto Networks, BeyondTrust y Delinea):
   entregada la **prevalidación de la rotación** (292, `PAM_ROTATE_PREVALIDATE`:
   se comprueba cada cuenta dependiente antes de cambiar nada, y una que no

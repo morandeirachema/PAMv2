@@ -308,6 +308,9 @@ data:
   # PAM_SESSION_MAX_MIN: "0"
   # PAM_SESSION_IDLE_MIN: "0"
   # PAM_SSH_PORT_FORWARD: "true"
+  # A tcp target's tunnel as a .pcap (PAMv2's Phase 21).
+  # PAM_TCP_CAPTURE: "false"
+  # PAM_TCP_CAPTURE_MAX_MB: "100"
   # PAM_COMMAND_ALLOW_FILE: "/etc/pam/allow.txt"
   # PAM_SSH_SFTP_CAPTURE: "all"
   # PAM_SSH_SFTP_CAPTURE_MAX_MB: "256"

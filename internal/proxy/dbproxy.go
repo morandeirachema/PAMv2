@@ -957,6 +957,12 @@ func lookupTargetCred(ctx context.Context, st store.Store, targetName, credUser 
 	if err != nil {
 		return nil, nil, err
 	}
+	// A tcp target (PAMv2's Phase 21) holds no credential: it is reached by a
+	// forwarded port with nothing injected. The gates still run against it;
+	// the placeholder names no account and carries no secret to open.
+	if target.Protocol == "tcp" {
+		return target, &store.Credential{TargetID: target.ID}, nil
+	}
 	creds, err := st.ListCredentials(ctx, target.ID, 0, 0)
 	if err != nil {
 		return nil, nil, errors.New("credential lookup failed")

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–20 are shipped. Phases 21–22 are planned.**
+**Phases 0–21 are shipped. Phase 22 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1235,7 +1235,7 @@ and opening it needs the KEK and a running PAMv2: the day both are gone, so is e
   recipient no file), `TestAnExportOpensOnlyWithItsKey` and
   `TestOpenEscrowNeedsOnlyTheFileAndTheKey`.
 
-## Phase 21 — Tunnels to what speaks no protocol PAMv2 knows ⬜
+## Phase 21 — Tunnels to what speaks no protocol PAMv2 knows ✅
 
 From Tier 10 of the comparison (WALLIX's Universal Tunneling). The gateway forwards a port only
 to the host of the SSH target a person is connected to (`ssh -L`), and an appliance that
@@ -1254,6 +1254,15 @@ speaks its own protocol on its own port is not a target at all.
 - **Done when** the row is struck in Tier 10, a test reaches an in-process server that speaks a
   made-up protocol through the gateway and reads its capture back, and a person with no grant
   on the target cannot open the port.
+- **Shipped (2026-12-13).** The `tcp` protocol (`api/targets.go`, no credential or shared
+  account on one, `secretTypeFitsProtocol`); `lookupTargetCred`'s placeholder, admitted by every
+  gate and decrypting nothing; `proxy/tcptunnel.go` (`serveTCP`: the target's own host and port
+  only, no shell, a registered session with its deadline and idle clock, `session.end sent:
+  received:`); `proxy/pcap.go` (LINKTYPE_RAW, synthesized IPv4/TCP, the recording sealer and
+  chain, `errCaptureFull`); `PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`. Held by
+  `TestATunnelToWhatSpeaksNoProtocol` (an in-process server of a made-up protocol, reached and
+  its capture read back; no grant, no port; the ceiling ends the session),
+  `TestATCPTargetHoldsNoCredential` and `TestNoToolOpensATunnel`.
 
 ## Phase 22 — A FIPS build ⬜
 
@@ -1348,6 +1357,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 21 shipped**: `tcp` targets reached by a forwarded port after the same admission as a session, recorded and captured as `.pcap`; no agent tool opens one. |
 | 2026-12-13 | **Phase 20 shipped**: an escrow export, sealed to a recipient's public key on a schedule, opened offline with the file and the key alone. |
 | 2026-12-13 | **Phase 19 shipped**: a person's client certificate signs them in and holds at every request; an agent's X.509-SVID at the agents' door, `proof:mtls`. |
 | 2026-12-13 | **Phase 18 shipped**: one account, vaulted once, attached to many targets, opened at each under its grants and rotated once at its home. |

@@ -1807,6 +1807,8 @@ func run() error {
 			SFTPCapture:          sftpCapture,
 			SFTPCaptureMaxBytes:  int64(cfg.SSHSFTPCaptureMaxMB) * 1024 * 1024,
 			PortForward:          cfg.SSHPortForward,
+			TCPCapture:           cfg.TCPCapture,
+			TCPCaptureMaxBytes:   int64(cfg.TCPCaptureMaxMB) << 20,
 			ICAPClient:           icapClient,
 		})
 		if err != nil {

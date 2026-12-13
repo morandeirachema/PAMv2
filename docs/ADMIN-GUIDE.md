@@ -365,6 +365,8 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ICAP_URL` | | (off) | **ICAP AV/DLP scanning of SFTP transfers**: `icap://host[:port]/service`. Requires `PAM_SSH_SFTP_CAPTURE` enabled and `PAM_SSH_SFTP_CAPTURE_MAX_MB` set (> 0). Detection only — the file has already reached its destination by the time a whole-object scan can complete. A flagged file audits `sftp.icap_flagged`; a scan failure audits `sftp.icap_scan_failed` and the transfer still proceeds. Joins the `PAM_OT_AIRGAP` conflict list. See §9.4. |
 | `PAM_ICAP_DESKTOP` / `PAM_ICAP_DESKTOP_MAX_MB` | | `off` / `25` | **ICAP scanning of desktop transfers**: `files`, `clipboard` or `all` holds those transfers in the RDP/VNC viewer until `PAM_ICAP_URL` passes them. See §9.3c. |
 | `PAM_SSH_PORT_FORWARD` | | `true` | **`ssh -L` port forwarding**: a client-initiated forward is admitted only to the connected target's own host (any port). `false` disables the feature deployment-wide. Always refused in an observer session or while `PAM_REQUIRE_LIVE_SUPERVISION`/`PAM_REQUIRE_RECORDING` are set. See §9.4. |
+| `PAM_TCP_CAPTURE` | | `false` | Keep a `tcp` target's tunnel bytes as a `.pcap`, sealed and chained like a recording (PAMv2's Phase 21); without it a tunnel is recorded as its start, end and two byte counts |
+| `PAM_TCP_CAPTURE_MAX_MB` | | `100` | A tunnel capture's ceiling, 1 to 100000: past it the session ends |
 | `PAM_BANNER_LOGIN` / `PAM_BANNER_SESSION` | | | The **login banner** (shown before authentication: SSH pre-auth banner, sign-on screen) and the **session notice** (recording consent: printed into every SSH session and its recording; acknowledged before a desktop opens). `\n` is a line break. Add `_ES`, `_FR`, … for per-language variants (`PAM_BANNER_LOGIN_ES`); a language without one gets the default. See §9.1a. |
 | `PAM_REPORT_DIGEST_TO` / `PAM_REPORT_DIGEST_HOUR` | | `6` | Recipients (comma-separated) of the **daily report digest**, and the UTC hour it goes out. Sent through the `PAM_ALERT_EMAIL_*` relay, which must be configured. Empty disables it. See §9.2c. |
 | `PAM_TELNET_ENABLED` | | `false` | Allows **telnet** targets. Telnet carries the injected credential and the session in cleartext between PAMv2 and the target, so it is off until you accept that. See *Telnet targets and startup scenarios*. |
@@ -5357,6 +5359,46 @@ ssh -L 5432:localhost:5432 root@web-01@pam.example
   arbitrary forwarded application data the way there is for exec/SQL, the
   same honest limit interactive shells already have.
 
+**Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets** (PAMv2's
+Phase 21). An appliance that speaks its own protocol on its own port (a
+PLC's Modbus, a licence server, a storage array's management port) is a
+`tcp` target: a host and the port it listens on, with no credential, since
+PAMv2 does not speak its protocol and injects nothing.
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets \
+  -d '{"name":"plc-1","host":"10.0.7.7","port":502,"os_type":"linux","protocol":"tcp"}'
+# a person granted it opens the port through the gateway, and points their tool at localhost:502
+ssh -N -L 502:10.0.7.7:502 -p 2222 me@plc-1@pam.example
+```
+
+- **The same sign-in and the same admission as a session**: grant, approval,
+  time window, a reason where the target requires one, per-session MFA,
+  the concurrent cap, `session.start` before anything is dialed. A person
+  with no grant on the target cannot open the port.
+- **Its own host and port only**: a forward to anything else, and a shell,
+  are refused (`forward.refused reason:not-the-target`). The `user@` part of
+  the login names nothing; a `tcp` target holds no credential and no shared
+  account, and a target that holds one cannot become `tcp`.
+- **Supervised like a session**: it is listed while it is open, killed by the
+  same route, ended by its grant's expiry and the idle timeout (which bytes
+  from the person reset). It cannot be observed, and it is refused while
+  `PAM_REQUIRE_LIVE_SUPERVISION` is set: nobody can watch a stream nobody
+  can read.
+- **Recorded as what it is**: `session.start`, and `session.end` with
+  `sent:` and `received:` byte counts. With **`PAM_TCP_CAPTURE=true`** the
+  bytes themselves are kept as a `.pcap` in the recording directory (each
+  read a synthesized IPv4/TCP segment between 192.0.2.1, the person, and
+  192.0.2.2 on the target's real port, so Wireshark follows each
+  connection as a stream), sealed like a recording under
+  `PAM_RECORDING_ENCRYPT` and chained with the recordings
+  (`session.record proto:tcp`). **`PAM_TCP_CAPTURE_MAX_MB`** (default 100)
+  is its ceiling: past it the session ends (`session.record_limit`), never
+  carries on uncaptured. With `PAM_REQUIRE_RECORDING`, a `tcp` target needs
+  `PAM_TCP_CAPTURE`.
+- **Not for agents**: no agent broker tool opens a raw tunnel, and its
+  inventory never holds a `tcp` target (see the agent threat model).
+
 **In-session step-up.** Where command control is a hard block, step-up
 is a **pause for a live human decision** — the session stays open. Point
 `PAM_DB_STEPUP_FILE` at a regex file (same format as the deny file); a matching
@@ -6364,6 +6406,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |
 | 2026-12-13 | Phase 19: *Signing in with a client certificate* (`PAM_CLIENT_CA_FILE`, `PAM_CLIENT_CRL_FILE`, `PAM_CLIENT_CERT_NAME`, `PAM_CLIENT_CERT_MFA`, `PAM_CLIENT_CERT_HEADER`, `POST /api/login/certificate`). |
 | 2026-12-13 | Phases 16 to 18: groups as grant subjects (§7.3); searching what happened, and retention behind a signed anchor; one account, many targets (*One account, many targets: shared accounts*, `/api/shared-accounts`, `/api/credential-groups/{id}/share`, menu 50). |

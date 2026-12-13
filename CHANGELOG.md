@@ -12,6 +12,22 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 21: tunnels to what speaks no protocol PAMv2 knows (2026-12-13)
+
+- **A `tcp` target**: a host and the port its own protocol listens on, with no credential,
+  reached through the SSH gateway by a forwarded port (`ssh -N -L`) after the same sign-in and
+  the same admission as a session (grant, approval, time window, reason, per-session MFA).
+  Nothing is injected; a shell and any other host or port are refused.
+- **Supervised like a session**: listed while it is open, killed by the same route, ended by
+  its grant's expiry and the idle timeout; it cannot be observed, and it is refused while live
+  supervision is required.
+- **Recorded as what it is**: its start, its end and its two byte counts; with
+  `PAM_TCP_CAPTURE`, its bytes as a `.pcap` (synthesized IPv4/TCP, so an analyser follows each
+  connection), sealed and chained like a recording, with `PAM_TCP_CAPTURE_MAX_MB` as a ceiling
+  that ends the session.
+- **Not for agents**: no tool opens a raw tunnel, and the agents' inventory never holds a
+  `tcp` target. A `tcp` target holds no credential or shared account.
+
 ### Phase 20: secrets that survive the PAM (2026-12-13)
 
 - **An escrow export**: with `PAM_ESCROW_RECIPIENT_FILE` (an RSA public key of 3072 bits or

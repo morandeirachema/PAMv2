@@ -129,6 +129,12 @@ type Config struct {
 	// RequireSupervision is configured — neither has a mechanism to cover
 	// it.
 	PortForward bool
+	// TCPCapture records the bytes of a tcp target's tunnel (PAMv2's Phase
+	// 21) as a .pcap, sealed and chained like a recording; a capture past
+	// TCPCaptureMaxBytes ends the session. Without it a tunnel is recorded
+	// as its start, its end and its two byte counts.
+	TCPCapture         bool
+	TCPCaptureMaxBytes int64
 	// RequireSupervision refuses an interactive session to proceed until a
 	// supervisor actively watches it (the live hub reports a subscriber) or
 	// SupervisionTimeout elapses. Observer sessions and break-glass access are
@@ -284,6 +290,8 @@ type Proxy struct {
 	requireSup   bool
 	supTimeout   time.Duration
 	portForward  bool
+	tcpCapture   bool // PAMv2's Phase 21
+	tcpCapMax    int64
 	guard        *cmdguard.Guard
 	allowGuard   *cmdguard.Guard
 	live         *session.Hub
@@ -394,6 +402,8 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		requireRec:     cfg.RequireRecording,
 		requireSup:     cfg.RequireSupervision,
 		portForward:    cfg.PortForward,
+		tcpCapture:     cfg.TCPCapture,
+		tcpCapMax:      cfg.TCPCaptureMaxBytes,
 		supTimeout:     cfg.SupervisionTimeout,
 		guard:          cfg.CommandGuard,
 		allowGuard:     cfg.CommandAllowGuard,
@@ -1101,12 +1111,12 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 		// rather than expectProtocol (which the DB proxies use). serveWinRM
 		// re-checks defensively.
 		proxyable: func(t *store.Target) bool {
-			return t.Protocol == "ssh" || (t.Protocol == "winrm" && p.winrm != nil) || (t.Protocol == "telnet" && p.telnet)
+			return t.Protocol == "ssh" || (t.Protocol == "winrm" && p.winrm != nil) || (t.Protocol == "telnet" && p.telnet) || t.Protocol == "tcp"
 		},
 		// A Zero Standing Privilege ("ssh_ca") credential has no stored secret;
 		// the proxy mints a short-lived certificate at dial time (dialUpstream)
 		// instead, so admit must not try to decrypt one.
-		skipDecrypt: func(c *store.Credential) bool { return c.IsZSP() },
+		skipDecrypt: func(c *store.Credential) bool { return c.IsZSP() || c.ID == 0 }, // ID 0: a tcp target's placeholder (PAMv2's Phase 21)
 		startAudit: func(t *store.Target, c *store.Credential) (string, string) {
 			mode := "interactive"
 			if observe {
@@ -1169,6 +1179,10 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// and logged in to by its scenario (Phase 279); WinRM targets get an
 	// interactive command loop (if a runner is configured); anything else is
 	// refused.
+	if target.Protocol == "tcp" {
+		p.serveTCP(ctx, sconn, chans, target, actor, remote, observeMode, res.bounds)
+		return
+	}
 	if target.Protocol == "telnet" {
 		p.serveTelnet(ctx, sconn, chans, target, cred, secret, actor, remote, observeMode, principal.BreakGlass, res.bounds, res.rights)
 		return

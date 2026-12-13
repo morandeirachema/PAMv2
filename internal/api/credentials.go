@@ -150,6 +150,12 @@ func protocolsFor(secretType string) []string {
 // secretTypeFitsProtocol reports whether a credential of this secret type may
 // live on a target of this protocol.
 func secretTypeFitsProtocol(secretType, protocol string) bool {
+	// A tcp target (PAMv2's Phase 21) is reached by a forwarded port with
+	// no credential injected: PAMv2 does not speak its protocol, so no
+	// secret of any type has a use there.
+	if protocol == "tcp" {
+		return false
+	}
 	for _, p := range protocolsFor(secretType) {
 		if p == protocol {
 			return true

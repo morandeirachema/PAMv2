@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-10 · Reflects: PAMv2 v0.1.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.1.1.
 
 ## The core stance
 
@@ -200,6 +200,11 @@ copied credential of an agent bound to a key is refused.
 
 ## Known boundaries (stated, not hidden)
 
+- **No tool opens a raw tunnel.** The server's `tcp` targets (PAMv2's Phase 21) are reached
+  by a person's forwarded port: a byte stream in a protocol PAMv2 does not speak. A call is a
+  discrete operation with a result the agent broker can bound, redact and record; a byte
+  stream is neither, so the agents' inventory never holds a `tcp` target, and no grant, tool or
+  listing reaches one.
 - **The model is self-declared.** `clientInfo` from `initialize`, or from each modern request's
   `_meta`, is recorded as provenance (and shown per run) and never consulted for a decision.
   The agent broker cannot verify which model produced a call. The run id is the MCP session the agent broker
@@ -272,6 +277,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 21: no tool opens a raw tunnel; the agents' inventory never holds a `tcp` target. |
 | 2026-12-10 | PAMv2's Phase 10: the door holds a stop (DK) and the agent broker's `db_query` the server's allow-list (DL); DM and DN open across the halves. |
 | 2026-12-07 | PAMv2's Phase 7, step 5: one threat model for agents. The server's agent door, which had a page of its own (`docs/AGENT-THREAT-MODEL.md` until then), is a section here, and its change log rows are below, marked "door". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |

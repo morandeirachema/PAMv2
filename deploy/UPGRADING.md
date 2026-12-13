@@ -832,6 +832,15 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 21: tunnels to what speaks no protocol PAMv2 knows
+
+- **A new protocol, `tcp`.** Nothing changes for existing targets. A `tcp` target is reached
+  through the SSH gateway's port, so a firewall that already lets people reach `:2222` lets
+  them reach these too; the gateway dials the target, so PAMv2 must be able to reach its host
+  and port. No migration.
+- `PAM_TCP_CAPTURE` is off by default; with `PAM_REQUIRE_RECORDING`, a `tcp` target is refused
+  until it is on.
+
 ## Phase 20: secrets that survive the PAM
 
 - **Nothing is written until you name a recipient.** With `PAM_ESCROW_RECIPIENT_FILE` and

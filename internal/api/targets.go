@@ -22,7 +22,7 @@ var (
 	// "kubernetes" (Phase 155) is a cluster's API server rather than a host:
 	// there is no session to proxy, only discrete, audited kubectl-shaped
 	// operations over POST /api/targets/{id}/kubectl.
-	validProtocol = map[string]bool{"ssh": true, "winrm": true, "rdp": true, "vnc": true, "postgres": true, "mssql": true, "kubernetes": true, "telnet": true}
+	validProtocol = map[string]bool{"ssh": true, "winrm": true, "rdp": true, "vnc": true, "postgres": true, "mssql": true, "kubernetes": true, "telnet": true, "tcp": true}
 	// "ssh_ca" and "db_zsp" are Zero Standing Privilege credentials (Phase 22,
 	// extended to databases in Phase 129): neither stores a secret — the proxy
 	// mints a short-lived certificate, or provisions-and-drops an ephemeral
@@ -94,6 +94,12 @@ type targetIn struct {
 // refuses). It defaults the port to 22, writes the 422 itself on failure, and
 // reports whether the input passed.
 func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
+	// A tcp target (PAMv2's Phase 21) is a host and the port its own
+	// protocol listens on: there is no default to guess.
+	if in.Protocol == "tcp" && in.Port == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "a tcp target names its port")
+		return false
+	}
 	if in.Port == 0 {
 		// 22 is the historical default (this started as an SSH-only vault);
 		// a Kubernetes API server is 6443, and defaulting it to 22 would only
@@ -116,7 +122,7 @@ func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
 	case !validOS[in.OSType]:
 		writeError(w, http.StatusUnprocessableEntity, `os_type must be "linux" or "windows"`)
 	case !validProtocol[in.Protocol]:
-		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "kubernetes" or "telnet"`)
+		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "kubernetes", "telnet" or "tcp"`)
 	case in.Protocol == "telnet" && !s.telnetEnabled:
 		writeError(w, http.StatusUnprocessableEntity, "telnet targets are disabled: telnet carries the credential in cleartext; set PAM_TELNET_ENABLED=true to accept that")
 	case in.RequireReason && (in.Protocol == "postgres" || in.Protocol == "mssql"):
