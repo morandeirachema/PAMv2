@@ -9,6 +9,10 @@
 . "$(dirname "$0")/lib.sh"
 
 WORK=$(mktemp -d)
+# SQL Server runs as its own user (uid 10001) in the container: on Linux it
+# must be able to enter the folder the certificate is mounted from, which
+# mktemp makes 0700. It holds throwaway test material only.
+chmod 0755 "$WORK"
 NAME=$RUN_ID-mssql
 
 say "a CA and a certificate for the server"
