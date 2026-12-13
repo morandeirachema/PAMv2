@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 17: the record, searched and kept (2026-12-13)
+
+- **One search of what happened**: `GET /api/history` and menu 49 find people's sessions and
+  agents' runs in one index, by who, target, protocol, window, outcome and recording, newest
+  first, in pages. An auditor searches everyone's; anyone else only their own; every search is
+  a row of the trail (`history.search`).
+- **Indexed, not scanned**: the index (`session_index`, migration 0093) is kept as the trail is
+  written, in the same transaction, and built from the trail already there at the first start.
+- **The audit list filters and pages**: `actor`, `action` (a prefix ends in `*`), `since`,
+  `until`, `before_id`.
+- **Retention the chain allows**: with an archive directory, the chained trail's aged rows are
+  sealed as a signed evidence pack beside the head they end at, the cut is recorded
+  (`audit.trail_cut`), and they go; `GET /api/audit/verify` verifies from the anchor
+  (`audit_anchor`, migration 0094), which is believed only when a verified row names it, and
+  `pam-server -verify-export PACK -head HEAD` checks an archive offline. Without an archive
+  directory nothing is deleted.
+
 ### Phase 16: groups as grant subjects (2026-12-13)
 
 - **A grant, a safe membership, a label rule (allow or deny) and a restriction rule name a

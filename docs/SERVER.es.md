@@ -483,8 +483,8 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   objetivos sin uso; recuperación de MFA asistida, acceso al proxy con clave
   pública SSH o FIDO2, la duración e inactividad de la sesión del portal y una
   ventana de re-solicitud de MFA (fase 12 de PAMv2); y la autorización por
-  grupos del directorio (fase 16). Abiertos: búsqueda de sesiones por
-  metadatos, acceso con certificado X.509, una credencial compartida por
+  grupos del directorio (fase 16); y la búsqueda de sesiones por metadatos
+  (fase 17). Abiertos: acceso con certificado X.509, una credencial compartida por
   muchos objetivos, el descubrimiento programado desde el directorio, avisar
   a todos los aprobadores y rlogin.
 - **[Nivel 10](SERVER.md#tier-10--wallix-bastion-12--access-manager-training-material-pass-2026-09-22)** (material de formación de WALLIX Bastion 12):

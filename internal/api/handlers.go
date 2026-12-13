@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/session"
@@ -307,7 +308,31 @@ const maxAuditResponsePage = 500
 // to differ — the store permits far more for internal jobs such as retention
 // archiving than any HTTP response should carry.
 func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
-	events, err := s.store.ListAudit(r.Context(), queryLimit(r, store.DefaultAuditPage, maxAuditResponsePage))
+	qv := r.URL.Query()
+	// Filtered and paged (PAMv2's Phase 17): ?actor=, ?action= (a prefix ends
+	// in "*"), ?since= and ?until= (RFC 3339), ?before_id=; without any, the
+	// newest rows as before.
+	q := store.AuditQuery{Actor: strings.TrimSpace(qv.Get("actor")), Action: strings.TrimSpace(qv.Get("action")),
+		Limit: queryLimit(r, store.DefaultAuditPage, maxAuditResponsePage)}
+	for name, dst := range map[string]*time.Time{"since": &q.Since, "until": &q.Until} {
+		if v := qv.Get(name); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, name+" must be an RFC 3339 time")
+				return
+			}
+			*dst = t
+		}
+	}
+	if v := qv.Get("before_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "before_id must be an event id")
+			return
+		}
+		q.BeforeID = n
+	}
+	events, err := s.store.QueryAudit(r.Context(), q)
 	if err != nil {
 		storeError(w, err)
 		return

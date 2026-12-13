@@ -231,7 +231,7 @@ func TestArchiveIsWriteOnce(t *testing.T) {
 // TestChainedAuditArchivesOnlyTheDelta proves repeated retention passes do not
 // re-archive history that is already archived.
 //
-// With the HMAC chain enabled the aged rows are deliberately never pruned, so
+// Where the chained rows are not cut (no trail in this server, Phase 17), so
 // exporting everything older than the cutoff exported the SAME events again on
 // every tick — each under a new cutoff-derived name, each slightly larger, into
 // storage that is by this feature's premise immutable and usually billed. A year

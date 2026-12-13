@@ -2119,6 +2119,16 @@ type TrailStore interface {
 	// broker lifts them above its own rows' when its trail joins this one, so
 	// that a cursor into either is unambiguous (PAMv2's Phase 6).
 	ReserveAuditIDs(ctx context.Context, above int64) error
+	// ChainAnchor is the anchor the trail was last cut behind (PAMv2's Phase
+	// 17); ok is false when it never was (auditchain.Anchored).
+	ChainAnchor(ctx context.Context) (throughID int64, head []byte, ok bool, err error)
+	// LastChainBefore is the trail's last row written before t, or nil.
+	LastChainBefore(ctx context.Context, t time.Time) (*auditchain.Event, error)
+	// CutTrail deletes the trail's rows through throughID and keeps head, the
+	// HMAC of the last of them, as the anchor, in one transaction; it returns
+	// how many rows went. Called only after they were archived and the cut
+	// recorded (auditchain.ActionTrailCut).
+	CutTrail(ctx context.Context, throughID int64, head []byte) (int64, error)
 }
 
 // RunSummary is one agent run reconstructed from the trail by its session:
@@ -2226,6 +2236,10 @@ type AuditStore interface {
 	// A caller asking for 2000 got 2000 in tests and 100 in production, which is
 	// the worst possible way for two implementations of one interface to differ.
 	ListAudit(ctx context.Context, limit int) ([]AuditEvent, error)
+	// QueryAudit is ListAudit filtered and paged (PAMv2's Phase 17): newest
+	// first, within the window, by actor (any capitals) and action (exact, or
+	// a prefix ending in "*"), before an id.
+	QueryAudit(ctx context.Context, q AuditQuery) ([]AuditEvent, error)
 	// ExportAudit returns every audit event with since <= ts < until, ordered
 	// oldest-first (for NIS2 incident-report exports). A zero since means "from
 	// the beginning"; a zero until means "up to now".
@@ -3125,6 +3139,7 @@ type SystemStore interface {
 // Store is the whole persistence surface: every role above, in one interface,
 // so existing callers and both implementations are untouched.
 type Store interface {
+	SessionIndexStore
 	TargetStore
 	CredentialStore
 	GrantStore

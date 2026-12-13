@@ -3,21 +3,26 @@ package api
 // retention.go bounds the unbounded growth of two data stores: session
 // recordings on disk and audit rows in the database. Both are opt-in
 // (0 = keep forever) and run under the same leader lock as the other background
-// workers, so one replica prunes per tick. Audit pruning is refused while the
-// tamper-evident HMAC chain is enabled — deleting the chain head would break
-// verification — so the integrity guarantee is never silently traded for space.
+// workers, so one replica prunes per tick. The chained trail is cut only behind
+// an archive and a signed anchor it verifies from (PAMv2's Phase 17, cutTrail),
+// so the integrity guarantee is never traded for space.
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/evidence"
+	"github.com/morandeirachema/pamv2/internal/store"
 
 	"github.com/morandeirachema/pamv2/internal/maint"
 )
 
 // RetentionPolicy configures the retention worker. Days <= 0 disables that
 // dimension. AuditChained is true when the primary audit HMAC chain is on, in
-// which case audit pruning is skipped (loudly).
+// which case the trail is cut behind an anchor, and only with ArchiveDir.
 //
 // ArchiveDir, when set, turns pruning into archive-then-prune (Phase 49): what
 // is about to be removed is first written to that directory — meant to be
@@ -102,12 +107,20 @@ func (s *Server) retentionPass(ctx context.Context, now time.Time, p RetentionPo
 	}
 
 	if p.AuditChained {
-		// Deleting the chain head breaks VerifyAuditChain; retention here must be
-		// an out-of-band WORM export + re-genesis, not an automated delete.
-		if p.ArchiveDir != "" {
-			s.log.Warn("audit rows archived but NOT pruned: the tamper-evident HMAC chain is enabled, so deleting the oldest rows would break verification; re-anchor manually to reclaim the space")
-		} else {
-			s.log.Warn("audit retention skipped: the tamper-evident HMAC chain is enabled (pruning would break verification); set PAM_RETENTION_ARCHIVE_DIR to export to WORM storage, then re-anchor manually")
+		// The chained trail is cut behind a signed anchor (PAMv2's Phase 17),
+		// and only after its rows are archived: without an archive directory
+		// nothing is deleted, as before.
+		if p.ArchiveDir == "" || s.trail == nil {
+			s.log.Warn("audit retention skipped: the trail is chained, and is cut only behind an archive; set PAM_RETENTION_ARCHIVE_DIR")
+			return
+		}
+		cut, err := s.cutTrail(ctx, p.ArchiveDir, cutoff)
+		if err != nil {
+			s.log.Error("audit retention: the trail was not cut (it is kept whole)", "err", err)
+			return
+		}
+		if cut > 0 {
+			s.log.Info("audit trail cut behind a signed anchor", "rows", cut, "dir", p.ArchiveDir)
 		}
 		return
 	}
@@ -119,4 +132,82 @@ func (s *Server) retentionPass(ctx context.Context, now time.Time, p RetentionPo
 	if removed > 0 {
 		s.audit(ctx, "audit.pruned", fmt.Sprintf("count:%d older_than_days:%d", removed, p.AuditDays))
 	}
+}
+
+// cutTrail cuts the one trail behind a signed anchor (PAMv2's Phase 17): the
+// rows after the last anchor and written before cutoff, at most maxPackRows a
+// pass, are sealed as an evidence pack and archived beside the head they end
+// at (pam-server -verify-export PACK -head HEAD checks one against the other);
+// the cut is recorded in the trail (auditchain.ActionTrailCut, naming the
+// anchor and the pack); only then are the rows deleted and the anchor kept.
+// GET /api/audit/verify verifies from the anchor. Each step that fails stops
+// the cut before anything is deleted.
+func (s *Server) cutTrail(ctx context.Context, dir string, cutoff time.Time) (int64, error) {
+	last, err := s.store.LastChainBefore(ctx, cutoff)
+	if err != nil || last == nil {
+		return 0, err
+	}
+	prev, _, _, err := s.store.ChainAnchor(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var rows []evidence.ChainRow
+	var through int64
+	var head []byte
+	for after := prev; after < last.ID && len(rows) < maxPackRows; {
+		page, err := s.store.ListChainAfter(ctx, after, packPage)
+		if err != nil {
+			return 0, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, ev := range page {
+			if ev.ID > last.ID || len(rows) == maxPackRows {
+				break
+			}
+			rows = append(rows, evidence.RowOf(ev))
+			through, head, after = ev.ID, ev.HMAC, ev.ID
+		}
+		if len(page) < packPage {
+			break
+		}
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	verified, err := s.trail.Verify(ctx, 0)
+	if err != nil {
+		return 0, err
+	}
+	if !verified.OK {
+		return 0, fmt.Errorf("the trail does not verify (broke at %d): nothing is cut from a trail that does not", verified.BrokeAtID)
+	}
+	lineage, err := s.signers.Sync(ctx)
+	if err != nil {
+		return 0, err
+	}
+	anchor := s.trail.SignAt(through, head)
+	pack, digest, err := s.sealPack(ctx, rows, []string{}, rows[0].TS, cutoff, anchor, lineage, verified, nil)
+	if err != nil {
+		return 0, err
+	}
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	packName := fmt.Sprintf("audit-cut-%d-%s.pack.json", through, stamp)
+	if _, _, err := writeArchiveFile(dir, packName, pack); err != nil {
+		return 0, err
+	}
+	headJSON, err := json.Marshal(anchor)
+	if err != nil {
+		return 0, err
+	}
+	if _, _, err := writeArchiveFile(dir, fmt.Sprintf("audit-cut-%d-%s.head.json", through, stamp), headJSON); err != nil {
+		return 0, err
+	}
+	// The cut is on the record, naming the anchor, before anything goes.
+	if err := s.store.AppendAudit(ctx, &store.AuditEvent{Actor: "system-retention", Action: auditchain.ActionTrailCut,
+		Detail: auditchain.CutDetail(through, head, fmt.Sprintf("rows:%d pack:%s pack_sha256:%s", len(rows), packName, digest))}); err != nil {
+		return 0, err
+	}
+	return s.store.CutTrail(ctx, through, head)
 }

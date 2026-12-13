@@ -96,9 +96,6 @@ host to build and verify honestly; where an item overlaps, that list owns the de
 - **Serial-console connectors.**
 - **Workload attestation by PAMv2 itself.** The server verifies the SPIFFE SVIDs a SPIRE
   deployment issues; it does not attest workloads.
-- **Retention of the audit trail.** The trail is chained always since PAMv2's Phase 6, so
-  `PAM_AUDIT_RETENTION_DAYS` archives aged rows and deletes none. Cutting the trail behind a
-  signed anchor is [Phase 17](../ROADMAP.md) of the roadmap.
 - **Automatic export of audit-chain checkpoints.** Checkpoints can be read and verified; nothing
   ships them out on a schedule.
 - **MySQL and Oracle sessions.** PostgreSQL and SQL Server are brokered.
@@ -543,6 +540,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | PAMv2's Phase 17: retention of the chained trail leaves the deferred capabilities (it is cut behind a signed anchor). |
 | 2026-12-13 | PAMv2's Phase 14: DM, DN, EB, EE and EF fixed; no finding is open. |
 | 2026-12-12 | The repository audited before Phases 14 to 22 were planned: EC and ED fixed, EE and EF open. |
 | 2026-12-10 | Phases 8 to 13 audited the day they merged: DO to EA fixed, EB open. |

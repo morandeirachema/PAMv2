@@ -832,3 +832,19 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 17: the record, searched and kept
+
+- **Retention now cuts the chained trail.** A deployment that sets `PAM_AUDIT_RETENTION_DAYS`
+  **and** `PAM_RETENTION_ARCHIVE_DIR` had its aged audit rows archived and kept, because the trail
+  is chained. From this release each sweep seals them as a signed evidence pack beside the head
+  they end at, records the cut (`audit.trail_cut`), and **deletes them** (at most 50,000 a sweep);
+  `GET /api/audit/verify` verifies from that anchor. Check that the archive directory is the
+  write-once storage you mean to keep, and keep its `.pack.json` and `.head.json` files: they are
+  the record of what was cut. Without an archive directory nothing is deleted, as before.
+- **Migration 0093** creates the index of sessions and runs, and the first start builds it from
+  the whole trail already there: on a long trail that start takes longer. **Migration 0094**
+  creates the anchor's table.
+- **New routes**: `GET /api/history` (menu 49), for everyone signed in, each person's own without
+  `read_audit`; `GET /api/audit` takes `actor`, `action`, `since`, `until` and `before_id`, and
+  without any of them answers as before.
+

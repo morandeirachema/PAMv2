@@ -79,8 +79,9 @@ func TestRetentionPassPrunesAudit(t *testing.T) {
 	}
 }
 
-// TestRetentionPassSkipsChainedAudit proves audit pruning is refused when the
-// tamper-evident HMAC chain is enabled, so verification is never broken.
+// TestRetentionPassSkipsChainedAudit proves a chained trail is not pruned
+// without an archive to cut it behind (PAMv2's Phase 17), so verification is
+// never broken.
 func TestRetentionPassSkipsChainedAudit(t *testing.T) {
 	srv, st := newRetentionServer(t, t.TempDir())
 	ctx := context.Background()

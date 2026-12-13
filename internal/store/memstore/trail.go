@@ -40,6 +40,7 @@ func (m *Memstore) AppendChainLinked(_ context.Context, link func(head *auditcha
 	m.audit = append(m.audit, store.AuditEvent{ID: ev.ID, TS: ev.TS, Actor: ev.Actor, OnBehalfOf: ev.OnBehalfOf, Action: ev.Action,
 		Detail: ev.Detail, Scope: ev.Scope, SessionID: ev.SessionID, Client: ev.Client, PrevHash: ev.PrevHash, HMAC: ev.HMAC,
 		Chain: store.ChainTrail})
+	m.indexLocked(m.audit[len(m.audit)-1])
 	return ev, nil
 }
 
@@ -70,4 +71,45 @@ func (m *Memstore) GetChainHead(_ context.Context) (*auditchain.Event, error) {
 		}
 	}
 	return nil, nil
+}
+
+// ChainAnchor is the anchor the trail was last cut behind (PAMv2's Phase 17).
+func (m *Memstore) ChainAnchor(_ context.Context) (int64, []byte, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.anchorHead == nil {
+		return 0, nil, false, nil
+	}
+	return m.anchorThrough, append([]byte(nil), m.anchorHead...), true, nil
+}
+
+// LastChainBefore is the trail's last row written before t, or nil.
+func (m *Memstore) LastChainBefore(_ context.Context, t time.Time) (*auditchain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.audit) - 1; i >= 0; i-- {
+		if e := m.audit[i]; e.Chain == store.ChainTrail && e.TS.Before(t) {
+			ev := trailEvent(e)
+			return &ev, nil
+		}
+	}
+	return nil, nil
+}
+
+// CutTrail deletes the trail's rows through throughID and keeps the anchor.
+func (m *Memstore) CutTrail(_ context.Context, throughID int64, head []byte) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := m.audit[:0]
+	var n int64
+	for _, e := range m.audit {
+		if e.Chain == store.ChainTrail && e.ID <= throughID {
+			n++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	m.audit = kept
+	m.anchorThrough, m.anchorHead = throughID, append([]byte(nil), head...)
+	return n, nil
 }

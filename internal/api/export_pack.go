@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/evidence"
 )
 
@@ -84,18 +86,11 @@ func (s *Server) exportPack(w http.ResponseWriter, r *http.Request, since, until
 		storeError(w, err)
 		return
 	}
-	actor := actorFrom(ctx)
-	body := evidence.Body{GeneratedAt: time.Now().UTC(), GeneratedBy: actor, Version: "pam-server", From: since, To: until,
-		Chain: evidence.Chain{Rows: rows, Verified: verified}, Arguments: map[string]json.RawMessage{}, ArgumentsMissing: missing,
-		Trail: evidence.Trail{Rows: []evidence.TrailRow{}}, Head: head, Lineage: lineage,
-		Posture: evidence.Posture{At: time.Now().UTC()}, Scope: scope}
-	file, _, err := evidence.Seal(body, s.trail.SignEvidence)
+	file, digest, err := s.sealPack(ctx, rows, missing, since, until, head, lineage, verified, scope)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the pack could not be sealed")
 		return
 	}
-	sum := sha256.Sum256(file)
-	digest := hex.EncodeToString(sum[:])
 	// The export is on the record before it leaves (PAMv2's Phase 6).
 	if !s.mustAudit(w, ctx, "audit.export", fmt.Sprintf("events:%d format:pack since:%s until:%s actor:%q action:%q sha256:%s",
 		len(rows), since.Format(time.RFC3339), until.Format(time.RFC3339), q.Get("actor"), q.Get("action"), digest)) {
@@ -104,5 +99,22 @@ func (s *Server) exportPack(w http.ResponseWriter, r *http.Request, since, until
 	w.Header().Set("X-PAM-Export-SHA256", digest)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", "attachment; filename=pamv2-audit-pack.json")
-	_, _ = w.Write(file)
+	_, _ = w.Write(file) // #nosec G705 -- a signed JSON evidence pack, served as an attachment with Content-Type application/json
+}
+
+// sealPack seals rows of the one trail as an evidence pack signed by the
+// trail's signer, with head as its head, and returns it with its SHA-256: the
+// export's, and a retention cut's archive (PAMv2's Phase 17).
+func (s *Server) sealPack(ctx context.Context, rows []evidence.ChainRow, missing []string, since, until time.Time, head auditchain.SignedHead,
+	lineage []auditchain.LineageEntry, verified auditchain.VerifyResult, scope *evidence.Scope) ([]byte, string, error) {
+	body := evidence.Body{GeneratedAt: time.Now().UTC(), GeneratedBy: actorFrom(ctx), Version: "pam-server", From: since, To: until,
+		Chain: evidence.Chain{Rows: rows, Verified: verified}, Arguments: map[string]json.RawMessage{}, ArgumentsMissing: missing,
+		Trail: evidence.Trail{Rows: []evidence.TrailRow{}}, Head: head, Lineage: lineage,
+		Posture: evidence.Posture{At: time.Now().UTC()}, Scope: scope}
+	file, _, err := evidence.Seal(body, s.trail.SignEvidence)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(file)
+	return file, hex.EncodeToString(sum[:]), nil
 }

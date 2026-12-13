@@ -278,6 +278,23 @@ func (c *Chain) Verify(ctx context.Context, minLastID int64) (VerifyResult, erro
 	res := VerifyResult{OK: true}
 	var head []byte
 	var maxID int64
+	// A chain cut behind an anchor (PAMv2's Phase 17) is verified from it:
+	// the first row kept links to the anchor's head, and a verified row of the
+	// chain must name the anchor, or the anchor is not believed.
+	var anchorThrough int64
+	var anchorHead []byte
+	anchored, named := false, true
+	if a, ok := c.st.(Anchored); ok {
+		through, h, ok, err := a.ChainAnchor(ctx)
+		if err != nil {
+			return VerifyResult{}, err
+		}
+		if ok {
+			anchored, named, anchorThrough, anchorHead = true, false, through, h
+			head, maxID = h, through
+		}
+	}
+	first := true
 	for {
 		events, err := c.st.ListChainAfter(ctx, maxID, verifyPage)
 		if err != nil {
@@ -292,6 +309,14 @@ func (c *Chain) Verify(ctx context.Context, minLastID int64) (VerifyResult, erro
 				res.OK, res.BrokeAtID = false, ev.ID
 				return res, nil
 			}
+			if anchored && first && ev.ID <= anchorThrough {
+				res.OK, res.BrokeAtID = false, ev.ID // a row the anchor says was cut
+				return res, nil
+			}
+			first = false
+			if anchored && ev.Action == ActionTrailCut && namesAnchor(ev.Detail, anchorThrough, anchorHead) {
+				named = true
+			}
 			head = ev.HMAC
 			if ev.ID > maxID {
 				maxID = ev.ID
@@ -301,10 +326,30 @@ func (c *Chain) Verify(ctx context.Context, minLastID int64) (VerifyResult, erro
 			break
 		}
 	}
+	if anchored && !named {
+		// No verified row names the anchor: it was not written by a cut.
+		res.OK, res.BrokeAtID = false, anchorThrough+1
+		return res, nil
+	}
 	if minLastID > 0 && maxID < minLastID {
 		res.OK, res.Truncated = false, true
 	}
 	return res, nil
+}
+
+// SignAt signs a head of this chain at a row it names, as Head signs the
+// current one: the head a cut was made behind (PAMv2's Phase 17), archived
+// beside the pack of what was cut, which pam-server -verify-export -head
+// checks it against.
+func (c *Chain) SignAt(lastID int64, head []byte) SignedHead {
+	sk := c.signer()
+	return SignedHead{
+		LastID: lastID,
+		Head:   hex.EncodeToString(head),
+		KID:    KeyID(sk.Public().(ed25519.PublicKey)),
+		Sig:    base64.StdEncoding.EncodeToString(ed25519.Sign(sk, headMsg(lastID, head))),
+		TS:     time.Now().UTC().Format(time.RFC3339),
+	}
 }
 
 // SignedHead is the chain's current head, signed, for out-of-band archiving.

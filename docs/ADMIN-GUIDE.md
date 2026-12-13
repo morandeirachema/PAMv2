@@ -447,7 +447,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_AUDIT_HMAC_KEY` | | (custody) | base64 32-byte key: seeds the audit trail's chain key in shared custody (`audit_hmac_key`) when it holds none, and verifies the keyed chain written before PAMv2's Phase 6. The trail is chained whether or not it is set (`GET /api/audit/verify`). |
 | `PAM_AUDIT_SIGN_SEED` | | (custody) | base64 32-byte ed25519 seed: seeds the trail's head signer in shared custody (`audit_sign_seed`) when it holds none. The signed head is `GET /api/audit/head`. |
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
-| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is refused: the trail is chained always since PAMv2's Phase 6, so the worker archives aged rows and deletes none. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
+| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. The chained trail is cut only behind an archive (`PAM_RETENTION_ARCHIVE_DIR`): its aged rows are sealed as a signed evidence pack beside the head they end at, the cut is recorded (`audit.trail_cut`) and they go, and `GET /api/audit/verify` verifies from that anchor (PAMv2's Phase 17). Without an archive directory no row is deleted. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
 | `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable as a record (`GET /v1/audit`, `/verify`, `/head`, `/jwks`), and the one trail names its head since Phase 6. Loaded only when that chain holds a row. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
@@ -4359,6 +4359,24 @@ the syslog APP-NAME is `PAMv1`, and an OCSF event's `metadata.product` is
 `{"name": "PAMv1", "vendor_name": "PAMv1"}`. Match on these, and on the action
 (the CEF signature, the LEEF event id, the OCSF `activity_name`).
 
+**Searching what happened** (PAMv2's Phase 17). People's sessions and AI agents' runs
+are kept in one index as the trail is written: who, target, protocol, when it started and
+ended, its outcome (`open`, `ended`, `refused` for a person; `executed`, `denied`, `failed`
+for a run) and whether a recording exists. Search it in the console (menu **49**, *Work with
+what happened*) or the API, newest first, in pages:
+
+```bash
+curl -H "X-API-Key: $KEY" "http://localhost:8080/api/history?target=db-01&recorded=true&from=2027-01-01T00:00:00Z"
+curl -H "X-API-Key: $KEY" "http://localhost:8080/api/history?kind=agent&outcome=denied"
+curl -H "X-API-Key: $KEY" "http://localhost:8080/api/audit?actor=bob&action=session.*&before_id=4812"
+```
+
+An auditor (`read_audit`) searches everyone's; anyone else finds only their own sessions,
+and is refused a search of someone else's. Every search is a row of the trail
+(`history.search`). The first start after the upgrade builds the index from the trail
+already there. The audit list takes the same kind of filters: `actor`, `action` (a prefix
+ends in `*`), `since`, `until`, and `before_id` to page.
+
 **Retention.** Recordings and audit rows grow without bound unless you
 prune them. A leader-locked worker (one replica per tick) sweeps on a schedule:
 
@@ -4369,11 +4387,23 @@ export PAM_RETENTION_INTERVAL_HOURS=24    # sweep daily (default)
 ```
 
 Recording pruning preserves the `.chain` head (and any non-recording file), so it
-never corrupts the recordings' hash chain. **Audit pruning is refused**: the trail is
-chained always (PAMv2's Phase 6), and deleting old rows would break
-`GET /api/audit/verify`, so the worker archives and declines the delete, and logs a
-warning. Both windows default to `0` (keep forever). Each sweep audits what it
-removed (`recording.pruned`, `audit.pruned`).
+never corrupts the recordings' hash chain. **The audit trail is cut behind a signed
+anchor** (PAMv2's Phase 17), and only with an archive directory (below): each sweep seals
+the aged rows (at most 50,000 a sweep) as an evidence pack signed by the trail's signer,
+writes it beside the head it ends at (`audit-cut-<id>-<time>.pack.json` and
+`.head.json`), records the cut as a row of the trail (`audit.trail_cut`, naming the
+anchor, the pack and its SHA-256), and only then deletes the rows. From then on
+`GET /api/audit/verify` verifies the trail from that anchor: the first row kept links to
+the archived head, and the anchor is believed only because a verified row names it. An
+archive verifies offline against its head:
+
+```bash
+pam-server -verify-export audit-cut-1234-20270101T000000Z.pack.json \
+  -head audit-cut-1234-20270101T000000Z.head.json -trust <signer kid>
+```
+
+Without an archive directory the worker deletes nothing and logs why. Both windows
+default to `0` (keep forever).
 
 **Archive to WORM before pruning.** Deleting evidence is only
 acceptable once it is safely somewhere else. Point the worker at an archive

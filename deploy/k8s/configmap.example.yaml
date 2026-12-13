@@ -186,8 +186,8 @@ data:
   # --- Retention and WORM archive ------------------------------------------
   # PAM_RETENTION_ARCHIVE_DIR needs its OWN volume, separate from /data, and
   # genuinely write-once for the archive to mean anything. A backup scoped only
-  # to /data loses it. With the audit HMAC chain on, audit rows are archived but
-  # never pruned (deleting the chain head would break verification).
+  # to /data loses it. The chained audit trail is cut only behind this archive,
+  # behind a signed anchor it verifies from (PAMv2's Phase 17).
   # PAM_RECORDING_RETENTION_DAYS: "0"    # 0 = keep forever
   # PAM_AUDIT_RETENTION_DAYS: "0"
   # PAM_RETENTION_INTERVAL_HOURS: "24"

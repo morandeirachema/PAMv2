@@ -72,6 +72,9 @@ type Memstore struct {
 	mfaRescues       map[int64]store.MFARescue
 	mfaRemembers     map[string]store.MFARescue // by token hash: Username and ExpiresAt
 	sshLoginKeys     map[int64]store.SSHLoginKey
+	sessionIndex     []store.SessionRecord // the record searched (PAMv2's Phase 17)
+	anchorThrough    int64                 // the trail's anchor after a cut (PAMv2's Phase 17)
+	anchorHead       []byte
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
 	credGroups       map[int64]store.CredentialGroup
@@ -1732,6 +1735,7 @@ func (m *Memstore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
 		e.Chain = store.ChainKeyed
 	}
 	m.audit = append(m.audit, *e)
+	m.indexLocked(*e)
 	return nil
 }
 

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–16 are shipped. Phases 17–22 are planned.**
+**Phases 0–17 are shipped. Phases 18–22 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1106,7 +1106,7 @@ else, so "the DBAs reach the databases" is one grant per DBA.
   reconciliation), `TestAGroupOpensASession` (the SSH proxy, a deny rule, no group grant as
   before), `TestARuleNamesAGroup`, `TestApproversInOneSpelling` and `TestGroupsFromBefore`.
 
-## Phase 17 — The record, searched and kept ⬜
+## Phase 17 — The record, searched and kept ✅
 
 From Tier 9 of the comparison (search of past sessions by metadata), and from what Phase 6 left
 behind: the trail is chained always, so `PAM_AUDIT_RETENTION_DAYS` archives aged rows and
@@ -1128,6 +1128,14 @@ deletes none, and the table only grows.
 - **Done when** the row is struck in Tier 9, one console screen lists people's sessions and
   agents' runs under one filter, and a trail cut by retention verifies from its anchor while a
   deployment that sets no retention keeps every row.
+- **Shipped (2026-12-13).** `GET /api/history` and menu 49 over `session_index` (migration 0093,
+  built from the trail at the first start, kept in the append's transaction); `GET /api/audit`
+  filtered and paged; the cut behind a signed anchor (`audit.trail_cut`, `audit_anchor`,
+  migration 0094, `auditchain.Anchored`, `Chain.SignAt`). Held by `TestOneSearchOfWhatHappened`,
+  the store contract's `sessionIndexContract` and `auditQueryContract`,
+  `TestTheIndexIsBuiltFromATrailWrittenBefore`, `TestTheTrailIsCutBehindItsAnchor` (the archive
+  verifies offline against its head, a forged anchor does not, no retention keeps every row) and
+  `TestTheTrailIsCutOnPostgres`.
 
 ## Phase 18 — One account, many targets ⬜
 
@@ -1304,6 +1312,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-13 | **Phase 17 shipped**: one search of people's sessions and agents' runs, the audit list filtered, retention behind a signed anchor. |
 | 2026-12-13 | **Phase 16 shipped**: groups as grant subjects, at every door, from every sign-in source. |
 | 2026-12-13 | **Phase 15 shipped**: every run a runner can do is CI; `strict` and SCIM from a real tenant moved to the open items; v0.2.0, carrying Phases 8 to 15, pinned for the maintainer to tag. |
 | 2026-12-13 | Phase 15: the runs on real software are CI's `real-software` job; `-carry-chain-key`. Left: `strict` on Windows, SCIM from a real tenant, the release. |

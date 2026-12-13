@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"fmt"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"log/slog"
 	"sort"
@@ -77,7 +78,15 @@ func Open(ctx context.Context, url string) (*PGStore, error) {
 		return nil, err
 	}
 	log.Info("connected to postgres", "host", cfg.ConnConfig.Host, "db", cfg.ConnConfig.Database)
-	return &PGStore{pool: pool, log: log}, nil
+	st := &PGStore{pool: pool, log: log}
+	// The index of sessions and runs takes every trail row written while it
+	// was not there: the whole trail, on the first start after migration
+	// 0093 (PAMv2's Phase 17).
+	if err := st.catchUpIndex(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("the session index: %w", err)
+	}
+	return st, nil
 }
 
 // queryTracer logs each SQL statement's outcome. It implements pgx.QueryTracer.
@@ -1357,11 +1366,25 @@ func (s *PGStore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
 		return nil
 	}
 	if len(s.auditKey) == 0 {
-		return s.pool.QueryRow(ctx,
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, auditChainLockKey); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
 			`INSERT INTO audit_events (actor, action, detail)
 			 VALUES ($1, $2, $3) RETURNING id, ts`,
 			e.Actor, e.Action, e.Detail,
-		).Scan(&e.ID, &e.TS)
+		).Scan(&e.ID, &e.TS); err != nil {
+			return err
+		}
+		if err := applyIndex(ctx, tx, *e); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -1384,6 +1407,9 @@ func (s *PGStore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
 		 VALUES ($1, $2, $3, $4, $5, 1) RETURNING id, ts`,
 		e.Actor, e.Action, e.Detail, e.PrevHash, e.HMAC,
 	).Scan(&e.ID, &e.TS); err != nil {
+		return err
+	}
+	if err := applyIndex(ctx, tx, *e); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

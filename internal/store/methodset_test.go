@@ -124,9 +124,13 @@ import (
 // last use, for its idle timeout; and MFARescueStore (4): administrators'
 // rescue codes for a lost second factor; and MFARememberStore (2): the
 // browsers that may skip a second factor for a while; and SSHLoginKeyStore
-// (4): the keys people sign in to the proxy with.
+// (4): the keys people sign in to the proxy with. Phase 17 added
+// SessionIndexStore (1): one search of people's sessions and agents' runs;
+// AuditStore.QueryAudit (1): the audit list filtered and paged; and
+// TrailStore.ChainAnchor, LastChainBefore and CutTrail (3): retention behind
+// a signed anchor.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 285
+	const want = 290
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

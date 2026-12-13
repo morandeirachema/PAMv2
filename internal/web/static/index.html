@@ -466,6 +466,9 @@
   let rescues = [], rescueCode = null;
   let mySSHKeys = [], mySSHKeysNote = "";
   let ranking = { total: 0, subjects: [] };
+  // Menu 49 (PAMv2's Phase 17): people's sessions and agents' runs, one filter.
+  let history = { records: [], next_before: 0 };
+  let historyFilter = {};
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
@@ -1004,6 +1007,14 @@
   }
   // Who holds the most privilege (PAMv2's Phase 13): people and agents in one
   // list, from the one inventory and its grants.
+  async function openHistory(filter, before) {
+    historyFilter = filter || historyFilter || {};
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(historyFilter)) if (v) q.set(k, v);
+    if (before) q.set("before", before);
+    try { history = await api("GET", "/api/history?" + q.toString()); } catch (e) { history = { records: [], next_before: 0 }; say("CPF9999: " + e.message, true); }
+    go("history");
+  }
   async function openRanking() {
     try { ranking = await api("GET", "/api/access/ranking"); } catch (e) { ranking = { total: 0, subjects: [] }; say("CPF9999: " + e.message, true); }
     go("ranking");
@@ -2038,6 +2049,7 @@ ${fkeys("")}
           line(46, can("manage_users"), "Second-factor rescues (a person who lost theirs)") +
           line(47, true, "My SSH keys (sign in to the proxy with a key or a security key)") +
           line(48, can("read_audit"), "Who holds the most privilege (people and agents)") +
+          line(49, true, "Work with what happened (sessions and agents' runs; your own without audit)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2077,6 +2089,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "46": () => { rescueCode = null; return openRescues(); },
             "47": openMySSHKeys,
             "48": openRanking,
+            "49": () => openHistory({}, 0),
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3052,6 +3065,30 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
             }
             render();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 49 — what happened (PAMv2's Phase 17): people's sessions and
+      // agents' runs from the one index, under one filter, newest first.
+      history() {
+        back = "main";
+        const rs = history.records || [];
+        const f = historyFilter || {};
+        term.innerHTML = `${head("PAMWRKHST", "Work with What Happened")}
+People's sessions and AI agents' runs, newest first. ${can("read_audit") ? "" : '<span class="cyan">Without audit rights you see your own sessions only.</span>'}
+<form id="f-filter">Who  . . <input name="actor" size="16" value="${esc(f.actor || "")}">  Target . <input name="target" size="16" value="${esc(f.target || "")}">  Protocol <input name="protocol" size="8" value="${esc(f.protocol || "")}">
+Kind . . <input name="kind" size="6" value="${esc(f.kind || "")}">  <span class="cyan">person|agent</span>  Outcome <input name="outcome" size="8" value="${esc(f.outcome || "")}">  <span class="cyan">open|ended|refused|executed|denied|failed</span>
+Recorded <input name="recorded" size="5" value="${esc(f.recorded || "")}">  From . . <input name="from" size="20" value="${esc(f.from || "")}">  To . . <input name="to" size="20" value="${esc(f.to || "")}">  <span class="cyan">RFC 3339</span>
+<input type="submit" hidden></form>
+<table>
+<tr><th>Kind</th><th>Who</th><th>Target</th><th>Protocol</th><th>Started</th><th>Ended</th><th>Outcome</th><th>Rec</th><th>Calls</th></tr>
+${rs.map((r) => `<tr><td>${r.kind === "agent" ? '<span class="cyan">AGENT</span>' : "PERSON"}</td><td class="white">${pad(r.actor, 16)}</td><td>${pad(r.target || (r.run ? "run " + r.run.slice(0, 8) : ""), 16)}</td><td>${esc(r.protocol)}</td><td class="cyan">${fmtTime(r.started_at)}</td><td class="cyan">${r.ended_at ? fmtTime(r.ended_at) : "-"}</td><td>${r.outcome === "refused" || r.outcome === "denied" ? `<span class="red">${esc(r.outcome)}</span>` : esc(r.outcome)}</td><td>${r.recorded ? "Y" : "-"}</td><td>${r.calls ? esc(r.calls) : "-"}</td></tr>`).join("")}
+</table>${rs.length ? "" : `<div class="cyan indent">(Nothing matches.)</div>`}
+${fkeys(`F3=Exit   F5=Refresh   Enter=Filter${history.next_before ? "   F8=Next page" : ""}`)}`;
+        document.getElementById("f-filter").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const d = Object.fromEntries(new FormData(ev.target).entries());
+          await openHistory(d, 0);
         };
       },
 
@@ -5746,7 +5783,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
       else if (k === "F5") { const r = refreshers[screen]; if (r) await r(); else render(); }
       else if (k === "F6") { if (screen === "effective") await exportIaC("env"); else if (screen === "audit") await verifyChain(); else { const a = adders[screen]; if (a) a(); } }
       else if (k === "F7") { if (screen === "recordings") go("recarchive"); else if (screen === "effective") await exportIaC("helm"); else if (screen === "audit") await fetchAuditHead(); else if (screen === "campaigns" && can("approve")) await openMyQueue(); else if (screen === "sesswatch" && watchSess) await openShareInvites(watchSess.id); }
-      else if (k === "F8") { if (screen === "effective") await exportIaC("terraform"); else if (screen === "audit") await openNIS2Report(); else if (screen === "sesswatch" && watchSess && can("approve")) await toggleSuspend(); }
+      else if (k === "F8") { if (screen === "history" && history.next_before) await openHistory(historyFilter, history.next_before); else if (screen === "effective") await exportIaC("terraform"); else if (screen === "audit") await openNIS2Report(); else if (screen === "sesswatch" && watchSess && can("approve")) await toggleSuspend(); }
       else if (k === "F9") { if (screen === "recarchive" && can("manage_users")) uploadArchive("/api/recordings/archive", "Import", (d) => `${d.imported} imported, ${d.exists} already stored, ${d.conflicts} conflicts, ${d.errors} errors`); else if (screen === "audit") await exportAudit(); else if (screen === "users") await reconcileIdentities(); else if (screen === "sshcerts") await download("/api/ca/ssh/krl", "pamv1-revoked-certs.krl", "KRL"); else if (screen === "reports") await download("/api/reports/connections?format=csv" + (repQuery() ? "&" + repQuery() : ""), "pamv1-connections.csv", "CONNECTIONS CSV"); else if (screen === "risk") await download("/api/analytics/risk?format=csv" + (riskWin ? "&window_min=" + encodeURIComponent(riskWin) : "") + (riskMin ? "&min_level=" + encodeURIComponent(riskMin) : ""), "pamv1-risk-findings.csv", "RISK FINDINGS CSV"); else if (screen === "nis2report") await download("/api/compliance/nis2" + (nis2Query() ? "?" + nis2Query() : ""), "pamv1-nis2-report.json", "NIS2 REPORT"); }
       else if (k === "F10") { if (screen === "recarchive" && can("manage_users") && window.confirm("Delete from disk every recording this archive holds, where the stored bytes still match it? Keep the archive: it becomes the only copy.")) uploadArchive("/api/recordings/purge", "Purge", (d) => `${d.purged} purged, ${d.absent} already gone, ${d.changed} changed since export (kept), ${d.errors} errors`); else if (screen === "audit") await download("/api/audit/ocsf", "pamv1-audit-ocsf.json", "OCSF"); else if (screen === "probes") await openProbeRules(); }
       else if (k === "F12") { go(back); }

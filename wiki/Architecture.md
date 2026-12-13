@@ -75,7 +75,7 @@ One Go module, `github.com/morandeirachema/pamv2`, with one `go.mod` at the root
 |---|---|---|
 | Programs | `cmd/pam-server`, `cmd/pam-agent` | none of its own since Phase 7: `cmd/pam-server` runs it |
 | Packages | `internal/`, 58 of them | `internal/agents/`, 28 of them |
-| Database | 52 tables, 92 migrations | 30 tables, 47 migrations, in its own schema; its people, keys and settings in the server's tables |
+| Database | 55 tables, 94 migrations | 30 tables, 47 migrations, in its own schema; its people, keys and settings in the server's tables |
 
 Seventeen packages once had the same name in both trees. Phase 2 made one vault, Phase 6 one
 chain library and one OCSF mapping, and Phase 8 finished: no two packages do one job. Four names

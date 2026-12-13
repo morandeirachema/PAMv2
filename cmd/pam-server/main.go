@@ -1612,7 +1612,7 @@ func run() error {
 	go handler.RunRetentionWorker(ctx, time.Duration(cfg.RetentionIntervalHours)*time.Hour, api.RetentionPolicy{
 		RecordingDays: cfg.RecordingRetentionDays,
 		AuditDays:     cfg.AuditRetentionDays,
-		AuditChained:  true, // the one trail is chained always (PAMv2's Phase 6): archived, never pruned by itself
+		AuditChained:  true, // the one trail is chained always (PAMv2's Phase 6): cut only behind an archive and a signed anchor (Phase 17)
 		ArchiveDir:    cfg.RetentionArchiveDir,
 	})
 	// errc receives the first fatal listener error (HTTP or SSH proxy); either
