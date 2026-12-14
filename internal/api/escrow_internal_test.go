@@ -6,14 +6,18 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/escrow"
 	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // TestAnExportRestoresEverySecret is PAMv2's Phase 20: an export opened with
@@ -136,5 +140,138 @@ func TestAnExportRestoresEverySecret(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
 		t.Fatalf("the directory holds %d files, want the one export", len(entries))
+	}
+}
+
+// failingIntent fails the escrow's intent row only.
+type failingIntent struct {
+	*memstore.Memstore
+}
+
+func (f failingIntent) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
+	if e.Action == "escrow.export_started" {
+		return errors.New("audit store unavailable")
+	}
+	return f.Memstore.AppendAudit(ctx, e)
+}
+
+// TestAnExportIsRecordedBeforeItOpensAnything (fixed in v0.3.1): an export
+// opens every vaulted secret, so its intent, escrow.export_started, is on the
+// trail before the first is opened, and an export whose intent cannot be
+// written opens nothing. It opened them all and recorded the export only
+// after. A credential here does not decrypt: had the export opened it, it
+// would have failed at "open".
+func TestAnExportIsRecordedBeforeItOpensAnything(t *testing.T) {
+	ctx := context.Background()
+	st := failingIntent{memstore.New()}
+	key, _ := vault.GenerateMasterKey()
+	v, _ := vault.New(key)
+	resolver, err := auth.NewResolver(st, "k", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(st, v, resolver, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := &store.Target{Name: "web", Host: "web.corp", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := st.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	c := &store.Credential{TargetID: tg.ID, Username: "root", SecretType: store.SecretTypePassword}
+	if err := st.CreateCredential(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateCredentialSecretEnc(ctx, c.ID, "v2:does-not-open"); err != nil {
+		t.Fatal(err)
+	}
+	priv, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err := srv.escrowExport(ctx, EscrowPolicy{Recipient: &priv.PublicKey, Dir: dir}, time.Now()); err == nil {
+		t.Fatal("an export whose intent could not be recorded ran")
+	}
+	rows, _ := st.ListAudit(ctx, 100)
+	stage := ""
+	for _, e := range rows {
+		if e.Action == "escrow.export_failed" {
+			stage = e.Detail
+		}
+	}
+	if !strings.Contains(stage, "stage:audit") {
+		t.Fatalf("the export failed at %q, want before anything was opened (stage:audit)", stage)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("%d files written", len(entries))
+	}
+}
+
+// TestAnExportKeepsBackWhatItMust (fixed in v0.3.1): a DoubleLocked secret is
+// guarded from any one administrator by its holder's second password, and an
+// export does not carry it; PAM_ESCROW_EXCLUDE keeps a target back whatever
+// capitals either was written in, and a name that matches no target is on the
+// record, since its secrets are not kept back.
+func TestAnExportKeepsBackWhatItMust(t *testing.T) {
+	srv, st, _ := trailServer(t)
+	ctx := context.Background()
+	target := func(name string) int64 {
+		t.Helper()
+		tg := &store.Target{Name: name, Host: "h.corp", Port: 22, OSType: "linux", Protocol: "ssh"}
+		if err := st.CreateTarget(ctx, tg); err != nil {
+			t.Fatal(err)
+		}
+		return tg.ID
+	}
+	seal := func(tid int64, user, secret, holder string) {
+		t.Helper()
+		c := &store.Credential{TargetID: tid, Username: user, SecretType: store.SecretTypePassword, DoubleLockHolder: holder}
+		if err := st.CreateCredential(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		enc, err := srv.vault.Encrypt(ctx, secret, store.CredentialAAD(tid, c.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpdateCredentialSecretEnc(ctx, c.ID, enc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	web, hsm := target("web"), target("Prod-HSM")
+	seal(web, "root", "web-pw", "")
+	seal(web, "dba", "locked-pw", "alice")
+	seal(hsm, "admin", "hsm-pw", "")
+	priv, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := srv.escrowExport(ctx, EscrowPolicy{Recipient: &priv.PublicKey, Dir: t.TempDir(), Exclude: escrow.ParseExclude("prod-hsm, retired-box")}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := os.ReadFile(path) // #nosec G304 -- the test's own temporary file
+	p, _, err := escrow.Open(file, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Secrets) != 1 || p.Secrets[0].Secret != "web-pw" {
+		t.Fatalf("exported %+v, want root@web alone", p.Secrets)
+	}
+	whys := []string{}
+	for _, l := range p.LeftOut {
+		whys = append(whys, l.Username+"@"+l.Target+": "+l.Why)
+	}
+	joined := strings.Join(whys, "|")
+	if !strings.Contains(joined, "dba@web: DoubleLocked") || !strings.Contains(joined, "admin@Prod-HSM: the deployment marks") {
+		t.Fatalf("left out: %v", whys)
+	}
+	rows, _ := st.ListAudit(ctx, 100)
+	intent := false
+	for _, e := range rows {
+		intent = intent || (e.Action == "escrow.export_started" && strings.Contains(e.Detail, `exclude_unmatched:"retired-box"`))
+	}
+	if !intent {
+		t.Fatal("the intent row does not name the exclusion that matches no target")
 	}
 }

@@ -29,6 +29,7 @@ var vaultOpens = map[string]string{
 	"Server.execKubectl":             recordedByUse,
 	"Server.viewerTunnel":            recordedByUse,
 	"Server.CollectSessionForensics": recordedByUse,
+	"Server.escrowExport":            recordedByUse, // v0.3.1: escrow.export_started (recordEscrowIntent) before escrow.Gather opens anything
 
 	"sshExecTool.Execute":         "the server's agent door's tool (PAMv2's Phase 5): the agent broker writes the call's intent to its chain before the door runs it, and does not run it otherwise",
 	"Server.deliverAppSecret":     "a delivery to an application: mustAuditAs before the secret leaves",
@@ -84,7 +85,11 @@ func TestVaultOpensAreRecordedFirst(t *testing.T) {
 					switch sel.Sel.Name {
 					case "Decrypt":
 						calls = append(calls, call{ce.Pos(), false})
-					case "recordUse":
+					case "Gather": // escrow.Gather opens every secret at once (v0.3.1)
+						if x, ok := sel.X.(*ast.Ident); ok && x.Name == "escrow" {
+							calls = append(calls, call{ce.Pos(), false})
+						}
+					case "recordUse", "recordEscrowIntent":
 						calls = append(calls, call{ce.Pos(), true})
 					}
 				}

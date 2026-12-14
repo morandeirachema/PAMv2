@@ -47,6 +47,14 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
   making a token. Each full sign-in now records the groups it asserted on the row
   (`users.signin_groups`, **migration 0097**), which those carry; directory reconciliation
   replaces them with what the directory reports.
+- **The escrow export is recorded before it opens anything.** It opened every secret and recorded
+  the export only after, so an unwritable trail left openings with no intent on record.
+  `escrow.export_started` is now written first, and an export that cannot write it opens nothing.
+- **The escrow export leaves DoubleLocked credentials out.** It carried their plaintext, which
+  their holder's second password guards from any one administrator.
+- **`PAM_ESCROW_EXCLUDE` matches in any capitals.** A target named `Prod-HSM` was not kept back by
+  `prod-hsm`; names are now matched without regard to case, and one that matches no target (a
+  misspelling, a rename) is logged and named on the intent row.
 
 ## [0.3.0] - 2026-12-13
 

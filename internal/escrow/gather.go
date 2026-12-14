@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -19,13 +20,45 @@ type Source interface {
 	GetSharedAccount(ctx context.Context, id int64) (*store.SharedAccount, error)
 }
 
+// ParseExclude reads PAM_ESCROW_EXCLUDE, target names separated by commas,
+// into the set Gather takes: each name in lower case, so that it matches the
+// target whatever capitals either was written in.
+func ParseExclude(list string) map[string]bool {
+	out := map[string]bool{}
+	for _, name := range strings.Split(list, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out[strings.ToLower(name)] = true
+		}
+	}
+	return out
+}
+
+// Unmatched is the names in exclude that name none of targets: a misspelling,
+// or a target renamed since, whose secrets the setting no longer keeps back.
+func Unmatched(exclude map[string]bool, targets []store.Target) []string {
+	have := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		have[strings.ToLower(t.Name)] = true
+	}
+	var out []string
+	for name := range exclude {
+		if !have[name] {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Gather opens every current secret for an export: each credential of the
 // one inventory (the agents' door opens these too), each shared account once
 // with the targets that hold it, and nothing of key custody (an SSH CA's key,
 // host keys), which is not a credential and never leaves. A credential with
 // no stored secret (zero standing privilege), one not yet connected (an OAuth
-// login nobody completed), and every credential of a target named in
-// exclude are left out, and the payload says so.
+// login nobody completed), a DoubleLocked one, whose secret its holder's
+// second password guards from any one administrator, and every credential of
+// a target named in exclude (ParseExclude: in any capitals) are left out, and
+// the payload says so.
 func Gather(ctx context.Context, src Source, v *vault.Vault, exclude map[string]bool, now time.Time) (Payload, error) {
 	p := Payload{CreatedAt: now.UTC(), Secrets: []Secret{}, LeftOut: []LeftOut{}}
 	targets, err := src.ListTargets(ctx, 0, 0)
@@ -50,8 +83,11 @@ func Gather(ctx context.Context, src Source, v *vault.Vault, exclude map[string]
 		case c.SharedAccountID != nil:
 			holders[*c.SharedAccountID] = append(holders[*c.SharedAccountID], t.Name)
 			continue // the account's one secret, below
-		case exclude[t.Name]:
+		case exclude[strings.ToLower(t.Name)]:
 			left("the deployment marks this target's secrets as never leaving (PAM_ESCROW_EXCLUDE)")
+			continue
+		case c.DoubleLockHolder != "":
+			left("DoubleLocked: its holder's second password guards it from any one administrator, and an export would not")
 			continue
 		case c.IsZSP():
 			left("no stored secret: zero standing privilege, minted at each use")
@@ -80,7 +116,7 @@ func Gather(ctx context.Context, src Source, v *vault.Vault, exclude map[string]
 		sort.Strings(on)
 		excluded := false
 		for _, name := range on {
-			excluded = excluded || exclude[name]
+			excluded = excluded || exclude[strings.ToLower(name)]
 		}
 		switch {
 		case excluded:

@@ -1649,12 +1649,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("PAM_ESCROW_RECIPIENT_FILE: %w", err)
 		}
-		exclude := map[string]bool{}
-		for _, name := range strings.Split(cfg.EscrowExclude, ",") {
-			if name = strings.TrimSpace(name); name != "" {
-				exclude[name] = true
-			}
-		}
+		exclude := escrow.ParseExclude(cfg.EscrowExclude)
 		go handler.RunEscrowWorker(ctx, api.EscrowPolicy{Recipient: recipient, Dir: cfg.EscrowDir,
 			Interval: time.Duration(cfg.EscrowIntervalHours) * time.Hour, Exclude: exclude})
 	}

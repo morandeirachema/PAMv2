@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/alert"
@@ -74,6 +75,20 @@ func (s *Server) escrowExport(ctx context.Context, p EscrowPolicy, now time.Time
 		s.log.Error("escrow export failed", "stage", stage, "err", err)
 		return "", err
 	}
+	// The intent is recorded before a single secret is opened (invariant
+	// 6.4, as every other opening): an export the trail cannot know of opens
+	// nothing.
+	targets, err := s.store.ListTargets(ctx, 0, 0)
+	if err != nil {
+		return fail("open", err)
+	}
+	unmatched := escrow.Unmatched(p.Exclude, targets)
+	if len(unmatched) > 0 {
+		s.log.Warn("PAM_ESCROW_EXCLUDE names targets that do not exist; their secrets are not kept back", "names", strings.Join(unmatched, ","))
+	}
+	if err := s.recordEscrowIntent(ctx, p, unmatched); err != nil {
+		return fail("audit", err)
+	}
 	payload, err := escrow.Gather(ctx, s.store, s.vault, p.Exclude, now)
 	if err != nil {
 		return fail("open", err)
@@ -95,6 +110,16 @@ func (s *Server) escrowExport(ctx context.Context, p EscrowPolicy, now time.Time
 	}
 	s.alerter.Notify(ctx, alert.Event{Type: "escrow.export", Actor: escrowActor, Detail: detail, Time: now})
 	return path, nil
+}
+
+// recordEscrowIntent writes escrow.export_started, the export's intent, before
+// any secret is opened for it; an error means nothing may be opened.
+func (s *Server) recordEscrowIntent(ctx context.Context, p EscrowPolicy, unmatched []string) error {
+	detail := "recipient:" + escrow.Fingerprint(p.Recipient)
+	if len(unmatched) > 0 {
+		detail += " exclude_unmatched:" + auditField(strings.Join(unmatched, ";"), 256)
+	}
+	return s.auditAs(ctx, escrowActor, "escrow.export_started", detail)
 }
 
 // writeOnce writes data to path through a temporary file in the same
