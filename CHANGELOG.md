@@ -55,6 +55,10 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
 - **`PAM_ESCROW_EXCLUDE` matches in any capitals.** A target named `Prod-HSM` was not kept back by
   `prod-hsm`; names are now matched without regard to case, and one that matches no target (a
   misspelling, a rename) is logged and named on the intent row.
+- **A tunnel whose capture fails stops when recording is required.** Only the capture's ceiling
+  ended a `tcp` tunnel; any other write error (a full disk, a sealing failure) was ignored and the
+  bytes carried with nothing captured, even with `PAM_REQUIRE_RECORDING`. Such a failure is now
+  `session.record_failed proto:tcp`, once, and ends the session when recording is required.
 
 ## [0.3.0] - 2026-12-13
 

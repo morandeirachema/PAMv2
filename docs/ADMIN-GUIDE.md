@@ -5427,7 +5427,10 @@ ssh -N -L 502:10.0.7.7:502 -p 2222 me@plc-1@pam.example
   (`session.record proto:tcp`). **`PAM_TCP_CAPTURE_MAX_MB`** (default 100)
   is its ceiling: past it the session ends (`session.record_limit`), never
   carries on uncaptured. With `PAM_REQUIRE_RECORDING`, a `tcp` target needs
-  `PAM_TCP_CAPTURE`.
+  `PAM_TCP_CAPTURE`, and a capture that can no longer be written (a full
+  disk, a sealing failure) ends the session too; without it the tunnel goes
+  on uncaptured. Either way the failure is `session.record_failed proto:tcp`,
+  once.
 - **Not for agents**: no agent broker tool opens a raw tunnel, and its
   inventory never holds a `tcp` target (see the agent threat model).
 
@@ -6438,7 +6441,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals. |
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |

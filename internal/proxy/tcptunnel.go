@@ -144,16 +144,8 @@ func (p *Proxy) tunnel(ctx context.Context, nc ssh.NewChannel, target *store.Tar
 	if capture != nil {
 		capture.Open(conn)
 	}
-	// Past the capture's ceiling the session ends: what was not captured is
-	// not carried.
-	full := func(err error) bool {
-		if !errors.Is(err, errCaptureFull) {
-			return false
-		}
-		p.audit(ctx, actor, "session.record_limit", fmt.Sprintf("proto:tcp target:%s max_bytes:%d", target.Name, p.tcpCapMax))
-		end()
-		return true
-	}
+	guard := &captureGuard{p: p, ctx: ctx, actor: actor, target: target, end: end}
+	full := guard.stop
 	var pipes sync.WaitGroup
 	pipes.Add(2)
 	go func() { // the person to the target
@@ -207,4 +199,43 @@ func (p *Proxy) tunnel(ctx context.Context, nc ssh.NewChannel, target *store.Tar
 	pipes.Wait()
 	ch.Close()
 	up.Close()
+}
+
+// captureGuard decides what an error writing a tunnel's capture means for
+// the bytes not yet carried. Past the capture's ceiling the session ends:
+// what was not captured is not carried. Any other failure (a full disk, a
+// sealer or key failure) is recorded once, and with PAM_REQUIRE_RECORDING set
+// ends the session the same way, as the gateway's other recordings do;
+// without it the tunnel goes on uncaptured, on record. It treated every error
+// but the ceiling as none and carried the bytes regardless.
+type captureGuard struct {
+	p      *Proxy
+	ctx    context.Context
+	actor  string
+	target *store.Target
+	end    func()
+	once   sync.Once
+}
+
+// stop reports whether the tunnel must stop carrying bytes after err.
+func (g *captureGuard) stop(err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, errCaptureFull):
+		g.once.Do(func() {
+			g.p.audit(g.ctx, g.actor, "session.record_limit", fmt.Sprintf("proto:tcp target:%s max_bytes:%d", g.target.Name, g.p.tcpCapMax))
+		})
+		g.end()
+		return true
+	}
+	g.once.Do(func() {
+		g.p.audit(g.ctx, g.actor, "session.record_failed", fmt.Sprintf("proto:tcp target:%s required:%t err:%s", g.target.Name, g.p.requireRec, auditField(err.Error(), 200)))
+		g.p.log.Error("tcp capture failed", "target", g.target.Name, "required", g.p.requireRec, "err", err)
+	})
+	if g.p.requireRec {
+		g.end()
+		return true
+	}
+	return false
 }
