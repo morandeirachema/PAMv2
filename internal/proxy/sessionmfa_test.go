@@ -238,7 +238,7 @@ func TestSessionMFAProxy(t *testing.T) {
 		t.Fatal("bob was prompted for a factor he has not enrolled")
 	}
 	refused(client, "bob with no factor")
-	waitAuditDetail(t, st, "session.denied", "target:web-01 reason:session-mfa-required")
+	waitAuditDetail(t, st, "session.denied", "target:web-01 protocol:ssh reason:session-mfa-required")
 
 	// 5. A ticket for web-01 is the factor: no prompt, one session, then dead.
 	ticket := mintTicket(t, st, "bob", guarded.ID)
@@ -263,7 +263,7 @@ func TestSessionMFAProxy(t *testing.T) {
 		t.Fatalf("dial with another target's ticket: %v", err)
 	}
 	refused(client, "a ticket for another target")
-	waitAuditDetail(t, st, "session.denied", "target:web-01 reason:session-mfa-ticket-target")
+	waitAuditDetail(t, st, "session.denied", "target:web-01 protocol:ssh reason:session-mfa-ticket-target")
 	if c, _, err := dialMFA(t, addr, upstreamUser+"@web-02", other, "unused"); err == nil {
 		c.Close()
 		t.Fatal("a ticket shown to the wrong target must be burned")

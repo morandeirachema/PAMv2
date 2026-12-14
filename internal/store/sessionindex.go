@@ -146,6 +146,20 @@ func SessionChangeOf(ev AuditEvent) SessionChange {
 			return SessionChange{}
 		}
 		c.Kind = ChangeRecord
+	case "session.denied", "access.denied":
+		// The gateway's own refusals of a target (fixed in v0.3.1): the SSH
+		// gateway, which brokers ssh, tcp, winrm and telnet targets, and the
+		// in-portal viewer write session.denied with the target and its
+		// protocol; access.denied is a refused connection only where it
+		// carries a protocol (elsewhere it is a refused request, not a
+		// session). A refusal of an agent's call is its run's, not here.
+		if c.Target == "" || strings.Contains(ev.Detail, "via:agent-broker") || (ev.Action == "access.denied" && proto == "") {
+			return SessionChange{}
+		}
+		c.Kind, c.Protocol = ChangeRefused, proto
+		if c.Protocol == "" {
+			c.Protocol = "ssh" // a row written before the protocol was
+		}
 	case "db.session.denied", "rdp.refused", "vnc.refused":
 		if c.Target == "" {
 			return SessionChange{}

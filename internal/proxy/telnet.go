@@ -35,7 +35,7 @@ import (
 // mandatory live supervision.
 func (p *Proxy) serveTelnet(ctx context.Context, sconn *ssh.ServerConn, chans <-chan ssh.NewChannel, target *store.Target, cred *store.Credential, secret, actor, remote string, observe, breakGlass bool, bounds sessionBounds, rights string) {
 	if !p.telnet {
-		p.audit(ctx, actor, "session.denied", "target:"+target.Name+" reason:telnet-disabled")
+		p.audit(ctx, actor, "session.denied", "target:"+target.Name+" protocol:"+target.Protocol+" reason:telnet-disabled")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: telnet targets are disabled on this server")
 		return
 	}

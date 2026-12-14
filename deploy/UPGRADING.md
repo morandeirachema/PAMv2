@@ -919,3 +919,7 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Migration 0097** adds `users.signin_groups`: the groups a person's latest full sign-in
   asserted, which their personal tokens, row token and SSH keys now carry. It is empty until each
   person signs in again, so until then a token carries the row's groups alone, as before.
+- **Migration 0098** empties the index of sessions and runs, and the first start after it builds
+  it again from the whole trail, so that the SSH gateway's refusals, which it never counted, are
+  in `GET /api/history?outcome=refused`. On a long trail that start takes longer, as the first
+  start after 0093 did. `session.denied` rows that name a target now carry `protocol:` too.

@@ -444,7 +444,7 @@ func (s *Server) superviseSession(ctx context.Context, actor, target, protocol, 
 		return cctx, cancel, "", nil
 	}
 	if !s.sessions.AllowNew(actor) {
-		s.auditAs(ctx, actor, "session.denied", "target:"+target+" reason:session-limit")
+		s.auditAs(ctx, actor, "session.denied", "target:"+target+" protocol:"+protocol+" reason:session-limit")
 		return ctx, func() {}, "", errSessionLimit
 	}
 	// The id is minted here and rides the returned context, so everything the

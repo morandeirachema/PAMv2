@@ -1404,29 +1404,29 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 		rejectAll(chans, ssh.Prohibited, "PAMv2: "+res.reason)
 	case gateProtocolAllowed:
 		p.log.Warn("session denied: protocol not allowed", "actor", actor, "target", res.target.Name, "protocol", res.target.Protocol)
-		p.audit(ctx, actor, "access.denied", "target:"+res.target.Name+" reason:protocol-not-allowed")
+		p.audit(ctx, actor, "access.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:protocol-not-allowed")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: this protocol is not allowed by policy")
 	case gateTargetGrants:
 		// admit logged "target grants lookup failed"; fail closed on the wire.
 		rejectAll(chans, ssh.Prohibited, "PAMv2: authorization check failed")
 	case gateTargetPolicy:
 		p.log.Warn("session denied: target policy", "actor", actor, "target", res.target.Name, "remote", remote)
-		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:target-policy")
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:target-policy")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: not authorized for this target")
 	case gateTerminalTarget:
 		p.log.Warn("session denied: terminal token for another target", "actor", actor, "target", res.target.Name, "remote", remote)
-		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:terminal-token-target")
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:terminal-token-target")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: this terminal token was minted for a different target")
 	case gateSessionMFACheck:
 		// admit logged the policy-lookup or ticket-spend error; fail closed.
 		rejectAll(chans, ssh.Prohibited, "PAMv2: authorization check failed")
 	case gateSessionMFA:
 		p.log.Warn("session denied: per-session MFA", "actor", actor, "target", res.target.Name, "reason", res.reason, "remote", remote)
-		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:"+res.reason)
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:"+res.reason)
 		rejectAll(chans, ssh.Prohibited, sessionMFARefusal(res.reason, true))
 	case gateConnectReason:
 		p.log.Warn("session denied: justification required", "actor", actor, "target", res.target.Name, "remote", remote)
-		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:"+res.reason)
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:"+res.reason)
 		rejectAll(chans, ssh.Prohibited, "PAMv2: this target requires a justification; connect with an interactive client and answer the prompt")
 	case gateApprovalPolicy, gateApprovalClaim:
 		// admit logged the specific approval error; fail closed on the wire.
@@ -1447,11 +1447,11 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 		rejectAll(chans, ssh.Prohibited, "PAMv2: vendor access requires an approved, in-window contract grant")
 	case gateProtocolProxyable:
 		p.log.Warn("session denied: protocol not proxyable", "actor", actor, "target", res.target.Name, "protocol", res.target.Protocol)
-		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:protocol-not-proxyable")
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:protocol-not-proxyable")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: this target's protocol is not available through the proxy")
 	case gateSessionLimit:
 		p.log.Warn("session denied: concurrent-session limit", "actor", actor, "target", res.target.Name)
-		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:session-limit")
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:session-limit")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: too many concurrent sessions")
 	case gateAudit:
 		// admit's fail-closed session.start write did not land; refuse unaudited.
@@ -2255,7 +2255,7 @@ func answerJoinRequests(in <-chan *ssh.Request, done <-chan struct{}) {
 func (p *Proxy) serveWinRM(ctx context.Context, sconn *ssh.ServerConn, chans <-chan ssh.NewChannel, target *store.Target, cred *store.Credential, secret, actor, remote string, observe bool, bounds sessionBounds, rs *restrict.Set) {
 	if target.Protocol != "winrm" || p.winrm == nil {
 		p.log.Warn("session denied: protocol not proxyable", "actor", actor, "target", target.Name, "protocol", target.Protocol)
-		p.audit(ctx, actor, "session.denied", "target:"+target.Name+" reason:protocol-not-proxyable")
+		p.audit(ctx, actor, "session.denied", "target:"+target.Name+" protocol:"+target.Protocol+" reason:protocol-not-proxyable")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: this target's protocol is not available through the proxy")
 		return
 	}

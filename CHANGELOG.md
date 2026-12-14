@@ -59,6 +59,11 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
   ended a `tcp` tunnel; any other write error (a full disk, a sealing failure) was ignored and the
   bytes carried with nothing captured, even with `PAM_REQUIRE_RECORDING`. Such a failure is now
   `session.record_failed proto:tcp`, once, and ends the session when recording is required.
+- **The history search lists refused gateway connections.** The index of sessions counted the
+  database proxies' and the viewer's refusals but not the SSH gateway's (`session.denied`), so
+  `GET /api/history?outcome=refused` never showed a refused `ssh`, `tcp`, `winrm` or `telnet`
+  target. They are counted now, with the target's protocol, which those rows carry; **migration
+  0098** rebuilds the index from the trail at the next start.
 
 ## [0.3.0] - 2026-12-13
 

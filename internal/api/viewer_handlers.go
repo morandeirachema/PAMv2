@@ -383,7 +383,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 	// PostgreSQL proxies do — otherwise a connect-capable user could open unbounded
 	// memory-heavy RDP sessions past PAM_MAX_SESSIONS_PER_USER / _TOTAL.
 	if s.sessions != nil && !s.sessions.AllowNew(principal.Name) {
-		s.audit(withPrincipal(r.Context(), principal), "session.denied", "target:"+target.Name+" reason:session-limit")
+		s.audit(withPrincipal(r.Context(), principal), "session.denied", "target:"+target.Name+" protocol:"+target.Protocol+" reason:session-limit")
 		writeError(w, http.StatusTooManyRequests, "session limit reached")
 		return
 	}

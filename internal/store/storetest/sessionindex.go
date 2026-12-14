@@ -64,6 +64,28 @@ func sessionIndexContract(t *testing.T, st store.Store) {
 		runs[0].Outcome != store.OutcomeDenied || runs[0].Protocol != "mcp" {
 		t.Fatalf("the agent's run: %+v", runs)
 	}
+	// The gateway's refusals of a target (fixed in v0.3.1): session.denied
+	// names the target and its protocol (ssh before it did); access.denied
+	// is a refused connection only with a protocol; a refusal with no
+	// target, or of an agent's call, is no session.
+	gate := "idx-gate-" + stamp
+	put(gate, "session.denied", "target:idx-plc protocol:tcp reason:no-grant", "")
+	put(gate, "session.denied", "target:idx-old reason:target-policy", "")
+	put(gate, "session.denied", "login:root@idx-web reason:source-ip-not-allowed", "")
+	put(gate, "session.denied", "target:idx-web protocol:ssh reason:justification-required via:agent-broker", "")
+	put(gate, "access.denied", "target:idx-web reason:approval-required", "")
+	put(gate, "access.denied", "target:idx-win protocol:winrm reason:protocol-not-allowed", "")
+	refused := search(store.SessionQuery{Actor: gate})
+	got := []string{}
+	for _, r := range refused {
+		if r.Outcome != store.OutcomeRefused || r.Kind != store.SessionKindPerson {
+			t.Fatalf("a gateway refusal: %+v", r)
+		}
+		got = append(got, r.Target+"/"+r.Protocol)
+	}
+	if strings.Join(got, ",") != "idx-win/winrm,idx-old/ssh,idx-plc/tcp" {
+		t.Fatalf("the gateway's refusals: %v", got)
+	}
 	yes := true
 	for name, c := range map[string]struct {
 		q    store.SessionQuery

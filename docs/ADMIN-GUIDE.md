@@ -4482,7 +4482,9 @@ the syslog APP-NAME is `PAMv1`, and an OCSF event's `metadata.product` is
 **Searching what happened** (PAMv2's Phase 17). People's sessions and AI agents' runs
 are kept in one index as the trail is written: who, target, protocol, when it started and
 ended, its outcome (`open`, `ended`, `refused` for a person; `executed`, `denied`, `failed`
-for a run) and whether a recording exists. Search it in the console (menu **49**, *Work with
+for a run) and whether a recording exists. A refusal is every door's: the SSH gateway's for
+an `ssh`, `tcp`, `winrm` or `telnet` target, the database proxies', the viewer's (since
+v0.3.1 the gateway's are counted too). Search it in the console (menu **49**, *Work with
 what happened*) or the API, newest first, in pages:
 
 ```bash
@@ -6441,7 +6443,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required. |
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required; the history search counts the SSH gateway's refusals. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |
