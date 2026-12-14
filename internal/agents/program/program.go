@@ -56,6 +56,39 @@ import (
 // capped at 1 MiB, so only a slow sender is cut), idle keep-alives dropped
 // after two minutes. No WriteTimeout on purpose: a brokered call may run for
 // minutes (the broker's execution ceiling) before its response is written.
+// doorTLS is the agents' door's TLS: the server's certificate and HTTP/2, and
+// a client certificate asked for at each handshake only while an issuer takes
+// X.509-SVIDs (PAMv2's Phase 19), so a reloaded issuers file decides the next
+// one. Requested, never required, and verified by the bundle in agentAuth: the
+// handshake proves the key. crypto/tls uses what GetConfigForClient returns in
+// place of the server's configuration, so that is a clone of it, certificate
+// and protocols included, never a fresh one.
+func doorTLS(certFile, keyFile string, acceptsX509 func() bool) (*tls.Config, error) {
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("agents' door TLS: %w", err)
+	}
+	base := fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}})
+	door := base.Clone()
+	door.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		c := base.Clone()
+		if acceptsX509() {
+			c.ClientAuth = tls.RequestClientCert
+		}
+		return c, nil
+	}
+	return door, nil
+}
+
+// certFileFor is the file ListenAndServeTLS loads for s: none when s's
+// TLSConfig already carries its certificate.
+func certFileFor(s *http.Server, file string) string {
+	if s.TLSConfig != nil && len(s.TLSConfig.Certificates) > 0 {
+		return ""
+	}
+	return file
+}
+
 func newHTTPServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 }
@@ -750,23 +783,24 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	// listener's; this one is the agents' door.
 	o.Mount(srv.Handler())
 	httpSrv := newHTTPServer(cfg.ListenAddr, srv.MCPHandler())
-	// The agents' door asks a client for a certificate only while an issuer
-	// takes X.509-SVIDs (PAMv2's Phase 19), read at each handshake, so a
-	// reloaded issuers file decides the next one. Requested, never required,
-	// and verified by the bundle in agentAuth: the handshake proves the key.
-	httpSrv.TLSConfig = fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-		c := fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12})
-		if v := issuerSet.Load(); v != nil && v.AcceptsX509() {
-			c.ClientAuth = tls.RequestClientCert
+	if cfg.TLSEnabled() {
+		tc, err := doorTLS(cfg.TLSCert, cfg.TLSKey, func() bool {
+			v := issuerSet.Load()
+			return v != nil && v.AcceptsX509()
+		})
+		if err != nil {
+			return err
 		}
-		return c, nil
-	}})
+		httpSrv.TLSConfig = tc
+	}
 	errc := make(chan error, 2)
 	serve := func(name string, s *http.Server) {
 		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())
 		var err error
 		if cfg.TLSEnabled() {
-			err = s.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+			// Each server's TLSConfig carries its certificate (doorTLS for
+			// the agents' door), so nothing is loaded twice.
+			err = s.ListenAndServeTLS(certFileFor(s, cfg.TLSCert), certFileFor(s, cfg.TLSKey))
 		} else {
 			err = s.ListenAndServe()
 		}
@@ -778,6 +812,9 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	var mcpSrv *http.Server
 	if cfg.MCPEnabled() && cfg.MCPAddr != "" {
 		mcpSrv = newHTTPServer(cfg.MCPAddr, srv.MCPHandler())
+		if httpSrv.TLSConfig != nil {
+			mcpSrv.TLSConfig = httpSrv.TLSConfig.Clone() // the same door
+		}
 		go serve("mcp", mcpSrv)
 	}
 
