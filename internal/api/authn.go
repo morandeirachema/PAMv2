@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
@@ -366,6 +367,25 @@ func (s *Server) identityStopped(ctx context.Context, name string) (string, erro
 	return "", nil
 }
 
+// recordSignInGroups stores the groups p's sign-in asserted on p's row, when
+// there is one (a directory identity with no row keeps no token or key).
+func (s *Server) recordSignInGroups(ctx context.Context, p *auth.Principal) error {
+	rows, err := s.store.ListUsersNamed(ctx, p.Name)
+	if err != nil {
+		return err
+	}
+	groups := auth.CanonicalGroups(p.Groups)
+	for i := range rows {
+		if auth.CanonicalName(rows[i].Username) != auth.CanonicalName(p.Name) || slices.Equal(auth.CanonicalGroups(rows[i].SignInGroups), groups) {
+			continue
+		}
+		if err := s.store.SetUserSignInGroups(ctx, rows[i].ID, groups); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Server) issueSession(ctx context.Context, p *auth.Principal, scope string) (string, store.Session, error) {
 	return s.issueSessionTTL(ctx, p, scope, s.loginLifetime())
 }
@@ -406,6 +426,17 @@ func (s *Server) issueSessionWith(ctx context.Context, p *auth.Principal, scope 
 	if reason != "" {
 		s.auditAs(ctx, p.Name, "login.failed", "reason:"+reason)
 		return "", store.Session{}, errIdentityLocked
+	}
+	// A full sign-in records on the person's row the groups it asserted
+	// (fixed in v0.3.1), so that what proves who they are without signing in
+	// again, a personal token or a registered SSH key, carries them too: a
+	// rule that denies a directory group holds there as it does here. Every
+	// full sign-in replaces them, so a membership the directory removed goes
+	// at the next one. Recorded before the session exists, or no session.
+	if scope == "" {
+		if err := s.recordSignInGroups(ctx, p); err != nil {
+			return "", store.Session{}, err
+		}
 	}
 	token, err := generateToken()
 	if err != nil {

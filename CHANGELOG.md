@@ -41,6 +41,12 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
   write to the new target, so `manage_credentials` and a grant on a target of one's own carried a
   production account onto it, opened there under one's own grants. The caller must now reach the
   account at every target holding it and at its home; naming a home asks the same.
+- **A token carries its owner's directory groups.** A personal token, a row's own token and a
+  registered SSH key carried only the groups on the person's row, so a rule naming a group a
+  directory or a provider asserts at sign-in did not hold for them: a deny could be escaped by
+  making a token. Each full sign-in now records the groups it asserted on the row
+  (`users.signin_groups`, **migration 0097**), which those carry; directory reconciliation
+  replaces them with what the directory reports.
 
 ## [0.3.0] - 2026-12-13
 

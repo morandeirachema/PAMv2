@@ -906,3 +906,16 @@ was in a release; a deployment that ran `main` in between should read this.
   `read_audit`; `GET /api/audit` takes `actor`, `action`, `since`, `until` and `before_id`, and
   without any of them answers as before.
 
+## v0.3.1: the review of Phases 17 to 22
+
+- **`PAM_CLIENT_CERT_HEADER` now needs `PAM_CLIENT_CERT_PROXIES`**: the addresses (IPs, CIDR
+  prefixes) of the proxies that may set it. A deployment that forwards a certificate in a header
+  must add it, or the server refuses to start; the header is read from no other TCP peer.
+- **`PAM_CLIENT_CRL_FILE` holds one CRL per client CA.** With several CAs in
+  `PAM_CLIENT_CA_FILE`, put each CA's CRL in the file, one PEM block after another: a certificate
+  whose issuer has no CRL there is now refused.
+- **A sign-in by certificate makes no personal token** (`409`), and what it makes (an extension
+  token, say) ends with the certificate.
+- **Migration 0097** adds `users.signin_groups`: the groups a person's latest full sign-in
+  asserted, which their personal tokens, row token and SSH keys now carry. It is empty until each
+  person signs in again, so until then a token carries the row's groups alone, as before.

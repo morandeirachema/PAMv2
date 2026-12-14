@@ -47,6 +47,13 @@ func (s *Server) reconcileIdentities(w http.ResponseWriter, r *http.Request) {
 			results = append(results, identityResult{Username: u.Username, Status: "not_in_directory"})
 		case enabled:
 			results = append(results, identityResult{Username: u.Username, Status: "active"})
+			// The groups the person's last sign-in asserted, which their
+			// personal tokens and SSH keys carry (v0.3.1), follow the
+			// directory here as a live sign-in's do: what it reports now
+			// replaces them. Uncertainty changes nothing.
+			if !dryRun {
+				s.reconcileSignInGroups(r.Context(), u)
+			}
 		default: // exists but disabled → revoke
 			res := identityResult{Username: u.Username, Status: "disabled"}
 			revoked++
@@ -121,6 +128,26 @@ func (s *Server) reconcileSessions(ctx context.Context, dryRun bool) (revoked, c
 		s.killUserSessions(ctx, sess.Username, "directory-disabled")
 	}
 	return revoked, checked
+}
+
+// reconcileSignInGroups replaces u's recorded sign-in groups with what the
+// directory reports now, when they differ and it can say.
+func (s *Server) reconcileSignInGroups(ctx context.Context, u store.User) {
+	dg, ok := s.rt().directory.(auth.DirectoryGroups)
+	if !ok || len(u.SignInGroups) == 0 {
+		return
+	}
+	now, found, err := dg.UserGroups(ctx, u.Username)
+	if err != nil || !found {
+		return
+	}
+	now = auth.CanonicalGroups(now)
+	if slices.Equal(now, auth.CanonicalGroups(u.SignInGroups)) {
+		return
+	}
+	if err := s.store.SetUserSignInGroups(ctx, u.ID, now); err == nil {
+		s.audit(ctx, "user.signin_groups_changed", "user:"+u.Username+" reason:directory-groups-changed groups:"+auditField(strings.Join(now, ";"), 512))
+	}
 }
 
 // groupsLeft is the groups username's live sign-ins assert that the directory

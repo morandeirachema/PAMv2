@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -155,5 +156,66 @@ func TestAGroupGrantFollowsTheDirectory(t *testing.T) {
 	// An agent is in no group, whatever its name.
 	if got := auth.SubjectMatches(&auth.Principal{Name: "cn=dbas,ou=groups,dc=corp", Role: auth.RoleAgent, Groups: []string{"cn=dbas,ou=groups,dc=corp"}}, store.GrantSubjectGroup, "cn=dbas,ou=groups,dc=corp"); got {
 		t.Fatal("a grant to a group matched an agent")
+	}
+}
+
+// TestATokenCarriesItsOwnersSignInGroups (fixed in v0.3.1): a personal token
+// proves who its owner is without a sign-in to assert their directory groups,
+// so it carried only their row's, and a rule naming a directory group did
+// not hold for it: a deny could be escaped by making a token. Each full
+// sign-in now records the groups it asserted on the row, the token carries
+// them, and reconciliation replaces them with what the directory reports.
+func TestATokenCarriesItsOwnersSignInGroups(t *testing.T) {
+	dir := &directoryWithGroups{groups: map[string][]string{}}
+	srv, st := newTestServerOpts(t, dir, api.Options{Directory: dir})
+	ctx := context.Background()
+	if code, d := do(t, srv, http.MethodPost, "/api/profiles", testAPIKey, map[string]any{"name": "revealer", "capabilities": []string{"reveal_secret", "read_inventory"}}); code != http.StatusCreated {
+		t.Fatalf("profile: %d %s", code, d)
+	}
+	if err := st.CreateUser(ctx, &store.User{Username: "dana", Role: "revealer", TokenHash: "unused-dana", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	code, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{"name": "db-01", "host": "10.0.0.5", "port": 22, "os_type": "linux", "protocol": "ssh"})
+	if code != http.StatusCreated {
+		t.Fatalf("target: %d %s", code, td)
+	}
+	tid := int64(jsonMap(t, td)["id"].(float64))
+	_, cd := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": tid, "username": "root", "secret": "pw"})
+	cid := int64(jsonMap(t, cd)["id"].(float64))
+	if code, d := do(t, srv, http.MethodPost, "/api/targets/"+itoa(tid)+"/grants", testAPIKey, map[string]any{"subject_type": "group", "subject": "CN=DBAs,DC=corp"}); code != http.StatusCreated {
+		t.Fatalf("group grant: %d %s", code, d)
+	}
+
+	dir.set("dana", "CN=DBAs,DC=corp")
+	code, body := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "dana", "password": "pw"})
+	if code != http.StatusOK && code != http.StatusCreated {
+		t.Fatalf("dana signs in: %d %s", code, body)
+	}
+	session := jsonMap(t, body)["token"].(string)
+	rows, _ := st.ListUsersNamed(ctx, "dana")
+	if len(rows) != 1 || strings.Join(rows[0].SignInGroups, ",") != "cn=dbas,dc=corp" {
+		t.Fatalf("the sign-in's groups are not on the row: %+v", rows)
+	}
+	code, made := do(t, srv, http.MethodPost, "/api/me/tokens", session, map[string]any{"name": "laptop", "expires_in_days": 30})
+	if code != http.StatusCreated {
+		t.Fatalf("dana's token: %d %s", code, made)
+	}
+	personal := jsonMap(t, made)["token"].(string)
+	reveal := func() int {
+		code, _ := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/reveal", cid), personal, nil)
+		return code
+	}
+	if code := reveal(); code != http.StatusOK {
+		t.Fatalf("the token of a person in the group: %d, want 200", code)
+	}
+
+	// The directory takes the group away; reconciliation carries it to the
+	// row, and the token stops reaching what the group did.
+	dir.set("dana", "CN=Everyone,DC=corp")
+	if code, d := do(t, srv, http.MethodPost, "/api/identity/reconcile", testAPIKey, nil); code != http.StatusOK {
+		t.Fatalf("reconcile: %d %s", code, d)
+	}
+	if code := reveal(); code != http.StatusForbidden {
+		t.Fatalf("the token after the directory took the group: %d, want 403", code)
 	}
 }

@@ -1017,6 +1017,13 @@ type User struct {
 	// `approvers:` against (PAMv2's Phase 4); the server decides nothing on
 	// them.
 	Groups []string `json:"groups,omitempty"`
+	// SignInGroups are the groups this person's latest full sign-in asserted
+	// (a directory's memberships, an OIDC or SAML groups claim; fixed in
+	// v0.3.1), kept so that what proves who they are without signing in
+	// again, a personal token or a registered SSH key, carries them too: a
+	// rule that denies a directory group holds there as it does for the
+	// sign-in. Replaced at each full sign-in.
+	SignInGroups []string `json:"signin_groups,omitempty"`
 	// LockedReason, when non-empty, is an administrator's lock on this
 	// identity (Phase 242): its token does not resolve, a login session
 	// minted for it does not resolve, no new session is issued, a Slack
@@ -2376,6 +2383,9 @@ type UserStore interface {
 	// LockedUntil); ErrNotFound if absent. until is stored only with a
 	// non-empty reason.
 	SetUserLock(ctx context.Context, id int64, reason string, until *time.Time) error
+	// SetUserSignInGroups replaces the groups a user's latest full sign-in
+	// asserted (User.SignInGroups, fixed in v0.3.1); ErrNotFound if absent.
+	SetUserSignInGroups(ctx context.Context, id int64, groups []string) error
 	// RotateUserToken replaces a user's access-token hash and its expiry
 	// (Phase 242); ErrNotFound if absent, ErrConflict if another user already
 	// holds the same hash.

@@ -3238,7 +3238,11 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/7/gr
   administrator or SCIM sets) and the ones their sign-in asserted: a directory's `memberOf`
   (LDAP and Active Directory), the groups claim of Entra ID, of an OIDC provider or of a SAML
   assertion. A sign-in's groups are kept with its session and read at every use, at every door:
-  the console, the API, the SSH and database proxies, the reach and review reports.
+  the console, the API, the SSH and database proxies, the reach and review reports. Each full
+  sign-in also records them on the person's row (`signin_groups`, since v0.3.1), so a personal
+  token, the row's own token and a registered SSH key, which prove who the person is without a
+  sign-in, carry them too: a rule that denies a directory group holds there as well. They are
+  replaced at every full sign-in and by `POST /api/identity/reconcile`.
 - **One spelling.** A group is stored and compared lower-case without surrounding spaces, as a
   person's name is since Phase 9: `CN=DBAs,OU=Groups,…` and `cn=dbas,ou=groups,…` are one group.
   Name the group as the source asserts it (a full distinguished name for a directory, the name
@@ -6434,7 +6438,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is. |
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |

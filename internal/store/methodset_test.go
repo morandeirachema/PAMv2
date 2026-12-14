@@ -129,9 +129,11 @@ import (
 // AuditStore.QueryAudit (1): the audit list filtered and paged; and
 // TrailStore.ChainAnchor, LastChainBefore and CutTrail (3): retention behind
 // a signed anchor. Phase 18 added SharedAccountStore (7): one account,
-// vaulted once, attached to many targets.
+// vaulted once, attached to many targets. v0.3.1 added
+// UserStore.SetUserSignInGroups (1): the groups a person's latest sign-in
+// asserted, which a personal token or an SSH key carries.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 297
+	const want = 298
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

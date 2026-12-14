@@ -2150,6 +2150,20 @@ func (m *Memstore) SetUserLock(_ context.Context, id int64, reason string, until
 	return nil
 }
 
+// SetUserSignInGroups replaces the groups a user's latest full sign-in
+// asserted (fixed in v0.3.1).
+func (m *Memstore) SetUserSignInGroups(_ context.Context, id int64, groups []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	u.SignInGroups = append([]string(nil), groups...)
+	m.users[id] = u
+	return nil
+}
+
 // RotateUserToken replaces a user's token hash and expiry (Phase 242).
 func (m *Memstore) RotateUserToken(_ context.Context, id int64, tokenHashHex string, expiresAt *time.Time) error {
 	m.mu.Lock()

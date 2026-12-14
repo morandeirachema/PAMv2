@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.0.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -298,7 +298,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 56 tables, 96 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
+| **Database** | PostgreSQL, 56 tables, 97 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
@@ -366,6 +366,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | v0.3.1: 97 migrations of the server's (`users.signin_groups`, 0097, the groups a person's latest sign-in asserted, which a token and an SSH key carry). |
 | 2026-12-10 | Phase 13: one risk engine; 28 of the agent broker's packages. |
 | 2026-12-13 | Phase 22: one source, two builds: the standard one and the FIPS one (the Go Cryptographic Module v1.0.0, enforcing), one stored format and one cipher profile for both ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 19: 96 migrations of the server's (`sessions.cert_sha256`, 0096) and 48 of the agent broker's (`parked_calls.proof`, 0058). |

@@ -2158,8 +2158,27 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if err := st.CreateUser(ctx, grouped); err != nil {
 		t.Fatalf("CreateUser with groups: %v", err)
 	}
-	if got, err := st.GetUserByTokenHash(ctx, "tokhash-grouped"); err != nil || len(got.Groups) != 2 || got.Groups[0] != "sre" || got.Groups[1] != "dba" {
+	if got, err := st.GetUserByTokenHash(ctx, "tokhash-grouped"); err != nil || len(got.Groups) != 2 || got.Groups[0] != "sre" || got.Groups[1] != "dba" || len(got.SignInGroups) != 0 {
 		t.Fatalf("groups did not round-trip: %+v %v", got, err)
+	}
+	// The groups a sign-in asserted (v0.3.1) are replaced whole, beside the
+	// row's own, which they leave alone; an absent user is ErrNotFound.
+	for _, want := range [][]string{{"contractors", "eu"}, {"eu"}, nil} {
+		if err := st.SetUserSignInGroups(ctx, grouped.ID, want); err != nil {
+			t.Fatalf("SetUserSignInGroups(%v): %v", want, err)
+		}
+		got, err := st.GetUser(ctx, grouped.ID)
+		if err != nil || len(got.SignInGroups) != len(want) || len(got.Groups) != 2 {
+			t.Fatalf("sign-in groups %v read back %+v %v", want, got, err)
+		}
+		for i := range want {
+			if got.SignInGroups[i] != want[i] {
+				t.Fatalf("sign-in groups %v read back %v", want, got.SignInGroups)
+			}
+		}
+	}
+	if err := st.SetUserSignInGroups(ctx, 1<<40, []string{"x"}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("SetUserSignInGroups on no user: %v", err)
 	}
 	if err := st.DeleteUser(ctx, grouped.ID); err != nil {
 		t.Fatalf("DeleteUser: %v", err)

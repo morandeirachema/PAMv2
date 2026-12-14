@@ -1149,7 +1149,9 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 			if perr == nil {
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
-				p.Groups = CanonicalGroups(u.Groups)
+				// The row's groups and its latest sign-in's (v0.3.1): a
+				// token proves who they are without a sign-in to assert them.
+				p.Groups = CanonicalGroups(u.Groups, u.SignInGroups)
 				if u.TokenExpiresAt != nil {
 					at := *u.TokenExpiresAt
 					p.KeyExpiresAt = &at

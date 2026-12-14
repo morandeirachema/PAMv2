@@ -175,6 +175,7 @@ flowchart LR
   n_auth --> n_oidc
   n_auth --> n_radius
   n_auth --> n_store
+  n_config --> n_clientcert
   n_config --> n_fips
   n_conjur --> n_logging
   n_endpointagent --> n_fips
@@ -799,6 +800,7 @@ erDiagram
     string SlackUserID
     string Manager
     arr_string Groups
+    arr_string SignInGroups
     string LockedReason
     ptr_time_Time LockedUntil
     ptr_time_Time TokenExpiresAt
