@@ -1463,6 +1463,10 @@ func run() error {
 		}
 		log.Info("client certificates sign people in", "crl", cfg.ClientCRLFile != "", "name", cfg.ClientCertName, "second_factor", cfg.ClientCertMFA, "header", cfg.ClientCertHeader != "")
 	}
+	clientCertProxies, err := clientcert.ParseProxies(cfg.ClientCertProxies) // checked by config.Load
+	if err != nil {
+		return err
+	}
 	handler, err := api.New(st, v, resolver, authn, api.Options{
 		Sessions:                sessions,
 		Live:                    liveHub,
@@ -1572,6 +1576,7 @@ func run() error {
 		DeviceHeader:              cfg.DeviceHeader,
 		ClientCert:                clientCert,
 		ClientCertHeader:          cfg.ClientCertHeader,
+		ClientCertProxies:         clientCertProxies,
 		ClientCertMFA:             cfg.ClientCertMFA,
 		Analytics:                 analyticsEngine,
 		AnalyticsWindow:           cfg.AnalyticsWindow,
@@ -1957,7 +1962,7 @@ func takeShared(a *agentconfig.Config, s *config.Config) {
 	a.SSHKnownHosts, a.TLSCert, a.TLSKey = s.SSHKnownHosts, s.TLSCert, s.TLSKey
 	a.TrustedProxyHops, a.UserTokenTTL = s.TrustedProxyHops, s.UserTokenTTL
 	a.AlertWebhookSecret, a.APIKeyMode = s.AlertWebhookSecret, s.APIKeyMode
-	a.ClientCertHeader = s.ClientCertHeader // PAMv2's Phase 19
+	a.ClientCertHeader, a.ClientCertProxies = s.ClientCertHeader, s.ClientCertProxies // PAMv2's Phase 19
 }
 
 // serveProxy runs one session listener until ctx ends, closing done when it

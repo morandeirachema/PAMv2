@@ -29,7 +29,7 @@ var errNoCertificateSignIn = errors.New("certificate sign-in is not configured")
 // presentedCertificate is the request's certificate chain and where it came
 // from: the TLS connection, or the trusted proxy's header.
 func (s *Server) presentedCertificate(r *http.Request) ([]*x509.Certificate, string) {
-	return clientcert.FromRequest(r, s.clientCertHeader, s.trustedProxyHops > 0)
+	return clientcert.FromRequest(r, s.clientCertHeader, s.clientCertProxies)
 }
 
 // CertificateStill reports whether the request presents the certificate with

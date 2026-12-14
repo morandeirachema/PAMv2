@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.0.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -165,7 +165,7 @@ a missing required variable stops the server with a message naming the variable.
 | `PAM_AGENT_BROKER_LISTEN_ADDR` (with the server) | `:8081` | Read by `pam-server`, not here (since PAMv2's Phase 7 it serves `/mcp` alone; this program's console and API are `pam-server`'s `/agents/`): with this program's settings (and `PAM_POLICY_FILE`) in the server's environment, the server runs this program in its own process and it listens there instead of `PAM_LISTEN_ADDR`, which is the server's. There the inventory is the server's (PAMv2's Phase 5): this program's targets, credentials and grants are the server's rows, moved there at its first start on PostgreSQL; who reaches a target is the server's answer (a grant to the agent, subject type `agent`, or to the `agent` role); `ssh_exec` and `winrm_exec` run through the server's own agent tools; every other tool opens only what the server's gates admit, inside this program's policy and approvals. The server's own broker gave way to this program: its agents' keys join this program's. `pam-broker` alone refuses a database whose inventory moved (`deploy/UPGRADING.md` at the repository's root) |
 | `PAM_USER_TOKEN_TTL_HOURS` | `0` | How long a person's token works from when it is issued or rotated, as in the server; 0 = never expires |
 | `PAM_DEVICE_HEADER` | unset | The header your reverse proxy sets to the client certificate's fingerprint, as in the server: a person whose record binds a device is refused from any other. A person's IP allowlist is always checked |
-| `PAM_CLIENT_CERT_HEADER` | unset | The header a TLS-terminating proxy forwards an agent's X.509-SVID in (URL-escaped PEM, PAMv2's Phase 19), read only with `PAM_TRUSTED_PROXY_HOPS` above 0. A person's console sign-in by certificate is the server's (`PAM_CLIENT_CA_FILE`), and holds here at every request as it does there. |
+| `PAM_CLIENT_CERT_HEADER` | unset | The header a TLS-terminating proxy forwards an agent's X.509-SVID in (URL-escaped PEM, PAMv2's Phase 19), read only from a TCP peer in `PAM_CLIENT_CERT_PROXIES` (the proxies' addresses and CIDR prefixes, a setting of the server's). A person's console sign-in by certificate is the server's (`PAM_CLIENT_CA_FILE`), and holds here at every request as it does there. |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
@@ -739,7 +739,7 @@ key, so every row of the call says `proof:mtls`, and policy reads `caller.proof`
 (`caller.identity_kind` is `x509`): a rule can keep a tool for workloads that hold their key.
 The door asks a client for a certificate only while some issuer is declared `x509`, read at
 each handshake; it needs `PAM_TLS_CERT`/`PAM_TLS_KEY`, or, behind a proxy that terminates
-TLS, `PAM_CLIENT_CERT_HEADER` with `PAM_TRUSTED_PROXY_HOPS` above 0.
+TLS, `PAM_CLIENT_CERT_HEADER`, read only from the proxies `PAM_CLIENT_CERT_PROXIES` names.
 
 Then bind the agent. It gets no key; the response carries none:
 
@@ -3824,6 +3824,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |
 | 2026-12-13 | PAMv2's Phase 20: the credentials the agents' door opens are in the server's escrow export; this program's own sealed state is not. |
 | 2026-12-13 | PAMv2's Phase 19: an X.509-SVID at the door (`spiffe: {x509: true}`, `proof:mtls`, `caller.proof: mtls`, `caller.identity_kind: x509`), `PAM_CLIENT_CERT_HEADER`; a person's certificate sign-in holds at this console at every request. |
 | 2026-12-13 | PAMv2's Phase 16: a rule's `approvers:` is read in one spelling (lower-case, no surrounding spaces), as a person's groups are. |

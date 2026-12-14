@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixes after v0.3.0: the review of Phases 17 to 22 (2026-12-14)
+
+A review of what v0.3.0 shipped found these; each is fixed with a test that fails without it.
+
+- **The agents' door completes a TLS handshake again.** Phase 19's per-connection TLS
+  configuration had no certificate, so with `PAM_TLS_CERT` set every handshake on `/mcp` failed.
+  It is now a clone of the door's, the certificate and HTTP/2 included; the second listener,
+  `PAM_MCP_ADDR`, has the same TLS and cipher profile.
+- **`-rotate-kek` re-wraps a shared account's kept versions.** A shared account rotated with
+  `PAM_SECRET_VERSIONS` set keeps its old envelope under the account's AAD; the walk opened it
+  under the credential's and aborted. Each version is opened under the AAD it was sealed with.
+- **A forwarded certificate is believed only from the proxy.** `PAM_CLIENT_CERT_HEADER` was read
+  whenever `PAM_TRUSTED_PROXY_HOPS` was above 0, so anyone holding a copy of a person's public
+  certificate, or of an agent's X.509-SVID, could present it in the header. It is now read only
+  from a TCP peer in **`PAM_CLIENT_CERT_PROXIES`** (addresses and CIDR prefixes), which the
+  header requires.
+
 ## [0.3.0] - 2026-12-13
 
 PAMv2's fourth release: Phases 16 to 22, the seven rows of the comparison that had no phase.

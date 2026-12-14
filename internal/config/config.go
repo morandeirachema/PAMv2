@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/fips"
 	"net"
 	"net/url"
@@ -393,12 +394,15 @@ type Config struct {
 	// names the person: cn (default), email or dns. ClientCertMFA makes the
 	// certificate the second factor too. ClientCertHeader names the header a
 	// TLS-terminating proxy forwards the certificate in (URL-escaped PEM),
-	// read only with PAM_TRUSTED_PROXY_HOPS above 0.
-	ClientCAFile     string
-	ClientCRLFile    string
-	ClientCertName   string
-	ClientCertMFA    bool
-	ClientCertHeader string
+	// read only from a TCP peer in ClientCertProxies (PAM_CLIENT_CERT_PROXIES,
+	// addresses and CIDR prefixes): a header proves no key, so only the proxy
+	// that verified the handshake may set it.
+	ClientCAFile      string
+	ClientCRLFile     string
+	ClientCertName    string
+	ClientCertMFA     bool
+	ClientCertHeader  string
+	ClientCertProxies string
 	// The escrow export (PAMv2's Phase 20). EscrowRecipientFile is the PEM
 	// public key (RSA, 3072 bits or more) every export is sealed to; set, an
 	// export is written to EscrowDir (a WORM mount) every
@@ -919,6 +923,7 @@ func Load() (*Config, error) {
 		ClientCertName:          os.Getenv("PAM_CLIENT_CERT_NAME"),
 		ClientCertMFA:           boolean("PAM_CLIENT_CERT_MFA", false),
 		ClientCertHeader:        sharedSetting("PAM_CLIENT_CERT_HEADER", ""),
+		ClientCertProxies:       sharedSetting("PAM_CLIENT_CERT_PROXIES", ""),
 		EscrowRecipientFile:     os.Getenv("PAM_ESCROW_RECIPIENT_FILE"),
 		EscrowDir:               os.Getenv("PAM_ESCROW_DIR"),
 		EscrowIntervalHours:     integer("PAM_ESCROW_INTERVAL_HOURS", 24),
@@ -1244,8 +1249,15 @@ func validate(cfg *Config) []string {
 		errs = append(errs, "PAM_CLIENT_CERT_HEADER needs PAM_CLIENT_CA_FILE: a forwarded certificate is still verified")
 	case cfg.ClientCertHeader != "" && cfg.TrustedProxyHops <= 0:
 		errs = append(errs, "PAM_CLIENT_CERT_HEADER needs PAM_TRUSTED_PROXY_HOPS above 0: the header is believed only from a trusted proxy")
+	case cfg.ClientCertHeader != "" && cfg.ClientCertProxies == "":
+		errs = append(errs, "PAM_CLIENT_CERT_HEADER needs PAM_CLIENT_CERT_PROXIES: the addresses of the proxies that may set it, since a header proves no key")
+	case cfg.ClientCertProxies != "" && cfg.ClientCertHeader == "":
+		errs = append(errs, "PAM_CLIENT_CERT_PROXIES needs PAM_CLIENT_CERT_HEADER")
 	case (cfg.ClientCRLFile != "" || cfg.ClientCertName != "" || cfg.ClientCertMFA) && cfg.ClientCAFile == "":
 		errs = append(errs, "PAM_CLIENT_CRL_FILE, PAM_CLIENT_CERT_NAME and PAM_CLIENT_CERT_MFA need PAM_CLIENT_CA_FILE")
+	}
+	if _, err := clientcert.ParseProxies(cfg.ClientCertProxies); err != nil {
+		errs = append(errs, "PAM_CLIENT_CERT_PROXIES: "+err.Error())
 	}
 	// An escrow export is sealed to a recipient and written to a directory:
 	// one without the other writes nothing anyone asked for (PAMv2's Phase 20).
@@ -1766,7 +1778,7 @@ const (
 // server's configuration reads them once and the agent broker takes their
 // values from it (PAMv2's Phase 7): each means one thing.
 var SharedSettings = []string{
-	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_API_KEY_MODE", "PAM_AUDIT_HMAC_KEY", "PAM_CLIENT_CERT_HEADER", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
+	"PAM_ALERT_WEBHOOK_SECRET", "PAM_API_KEY", "PAM_API_KEY_MODE", "PAM_AUDIT_HMAC_KEY", "PAM_CLIENT_CERT_HEADER", "PAM_CLIENT_CERT_PROXIES", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
 	"PAM_DEVICE_HEADER", "PAM_K8S_CA_FILE", "PAM_LISTEN_ADDR", "PAM_LOG_FORMAT",
 	"PAM_LOG_LEVEL", "PAM_MASTER_KEY", "PAM_REQUIRE_HTTPS", "PAM_SSH_KNOWN_HOSTS",
 	"PAM_TLS_CERT", "PAM_TLS_KEY", "PAM_TRUSTED_PROXY_HOPS", "PAM_USER_TOKEN_TTL_HOURS",

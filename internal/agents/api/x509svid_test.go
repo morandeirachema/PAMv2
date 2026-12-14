@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid/jwtidtest"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec/sshtest"
+	"github.com/morandeirachema/pamv2/internal/clientcert"
 )
 
 const mtlsPolicy = `
@@ -161,5 +164,62 @@ func TestAnX509SVIDAtTheAgentsDoor(t *testing.T) {
 	}
 	if n := len(ssh.Commands()); n != 1 {
 		t.Fatalf("the host ran %d commands, want the one allowed", n)
+	}
+}
+
+// TestAnSVIDHeaderOnlyFromTheProxy: behind a proxy that terminates TLS, an
+// agent's X.509-SVID forwarded in PAM_CLIENT_CERT_HEADER is taken only from a
+// TCP peer in PAM_CLIENT_CERT_PROXIES. A header proves no key, and an SVID is
+// public: with a trusted hop count alone, anyone holding a copy of one was
+// the agent, proven by mTLS.
+func TestAnSVIDHeaderOnlyFromTheProxy(t *testing.T) {
+	spire := jwtidtest.New(t, "pamvmcp")
+	spire.X509Authority(t)
+	jv, err := jwtid.New([]jwtid.Issuer{{Issuer: spire.URL, JWKSURL: spire.BundleURL(), Audience: "pamvmcp", Scopes: jwtid.ScopesIgnore,
+		SPIFFE: &jwtid.SPIFFE{TrustDomain: exactDomain, X509: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() *jwtid.Verifier { return jv }
+	svid := spire.SVID(t, exactWorkload)
+	header := url.QueryEscape(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: svid.Certificate[0]})))
+	for _, tc := range []struct {
+		name, proxies string
+		want          int
+	}{
+		{"a trusted hop and no proxy named", "", http.StatusUnauthorized},
+		{"a peer that is not the proxy", "10.9.9.9", http.StatusUnauthorized},
+		{"the proxy", "127.0.0.1", http.StatusOK},
+	} {
+		proxies, err := clientcert.ParseProxies(tc.proxies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		late := &lateStore{}
+		workloads := agentid.NewJWTVerifier(get, late)
+		h := newMCPHarnessWith(t, mtlsPolicy, func(o *api.Options) {
+			o.Issuers = get
+			o.Agents = agentid.Chain(o.Agents, workloads)
+			o.AgentCerts = workloads.VerifyX509
+			o.TrustedProxyHops = 1
+			o.ClientCertHeader = "X-Client-Cert"
+			o.ClientCertProxies = proxies
+		})
+		late.st = h.st
+		h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "olivia", "role": "approver"}, nil), 201)
+		h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "deployer", "owner": "olivia", "identity": map[string]any{"issuer": spire.URL, "subject": exactWorkload}}, nil), 201)
+		door := httptest.NewServer(h.server.Handler())
+		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-03-26", "clientInfo": map[string]any{"name": "svid-client", "version": "1"}}})
+		req, _ := http.NewRequest("POST", door.URL+"/mcp", bytes.NewReader(body))
+		req.Header.Set("X-Client-Cert", header)
+		resp, err := door.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		door.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, resp.StatusCode, tc.want)
+		}
 	}
 }

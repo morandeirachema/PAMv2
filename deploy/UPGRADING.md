@@ -870,8 +870,9 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Nothing changes until you name a client CA.** With `PAM_CLIENT_CA_FILE` set, the TLS listener
   asks each client for a certificate; a browser may then offer one it holds, and declining is
   always possible. A deployment that terminates TLS at a proxy sets `PAM_CLIENT_CERT_HEADER` and
-  must strip any client-supplied copy there; the server reads it only with
-  `PAM_TRUSTED_PROXY_HOPS` above 0 and refuses to start otherwise.
+  must strip any client-supplied copy there; the server reads it only from a TCP peer named in
+  `PAM_CLIENT_CERT_PROXIES` (since v0.3.1), with `PAM_TRUSTED_PROXY_HOPS` above 0, and refuses to
+  start otherwise.
 - **Migration 0096** adds `sessions.cert_sha256`; the agent broker's **migration 0058** adds
   `parked_calls.proof`. Sessions and parked calls from before read as they did.
 - A policy that names `caller.proof` may now see `mtls`, from an issuer you declare

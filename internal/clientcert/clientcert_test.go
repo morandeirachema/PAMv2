@@ -53,20 +53,31 @@ func TestACertificateIsBelievedUntilItIsNot(t *testing.T) {
 
 // TestAHeaderIsReadOnlyWhenTheDeploymentSaysSo (PAMv2's Phase 19): behind a
 // proxy that terminates TLS, the certificate in its header is taken only when
-// the deployment names the header and trusts its hop; otherwise it is ignored.
+// the deployment names the header and the request's TCP peer is one of the
+// proxies it names. A header proves no key: from any other peer it is the
+// copy of a public certificate anyone may hold, and it is ignored.
 func TestAHeaderIsReadOnlyWhenTheDeploymentSaysSo(t *testing.T) {
 	ca := clientcerttest.NewCA(t, "corp-users")
 	leaf := ca.Leaf(t, "dana", "", time.Now().Add(time.Hour))
 	r := httptest.NewRequest("GET", "/api/me", nil)
+	r.RemoteAddr = "10.0.0.7:41000"
 	r.Header.Set("X-Client-Cert", leaf.Header())
-	if chain, _ := clientcert.FromRequest(r, "", true); chain != nil {
+	proxy, _ := clientcert.ParseProxies("10.0.0.7")
+	elsewhere, _ := clientcert.ParseProxies("10.9.0.0/16, 192.0.2.1")
+	if chain, _ := clientcert.FromRequest(r, "", proxy); chain != nil {
 		t.Fatal("a header read with none named")
 	}
-	if chain, _ := clientcert.FromRequest(r, "X-Client-Cert", false); chain != nil {
-		t.Fatal("a header read from a hop nobody trusts")
+	if chain, _ := clientcert.FromRequest(r, "X-Client-Cert", nil); chain != nil {
+		t.Fatal("a header read with no proxy named")
 	}
-	chain, source := clientcert.FromRequest(r, "X-Client-Cert", true)
+	if chain, _ := clientcert.FromRequest(r, "X-Client-Cert", elsewhere); chain != nil {
+		t.Fatal("a header read from a peer that is not the proxy")
+	}
+	chain, source := clientcert.FromRequest(r, "X-Client-Cert", proxy)
 	if len(chain) != 1 || source != "header" || !chain[0].Equal(leaf.Cert) {
-		t.Fatalf("the trusted proxy's header: %v %q", chain, source)
+		t.Fatalf("the proxy's header: %v %q", chain, source)
+	}
+	if _, err := clientcert.ParseProxies("10.0.0.0/8, proxy.internal"); err == nil {
+		t.Fatal("a name accepted as a proxy address")
 	}
 }

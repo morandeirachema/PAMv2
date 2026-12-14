@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.0.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -458,7 +458,8 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_CLIENT_CRL_FILE` | | (off) | A CRL (PEM or DER) signed by a client CA, re-read whenever the file changes: a certificate it revokes is refused at its next request. A CRL that cannot be read, or is past its `NextUpdate`, refuses every certificate |
 | `PAM_CLIENT_CERT_NAME` | | `cn` | What names the person: `cn` (the subject's common name), `email` (the first rfc822Name SAN) or `dns` (the first dNSName SAN), in the one spelling |
 | `PAM_CLIENT_CERT_MFA` | | `false` | The certificate is also the second factor: a person with a confirmed TOTP is not asked for a code when signing in with it |
-| `PAM_CLIENT_CERT_HEADER` | | (off) | Header a TLS-terminating proxy forwards the client certificate in, as URL-escaped PEM (nginx's `$ssl_client_escaped_cert`); read only with `PAM_TRUSTED_PROXY_HOPS` above 0, at the server's API and the agents' door, and the certificate is verified either way |
+| `PAM_CLIENT_CERT_HEADER` | | (off) | Header a TLS-terminating proxy forwards the client certificate in, as URL-escaped PEM (nginx's `$ssl_client_escaped_cert`); read only from a TCP peer in `PAM_CLIENT_CERT_PROXIES`, with `PAM_TRUSTED_PROXY_HOPS` above 0, at the server's API and the agents' door, and the certificate is verified either way |
+| `PAM_CLIENT_CERT_PROXIES` | | (off) | The addresses of the proxies that may set `PAM_CLIENT_CERT_HEADER`: a comma-separated list of IP addresses and CIDR prefixes, matched against the request's TCP peer. A header proves no key, only the proxy's handshake does, so a header from any other peer is ignored. Required with the header |
 | `PAM_VENDOR_SWEEP_INTERVAL_MIN` | | `0` (off) | How often the sweeper cuts a vendor's **live** session once its contract grant's window closes (`vendor.session_expired`), so access ends with the contract rather than at the next connect. |
 | `PAM_OT_AIRGAP` | | `false` | Air-gapped sites. Forces the no-op alerter **and refuses to start** alongside anything that would call out of the enclave — the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook and the report digest (for SAML, use `PAM_SAML_IDP_METADATA_FILE` inside the enclave), each unless named in `PAM_OT_AIRGAP_ALLOW` — and rejects `PAM_KEK_PROVIDER=aws-kms` and `PAM_ENTRA_TENANT_ID` outright. It is a fail-closed startup gate, not a mute switch. |
 | `PAM_OT_AIRGAP_ALLOW` | | — | Comma-separated variable names you certify resolve **inside** the enclave, re-permitting them under air-gap. Without this the gate has no escape hatch, which is why an air-gapped site with an internal SIEM could not start. |
@@ -2657,8 +2658,10 @@ SSH and database proxies cannot see a certificate and refuse such a session's
 token; sign in with a password or SSO for a brokered session, or use the
 in-portal terminal and viewer, which are HTTP and see it. Behind a proxy that
 terminates TLS, `PAM_CLIENT_CERT_HEADER` names the header it forwards the
-certificate in, read only with `PAM_TRUSTED_PROXY_HOPS` above 0; strip any
-client-supplied copy at that proxy.
+certificate in, read only from a TCP peer that `PAM_CLIENT_CERT_PROXIES` names
+(with `PAM_TRUSTED_PROXY_HOPS` above 0); strip any client-supplied copy at that
+proxy. A header carries a public certificate and no proof of its key, so from
+any other address it would let whoever holds a copy sign in.
 
 Break-glass is exempt from both, like every other admission gate. Neither
 check ever applies to an AI agent's tool calls (§7's "AI agents: the agent
@@ -6423,6 +6426,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |

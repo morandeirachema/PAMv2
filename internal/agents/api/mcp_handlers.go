@@ -83,7 +83,7 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 		// No credential in a header: an X.509-SVID presented at the
 		// handshake (PAMv2's Phase 19), which the handshake proved.
 		if scheme == "" && s.opts.AgentCerts != nil {
-			if chain, _ := clientcert.FromRequest(r, s.opts.ClientCertHeader, s.opts.TrustedProxyHops > 0); len(chain) > 0 {
+			if chain, _ := clientcert.FromRequest(r, s.opts.ClientCertHeader, s.opts.ClientCertProxies); len(chain) > 0 {
 				id, err := s.opts.AgentCerts(r.Context(), chain)
 				if err != nil {
 					s.opts.AuthFailures.Allow(ip)

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -488,11 +489,13 @@ type Options struct {
 	// Phase 19): POST /api/login/certificate signs a person in with one, and
 	// every request of that sign-in presents it again. nil: no certificate
 	// signs anyone in. ClientCertHeader names the header a trusted proxy
-	// forwards the certificate in (read only with TrustedProxyHops > 0);
-	// ClientCertMFA says the certificate is also the second factor.
-	ClientCert       *clientcert.Verifier
-	ClientCertHeader string
-	ClientCertMFA    bool
+	// forwards the certificate in, read only from a TCP peer in
+	// ClientCertProxies; ClientCertMFA says the certificate is also the
+	// second factor.
+	ClientCert        *clientcert.Verifier
+	ClientCertHeader  string
+	ClientCertProxies []netip.Prefix
+	ClientCertMFA     bool
 	// Analytics (optional) enables privileged threat analytics (Phase 23): the
 	// GET /api/analytics/risk endpoint and, when AnalyticsInterval > 0, a
 	// background risk-scoring worker. nil disables both. AnalyticsWindow is how
@@ -653,6 +656,7 @@ type Server struct {
 	deviceHeader       string
 	clientCert         *clientcert.Verifier // PAMv2's Phase 19
 	clientCertHeader   string
+	clientCertProxies  []netip.Prefix
 	clientCertMFA      bool
 	analytics          *analytics.Engine
 	analyticsWindow    time.Duration
@@ -953,6 +957,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		deviceHeader:        opts.DeviceHeader,
 		clientCert:          opts.ClientCert,
 		clientCertHeader:    opts.ClientCertHeader,
+		clientCertProxies:   opts.ClientCertProxies,
 		clientCertMFA:       opts.ClientCertMFA,
 		analytics:           opts.Analytics,
 		analyticsWindow:     opts.AnalyticsWindow,

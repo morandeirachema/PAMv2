@@ -137,9 +137,10 @@ type Config struct {
 	// (PAMv2's Phase 4). Empty checks no device, as in the server.
 	// ClientCertHeader names the header a TLS-terminating proxy forwards an
 	// agent's X.509-SVID in (PAM_CLIENT_CERT_HEADER, PAMv2's Phase 19), read
-	// only with TrustedProxyHops above 0.
-	ClientCertHeader string
-	DeviceHeader     string
+	// only from a TCP peer in ClientCertProxies (PAM_CLIENT_CERT_PROXIES).
+	ClientCertHeader  string
+	ClientCertProxies string
+	DeviceHeader      string
 	// UserTokenTTL is how long a person's token works from when this program
 	// issues or rotates it (PAM_USER_TOKEN_TTL_HOURS, the server's setting,
 	// PAMv2's Phase 4); zero never expires.
@@ -396,6 +397,7 @@ func Load() (*Config, error) {
 	cfg.TrustedProxyHops = intEnv("PAM_TRUSTED_PROXY_HOPS", 0, &errs)
 	cfg.DeviceHeader = strings.TrimSpace(os.Getenv("PAM_DEVICE_HEADER"))
 	cfg.ClientCertHeader = strings.TrimSpace(os.Getenv("PAM_CLIENT_CERT_HEADER"))
+	cfg.ClientCertProxies = strings.TrimSpace(os.Getenv("PAM_CLIENT_CERT_PROXIES"))
 	cfg.UserTokenTTL = time.Duration(intEnv("PAM_USER_TOKEN_TTL_HOURS", 0, &errs)) * time.Hour
 	cfg.ApprovalGrace = time.Duration(intEnv("PAM_APPROVAL_GRACE_MIN", 5, &errs)) * time.Minute
 	cfg.ConfigReload = time.Duration(intEnv("PAM_CONFIG_RELOAD_SEC", 30, &errs)) * time.Second

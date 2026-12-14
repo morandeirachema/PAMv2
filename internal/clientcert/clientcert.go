@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -227,16 +228,56 @@ func (v *Verifier) reloadCRL() error {
 	return nil
 }
 
+// ParseProxies reads PAM_CLIENT_CERT_PROXIES: the addresses of the proxies
+// that terminate TLS and forward a client certificate in a header, as a
+// comma-separated list of IP addresses and CIDR prefixes. Empty is none.
+func ParseProxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(list, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("clientcert: %q is neither an address nor a prefix", f)
+		}
+		out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+	}
+	return out, nil
+}
+
+// fromProxy reports whether r's TCP peer, which no header can move, is one of
+// proxies.
+func fromProxy(r *http.Request, proxies []netip.Prefix) bool {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	a := ap.Addr().Unmap()
+	for _, p := range proxies {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
 // FromRequest is the certificate chain a request presents: the one its own
-// TLS connection presented, or, only when header is set and trustHeader says
-// the deployment's proxy sets it, the URL-escaped PEM in that header (what
-// nginx's $ssl_client_escaped_cert gives). A header is never read otherwise.
-// It verifies nothing.
-func FromRequest(r *http.Request, header string, trustHeader bool) ([]*x509.Certificate, string) {
+// TLS connection presented, or, only when header is set and the request's TCP
+// peer is one of proxies, the URL-escaped PEM in that header (what nginx's
+// $ssl_client_escaped_cert gives). A header carries no proof of the key: only
+// the proxy's handshake proves it, so a header from any other peer is never
+// read, whatever PAM_TRUSTED_PROXY_HOPS says. It verifies nothing.
+func FromRequest(r *http.Request, header string, proxies []netip.Prefix) ([]*x509.Certificate, string) {
 	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 		return r.TLS.PeerCertificates, "tls"
 	}
-	if header == "" || !trustHeader {
+	if header == "" || !fromProxy(r, proxies) {
 		return nil, ""
 	}
 	val := r.Header.Get(header)

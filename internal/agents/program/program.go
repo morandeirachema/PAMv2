@@ -11,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
 	"github.com/morandeirachema/pamv2/internal/agents/store/trail"
 	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/fips"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	"log/slog"
@@ -284,7 +285,11 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, CertificateStill: o.CertificateStill, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, ClientCertHeader: cfg.ClientCertHeader, UserTokenTTL: cfg.UserTokenTTL}
+	certProxies, err := clientcert.ParseProxies(cfg.ClientCertProxies)
+	if err != nil {
+		return err
+	}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, CertificateStill: o.CertificateStill, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, ClientCertHeader: cfg.ClientCertHeader, ClientCertProxies: certProxies, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {

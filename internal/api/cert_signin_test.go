@@ -198,8 +198,10 @@ func TestACertificateSignsAPersonIn(t *testing.T) {
 
 // TestACertificateHeaderOnlyFromATrustedHop (PAMv2's Phase 19): behind a
 // proxy that terminates TLS, the certificate it forwards in a header signs a
-// person in only when the deployment names the header and trusts its hop;
-// otherwise the header is ignored.
+// person in only when the deployment names the header and the request comes
+// from a proxy address it names; otherwise the header is ignored. A trusted
+// hop count alone admitted it, so anyone holding a copy of a person's public
+// certificate could sign in as them.
 func TestACertificateHeaderOnlyFromATrustedHop(t *testing.T) {
 	ctx := context.Background()
 	ca := clientcerttest.NewCA(t, "corp-users")
@@ -210,11 +212,21 @@ func TestACertificateHeaderOnlyFromATrustedHop(t *testing.T) {
 	}
 	hdr := map[string]string{"X-Client-Cert": dana.Header()}
 	for _, tc := range []struct {
-		name string
-		hops int
-		want int
-	}{{"no trusted hop", 0, http.StatusUnauthorized}, {"a trusted hop", 1, http.StatusCreated}} {
-		srv, st := newTestServerOpts(t, nil, api.Options{ClientCert: v, ClientCertHeader: "X-Client-Cert", TrustedProxyHops: tc.hops})
+		name    string
+		hops    int
+		proxies string
+		want    int
+	}{
+		{"no trusted hop", 0, "", http.StatusUnauthorized},
+		{"a trusted hop and no proxy named", 1, "", http.StatusUnauthorized},
+		{"a peer that is not the proxy", 1, "10.9.9.9", http.StatusUnauthorized},
+		{"the proxy", 1, "127.0.0.1/32", http.StatusCreated},
+	} {
+		proxies, err := clientcert.ParseProxies(tc.proxies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, st := newTestServerOpts(t, nil, api.Options{ClientCert: v, ClientCertHeader: "X-Client-Cert", ClientCertProxies: proxies, TrustedProxyHops: tc.hops})
 		if err := st.CreateUser(ctx, &store.User{Username: "dana", Role: string(auth.RoleUser), TokenHash: "unused-" + tc.name, Active: true}); err != nil {
 			t.Fatal(err)
 		}

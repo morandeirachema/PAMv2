@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.0.
 
 **On this page**
 
@@ -1195,7 +1195,8 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_CLIENT_CRL_FILE` | "" (off) | a CRL re-read when the file's size or time changes; unreadable or past `NextUpdate` refuses every certificate |
 | `PAM_CLIENT_CERT_NAME` | `cn` | `cn`, `email` or `dns`: what names the person |
 | `PAM_CLIENT_CERT_MFA` | `false` | the certificate is the second factor too |
-| `PAM_CLIENT_CERT_HEADER` | "" (off) | header a TLS-terminating proxy forwards the certificate in (URL-escaped PEM); read only with `PAM_TRUSTED_PROXY_HOPS` > 0, by the server and by the agents' door |
+| `PAM_CLIENT_CERT_HEADER` | "" (off) | header a TLS-terminating proxy forwards the certificate in (URL-escaped PEM); read only from a TCP peer in `PAM_CLIENT_CERT_PROXIES`, by the server and by the agents' door |
+| `PAM_CLIENT_CERT_PROXIES` | "" (off) | the proxies that may set `PAM_CLIENT_CERT_HEADER`: IP addresses and CIDR prefixes matched against the request's TCP peer (`clientcert.ParseProxies`); required with the header (v0.3.1) |
 | `PAM_CERT_REMIND_DAYS` | `7` (`0` = off, max `366`) | days before a certification campaign's due date that its first reminder fires; it then repeats daily while items are pending and stops when the campaign closes or empties. Delivered through `PAM_ALERT_*`, audited `certification.reminder` |
 | `PAM_VENDOR_SWEEP_INTERVAL_MIN` | `0` (off) | interval for the background sweep that cuts a vendor's live sessions once their contract window closes |
 | `PAM_SSH_KNOWN_HOSTS` | "" | pin upstream target host keys from an OpenSSH known_hosts file; authoritative when set |
@@ -1578,6 +1579,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | v0.3.1 fixes: the agents' door's TLS (`program.doorTLS`, a clone of the door's configuration per connection); `-rotate-kek` opens each kept version under the AAD it was sealed with; `PAM_CLIENT_CERT_PROXIES` and `clientcert.ParseProxies`, `FromRequest` reads a header only from those TCP peers. |
 | 2026-12-13 | Phase 22: `internal/aesgcm` (every AES-GCM envelope through `cipher.NewGCMWithRandomNonce`, the same bytes), `internal/fips` (`Build`, `SSH`, `TLS`, `Groups`, `Refuse`, `HMACKeyTooShort`) and `fips/fipstest`; `cmd/pam-server/fips_enforced.go`; `acceptWebSocket`; TOTP, RADIUS, PostgreSQL MD5, WinRM NTLM and short HMAC secrets refused in the FIPS build; the cipher profile on every listener. See [FIPS](FIPS.md). |
 | 2026-12-13 | Phase 21: the `tcp` protocol (`api/targets.go`; `secretTypeFitsProtocol` refuses every credential on it); `lookupTargetCred`'s placeholder for it, admitted through every gate and decrypting nothing; `proxy/tcptunnel.go` (`serveTCP`, `tunnel`: its own host and port only, a live session with its deadline and idle clock, `session.end sent: received:`), `proxy/pcap.go`; `PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`; the agents' inventory never maps a `tcp` target (`inventory.kindOf`). |
 | 2026-12-13 | Phase 20: `internal/escrow` (`Gather` over the one inventory and shared accounts, `Seal`/`Open`: AES-256-GCM under a key wrapped by RSA-OAEP-SHA256, the header as AAD), `api/escrow_worker.go` (`RunEscrowWorker`, `escrowExport`, `escrow.export` before the file, `escrow.export_failed`, alerts), `pam-server -open-escrow FILE -key KEY`, `PAM_ESCROW_*`. |

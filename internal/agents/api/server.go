@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -63,9 +64,11 @@ type Options struct {
 	// Authorization; nil takes none.
 	AgentCerts func(ctx context.Context, chain []*x509.Certificate) (*agentid.Identity, error)
 	// ClientCertHeader names the header a TLS-terminating proxy forwards a
-	// client certificate in; read only with TrustedProxyHops above 0.
-	ClientCertHeader string
-	Broker           *broker.Broker
+	// client certificate in; read only from a TCP peer in ClientCertProxies,
+	// the proxy whose handshake proved the key.
+	ClientCertHeader  string
+	ClientCertProxies []netip.Prefix
+	Broker            *broker.Broker
 	// Issuers returns the trusted token issuers for bound agents (Phase 26);
 	// nil, or a nil result, when PAM_AGENT_ISSUERS_FILE is unset. The registry
 	// binds an agent only to an issuer PAMvMCP is configured to trust.
