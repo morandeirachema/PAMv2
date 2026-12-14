@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -65,6 +66,11 @@ func (s *Server) createSharedAccount(w http.ResponseWriter, r *http.Request) {
 		t, err := s.store.GetTarget(r.Context(), *in.HomeTargetID)
 		if err != nil {
 			storeError(w, err)
+			return
+		}
+		// Its home is where every rotation of it runs: whoever names one
+		// must reach that target.
+		if !s.guardPersonalTargetWrite(w, r, t) || !s.gateCredentialAccess(w, r, t, nil, in.Username, "shared_account.create", auth.ActionReach) {
 			return
 		}
 		home = t.Name
@@ -145,6 +151,13 @@ func (s *Server) attachSharedAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.guardPersonalTargetWrite(w, r, target) {
 		return
 	}
+	// Attaching opens the account's one secret under this target's grants,
+	// so the caller must reach it where it already is: every target that
+	// holds it, and its home. Otherwise manage_credentials on a target of
+	// one's own would carry another target's secret onto it.
+	if !s.gateSharedAccountReach(w, r, a) {
+		return
+	}
 	c, err := s.store.AttachSharedAccount(r.Context(), a.ID, target.ID)
 	if err != nil {
 		storeError(w, err)
@@ -152,6 +165,44 @@ func (s *Server) attachSharedAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), "shared_account.attach", fmt.Sprintf("shared_account:%d name:%s target:%s credential:%d", a.ID, a.Name, target.Name, c.ID))
 	writeJSON(w, http.StatusCreated, c)
+}
+
+// gateSharedAccountReach writes a 403 and returns false unless the caller may
+// reach the account at every target holding it, and at its home, as a
+// rotation of any of them would ask.
+func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, a *store.SharedAccount) bool {
+	creds, err := s.store.ListCredentials(r.Context(), 0, 0, 0)
+	if err != nil {
+		storeError(w, err)
+		return false
+	}
+	homeHeld := false
+	for i := range creds {
+		c := &creds[i]
+		if c.SharedAccountID == nil || *c.SharedAccountID != a.ID {
+			continue
+		}
+		t, err := s.store.GetTarget(r.Context(), c.TargetID)
+		if err != nil {
+			storeError(w, err)
+			return false
+		}
+		homeHeld = homeHeld || (a.HomeTargetID != nil && *a.HomeTargetID == t.ID)
+		if !s.gateCredentialAccess(w, r, t, &c.ID, c.Username, "shared_account.attach", auth.ActionReach) {
+			return false
+		}
+	}
+	if a.HomeTargetID != nil && !homeHeld {
+		t, err := s.store.GetTarget(r.Context(), *a.HomeTargetID)
+		if err != nil {
+			storeError(w, err)
+			return false
+		}
+		if !s.gateCredentialAccess(w, r, t, nil, a.Username, "shared_account.attach", auth.ActionReach) {
+			return false
+		}
+	}
+	return true
 }
 
 // homeAttachment is the attachment of an account at its home, where every

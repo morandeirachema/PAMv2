@@ -2092,6 +2092,11 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/shared-accou
   application API and the agents' door open it under that target's grants,
   approvals and gates, and record it as that target's. **Holding the account
   at one target opens it at no other**: a grant still names a target.
+- **Attaching asks what reaching it asks.** Attaching the account to a target
+  opens its secret under that target's grants, so you must be allowed to
+  reach it wherever it already is, at every target holding it and at its
+  home, as well as to write to the new target; naming a home asks the same of
+  that target (`403` otherwise).
 - **Rotated once, where it lives.** Rotating an attachment, by any path (its
   own screen, check-in, the max-age schedule, reconcile), runs at the
   account's home and changes the one vaulted password every attachment reads;
@@ -6429,7 +6434,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token. |
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |

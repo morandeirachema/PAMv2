@@ -37,6 +37,10 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
   certificate, and an extension token kept revealing secrets after a revocation. Each is now
   held to it as the sign-in is, and the sign-in makes no personal token (409). The in-portal
   terminal's own token still opens at the SSH proxy's loopback door.
+- **Attaching a shared account asks for its reach.** Attaching checked only that the caller could
+  write to the new target, so `manage_credentials` and a grant on a target of one's own carried a
+  production account onto it, opened there under one's own grants. The caller must now reach the
+  account at every target holding it and at its home; naming a home asks the same.
 
 ## [0.3.0] - 2026-12-13
 

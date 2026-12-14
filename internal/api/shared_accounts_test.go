@@ -268,3 +268,56 @@ func TestAGroupBecomesASharedAccount(t *testing.T) {
 		t.Fatalf("want one shared_account.share row, got %d", n)
 	}
 }
+
+// TestAttachingNeedsTheAccountsReach (fixed in v0.3.1): attaching a shared
+// account opens its one secret under the new target's grants, so the caller
+// must reach the account where it already is. manage_credentials and a grant
+// on a target of one's own carried a production account onto it.
+func TestAttachingNeedsTheAccountsReach(t *testing.T) {
+	srv, _ := newTestServerOpts(t, nil, api.Options{})
+	ids := map[string]int64{}
+	for _, name := range []string{"prod-dc", "dev-box"} {
+		code, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{"name": name, "host": "10.0.0.9", "port": 22, "os_type": "linux", "protocol": "ssh"})
+		if code != http.StatusCreated {
+			t.Fatalf("target %s: %d %s", name, code, td)
+		}
+		ids[name] = int64(jsonMap(t, td)["id"].(float64))
+	}
+	for target, who := range map[string]string{"prod-dc": "the-dba", "dev-box": "mallory"} {
+		if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/grants", ids[target]), testAPIKey,
+			map[string]any{"subject_type": "user", "subject": who}); code != http.StatusCreated {
+			t.Fatalf("grant %s: %d %s", target, code, d)
+		}
+	}
+	code, ad := do(t, srv, http.MethodPost, "/api/shared-accounts", testAPIKey, map[string]any{
+		"name": "domain-admin", "username": "da", "secret": "crown-jewels", "home_target_id": ids["prod-dc"]})
+	if code != http.StatusCreated {
+		t.Fatalf("account: %d %s", code, ad)
+	}
+	aid := int64(jsonMap(t, ad)["id"].(float64))
+	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/shared-accounts/%d/targets", aid), testAPIKey, map[string]any{"target_id": ids["prod-dc"]}); code != http.StatusCreated {
+		t.Fatalf("attach at home: %d %s", code, d)
+	}
+
+	mallory := seedProfileUser(t, srv, "dev-credentials", "mallory", "manage_credentials", "read_inventory", "reveal_secret")
+	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/shared-accounts/%d/targets", aid), mallory, map[string]any{"target_id": ids["dev-box"]}); code != http.StatusForbidden {
+		t.Fatalf("mallory carried prod's account onto her dev box: %d %s", code, d)
+	}
+	if code, d := do(t, srv, http.MethodPost, "/api/shared-accounts", mallory, map[string]any{
+		"name": "homed-at-prod", "username": "x", "secret": "y", "home_target_id": ids["prod-dc"]}); code != http.StatusForbidden {
+		t.Fatalf("mallory named prod as a home: %d %s", code, d)
+	}
+	// Her own account, homed where she reaches, attaches to her own box.
+	code, own := do(t, srv, http.MethodPost, "/api/shared-accounts", mallory, map[string]any{
+		"name": "dev-svc", "username": "svc", "secret": "dev-pw", "home_target_id": ids["dev-box"]})
+	if code != http.StatusCreated {
+		t.Fatalf("mallory's own account: %d %s", code, own)
+	}
+	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/shared-accounts/%d/targets", int64(jsonMap(t, own)["id"].(float64))), mallory, map[string]any{"target_id": ids["dev-box"]}); code != http.StatusCreated {
+		t.Fatalf("mallory's own account on her own box: %d %s", code, d)
+	}
+	// The administrator still attaches anywhere.
+	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/shared-accounts/%d/targets", aid), testAPIKey, map[string]any{"target_id": ids["dev-box"]}); code != http.StatusCreated {
+		t.Fatalf("the administrator's attach: %d %s", code, d)
+	}
+}
