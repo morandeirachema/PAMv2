@@ -4,6 +4,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -79,5 +81,67 @@ func TestAHeaderIsReadOnlyWhenTheDeploymentSaysSo(t *testing.T) {
 	}
 	if _, err := clientcert.ParseProxies("10.0.0.0/8, proxy.internal"); err == nil {
 		t.Fatal("a name accepted as a proxy address")
+	}
+}
+
+// TestEachCAIsHeldToItsOwnCRL: with two client CAs, a certificate is looked up
+// in its own issuer's CRL. One CRL for one CA left the other CA's revocations
+// unenforced, and refused a certificate of the other CA whose serial that
+// CRL happened to name.
+func TestEachCAIsHeldToItsOwnCRL(t *testing.T) {
+	a, b := clientcerttest.NewCA(t, "corp-a"), clientcerttest.NewCA(t, "corp-b")
+	bundle := filepath.Join(t.TempDir(), "cas.pem")
+	ra, _ := os.ReadFile(a.File)
+	rb, _ := os.ReadFile(b.File)
+	if err := os.WriteFile(bundle, append(ra, rb...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	soon := time.Now().Add(time.Hour)
+	ann, bob, carol := a.Leaf(t, "ann", "", soon), b.Leaf(t, "bob", "", soon), b.Leaf(t, "carol", "", soon)
+	crls := filepath.Join(t.TempDir(), "client.crl")
+	write := func(paths ...string) {
+		t.Helper()
+		var all []byte
+		for _, p := range paths {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, raw...)
+		}
+		if err := os.WriteFile(crls, all, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(time.Duration(len(all)) * time.Millisecond)
+		_ = os.Chtimes(crls, at, at)
+	}
+	// Only corp-a's CRL, and it names carol's serial, which is corp-b's.
+	write(a.WriteCRL(t, carol))
+	v, err := clientcert.New(bundle, crls, clientcert.NameCN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Verify([]*x509.Certificate{ann.Cert}); err != nil {
+		t.Fatalf("ann, corp-a's, not revoked: %v", err)
+	}
+	if _, err := v.Verify([]*x509.Certificate{bob.Cert}); !errors.Is(err, clientcert.ErrCRL) {
+		t.Fatalf("bob, of a CA with no CRL in the file: %v, want refused", err)
+	}
+	// Both CAs' CRLs: corp-b revokes bob; carol's serial in corp-a's list
+	// means nothing for corp-b's carol.
+	pathA := a.WriteCRL(t, carol)
+	keepA, _ := os.ReadFile(pathA)
+	pathB := b.WriteCRL(t, bob)
+	onlyA := filepath.Join(t.TempDir(), "a.crl")
+	_ = os.WriteFile(onlyA, keepA, 0o600)
+	write(onlyA, pathB)
+	if _, err := v.Verify([]*x509.Certificate{bob.Cert}); !errors.Is(err, clientcert.ErrRevoked) {
+		t.Fatalf("bob, revoked by corp-b: %v", err)
+	}
+	if _, err := v.Verify([]*x509.Certificate{carol.Cert}); err != nil {
+		t.Fatalf("carol, whose serial only corp-a's list names: %v", err)
+	}
+	if _, err := v.Verify([]*x509.Certificate{ann.Cert}); err != nil {
+		t.Fatalf("ann: %v", err)
 	}
 }

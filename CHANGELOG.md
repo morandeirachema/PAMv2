@@ -28,6 +28,10 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
   certificate, or of an agent's X.509-SVID, could present it in the header. It is now read only
   from a TCP peer in **`PAM_CLIENT_CERT_PROXIES`** (addresses and CIDR prefixes), which the
   header requires.
+- **Each client CA is held to its own CRL.** `PAM_CLIENT_CRL_FILE` was one CRL, any client CA's,
+  and a serial was looked up in it whoever issued the certificate: with two CAs, the other's
+  revocations went unenforced. The file now holds one CRL per issuing CA, a certificate is looked
+  up in its own issuer's, and one whose issuer has no CRL there is refused.
 
 ## [0.3.0] - 2026-12-13
 

@@ -455,7 +455,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_SLACK_SIGNING_SECRET` | | (off) | Verifies a Slack interactivity callback really came from Slack (v0 request signing) — the only authentication `POST /api/slack/interactivity` has. See §7. |
 | `PAM_DEVICE_HEADER` | | (off) | Name of an HTTP header a trusted reverse proxy injects with a terminated client certificate's fingerprint; once set, a user with an enrolled `device_fingerprint` must present a matching value. See §7. |
 | `PAM_CLIENT_CA_FILE` | | (off) | PEM bundle of the CAs that issue people's client certificates (PAMv2's Phase 19). Set, the TLS listener asks a client for a certificate (never requires one) and `POST /api/login/certificate` signs its person in; unset, no client is asked. Needs `PAM_TLS_CERT`/`PAM_TLS_KEY`, or `PAM_CLIENT_CERT_HEADER` behind a trusted proxy |
-| `PAM_CLIENT_CRL_FILE` | | (off) | A CRL (PEM or DER) signed by a client CA, re-read whenever the file changes: a certificate it revokes is refused at its next request. A CRL that cannot be read, or is past its `NextUpdate`, refuses every certificate |
+| `PAM_CLIENT_CRL_FILE` | | (off) | The CRLs of the client CAs, one per CA that issues certificates (PEM blocks one after another, or one DER CRL), re-read whenever the file changes: a certificate its own issuer's CRL revokes is refused at its next request. A CRL that cannot be read or is past its `NextUpdate`, or a certificate whose issuer has no CRL in the file, is refused |
 | `PAM_CLIENT_CERT_NAME` | | `cn` | What names the person: `cn` (the subject's common name), `email` (the first rfc822Name SAN) or `dns` (the first dNSName SAN), in the one spelling |
 | `PAM_CLIENT_CERT_MFA` | | `false` | The certificate is also the second factor: a person with a confirmed TOTP is not asked for a code when signing in with it |
 | `PAM_CLIENT_CERT_HEADER` | | (off) | Header a TLS-terminating proxy forwards the client certificate in, as URL-escaped PEM (nginx's `$ssl_client_escaped_cert`); read only from a TCP peer in `PAM_CLIENT_CERT_PROXIES`, with `PAM_TRUSTED_PROXY_HOPS` above 0, at the server's API and the agents' door, and the certificate is verified either way |
@@ -6426,7 +6426,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from. |
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |

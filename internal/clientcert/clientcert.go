@@ -18,6 +18,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -56,11 +57,17 @@ type Verifier struct {
 	crlPath string
 	now     func() time.Time
 
-	mu       sync.Mutex
-	crlMod   time.Time
-	crlSize  int64
-	revoked  map[string]bool // serial numbers, hex
-	crlUntil time.Time       // the CRL's NextUpdate; zero when it names none
+	mu      sync.Mutex
+	crlMod  time.Time
+	crlSize int64
+	crls    map[string]*crlOf // by the issuing client CA's DER
+}
+
+// crlOf is one client CA's current CRL.
+type crlOf struct {
+	number  *big.Int
+	revoked map[string]bool // serial numbers, hex
+	until   time.Time       // its NextUpdate; zero when it names none
 }
 
 // Identity is what a good certificate says.
@@ -71,7 +78,11 @@ type Identity struct {
 }
 
 // New reads the CA bundle at caPath; crlPath, when set, is read now and again
-// whenever its file changes. name is NameCN (the default), NameEmail or NameDNS.
+// whenever its file changes. It holds one CRL per client CA that issues
+// certificates (PEM blocks one after another, or one DER CRL); with it set, a
+// certificate is checked against its own issuer's CRL, and one whose issuer
+// has none there is refused. name is NameCN (the default), NameEmail or
+// NameDNS.
 func New(caPath, crlPath, name string) (*Verifier, error) {
 	raw, err := os.ReadFile(caPath) // #nosec G304 -- the operator's PAM_CLIENT_CA_FILE
 	if err != nil {
@@ -129,12 +140,13 @@ func (v *Verifier) Verify(chain []*x509.Certificate) (Identity, error) {
 	for _, c := range chain[1:] {
 		inter.AddCert(c)
 	}
-	if _, err := leaf.Verify(x509.VerifyOptions{Roots: v.roots, Intermediates: inter, CurrentTime: now,
-		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+	chains, err := leaf.Verify(x509.VerifyOptions{Roots: v.roots, Intermediates: inter, CurrentTime: now,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+	if err != nil {
 		return Identity{}, ErrUntrusted
 	}
 	if v.crlPath != "" {
-		revoked, err := v.isRevoked(leaf)
+		revoked, err := v.isRevoked(leaf, chains)
 		if err != nil {
 			return Identity{}, err
 		}
@@ -166,10 +178,14 @@ func (v *Verifier) nameOf(c *x509.Certificate) string {
 	return ""
 }
 
-// isRevoked reads the CRL again when its file changed, then looks the leaf's
-// serial up. A CRL that cannot be read, or that is past its NextUpdate,
-// refuses every certificate: a list that might name this one is not ignored.
-func (v *Verifier) isRevoked(leaf *x509.Certificate) (bool, error) {
+// isRevoked reads the CRLs again when their file changed, then looks the
+// leaf's serial up in the CRL of the CA that issued it, for each chain it
+// verified by. A CRL that cannot be read, or that is past its NextUpdate,
+// refuses every certificate, and so does an issuer with no CRL in the file:
+// a list that might name this one is not ignored, nor one that is missing.
+// A serial is only ever looked up in its own issuer's list, where it means
+// something.
+func (v *Verifier) isRevoked(leaf *x509.Certificate, chains [][]*x509.Certificate) (bool, error) {
 	if fi, err := os.Stat(v.crlPath); err != nil {
 		return false, ErrCRL
 	} else {
@@ -184,10 +200,27 @@ func (v *Verifier) isRevoked(leaf *x509.Certificate) (bool, error) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if !v.crlUntil.IsZero() && v.now().After(v.crlUntil) {
-		return false, ErrCRL
+	serial, checked := leaf.SerialNumber.Text(16), false
+	for _, chain := range chains {
+		if len(chain) < 2 {
+			continue
+		}
+		crl := v.crls[string(chain[1].Raw)]
+		if crl == nil {
+			continue
+		}
+		if !crl.until.IsZero() && v.now().After(crl.until) {
+			return false, ErrCRL
+		}
+		if crl.revoked[serial] {
+			return true, nil
+		}
+		checked = true
 	}
-	return v.revoked[leaf.SerialNumber.Text(16)], nil
+	if !checked {
+		return false, ErrCRL // no CRL of this certificate's issuer
+	}
+	return false, nil
 }
 
 // reloadCRL reads the CRL file (PEM or DER), checks it was signed by one of
@@ -201,29 +234,43 @@ func (v *Verifier) reloadCRL() error {
 	if err != nil {
 		return fmt.Errorf("clientcert: the CRL file: %w", err)
 	}
-	if block, _ := pem.Decode(raw); block != nil {
-		raw = block.Bytes
-	}
-	crl, err := x509.ParseRevocationList(raw)
-	if err != nil {
-		return fmt.Errorf("clientcert: the CRL: %w", err)
-	}
-	signed := false
-	for _, ca := range v.cas {
-		if crl.CheckSignatureFrom(ca) == nil {
-			signed = true
-			break
+	var ders [][]byte
+	for block, rest := pem.Decode(raw); block != nil; block, rest = pem.Decode(rest) {
+		if block.Type == "X509 CRL" {
+			ders = append(ders, block.Bytes)
 		}
 	}
-	if !signed {
-		return errors.New("clientcert: the CRL is not signed by a client CA")
+	if len(ders) == 0 {
+		ders = [][]byte{raw} // one DER CRL
 	}
-	revoked := make(map[string]bool, len(crl.RevokedCertificateEntries))
-	for _, e := range crl.RevokedCertificateEntries {
-		revoked[e.SerialNumber.Text(16)] = true
+	crls := make(map[string]*crlOf, len(ders))
+	for i, der := range ders {
+		crl, err := x509.ParseRevocationList(der)
+		if err != nil {
+			return fmt.Errorf("clientcert: CRL %d: %w", i+1, err)
+		}
+		var issuer *x509.Certificate
+		for _, ca := range v.cas {
+			if crl.CheckSignatureFrom(ca) == nil {
+				issuer = ca
+				break
+			}
+		}
+		if issuer == nil {
+			return fmt.Errorf("clientcert: CRL %d is not signed by a client CA", i+1)
+		}
+		key := string(issuer.Raw)
+		if prev := crls[key]; prev != nil && crl.Number != nil && prev.number != nil && crl.Number.Cmp(prev.number) <= 0 {
+			continue // an older CRL of the same CA
+		}
+		revoked := make(map[string]bool, len(crl.RevokedCertificateEntries))
+		for _, e := range crl.RevokedCertificateEntries {
+			revoked[e.SerialNumber.Text(16)] = true
+		}
+		crls[key] = &crlOf{number: crl.Number, revoked: revoked, until: crl.NextUpdate}
 	}
 	v.mu.Lock()
-	v.revoked, v.crlMod, v.crlSize, v.crlUntil = revoked, fi.ModTime(), fi.Size(), crl.NextUpdate
+	v.crls, v.crlMod, v.crlSize = crls, fi.ModTime(), fi.Size()
 	v.mu.Unlock()
 	return nil
 }
