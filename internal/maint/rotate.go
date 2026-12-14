@@ -243,20 +243,46 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 	}
 
 	// Credential secret versions (Phase 302): previous secrets kept for a
-	// restore, each under its credential's own AAD. Read unscoped (credential
-	// 0), so every version of every credential is re-wrapped.
+	// restore, each under the AAD its credential's secret had when it was
+	// kept. Read unscoped (credential 0), so every version of every
+	// credential is re-wrapped. A version of a credential a shared account
+	// attaches (PAMv2's Phase 18) was the account's envelope, sealed under
+	// store.SharedAccountAAD; one kept before the credential joined an
+	// account is under its own store.CredentialAAD. Each is opened under the
+	// AAD it was sealed with and sealed again under the same.
+	byID := make(map[int64]*store.Credential, len(creds))
+	for i := range creds {
+		byID[creds[i].ID] = &creds[i]
+	}
 	versions, err := st.ListCredentialSecretVersions(ctx, 0)
 	if err != nil {
 		return n, fmt.Errorf("list secret versions: %w", err)
 	}
 	for _, v := range versions {
-		aad := store.CredentialAAD(v.TargetID, v.CredentialID)
-		if _, err := to.Decrypt(ctx, v.SecretEnc, aad); err == nil {
-			continue // already rotated under the new KEK
+		aads := []string{store.CredentialAAD(v.TargetID, v.CredentialID)}
+		if c := byID[v.CredentialID]; c != nil && c.SharedAccountID != nil {
+			aads = []string{store.SecretAAD(c), aads[0]}
 		}
-		plain, err := from.Decrypt(ctx, v.SecretEnc, aad)
-		if err != nil {
-			return n, fmt.Errorf("secret version %d decrypt: %w", v.ID, err)
+		rotated := false
+		for _, aad := range aads {
+			if _, err := to.Decrypt(ctx, v.SecretEnc, aad); err == nil {
+				rotated = true // already rotated under the new KEK
+				break
+			}
+		}
+		if rotated {
+			continue
+		}
+		var plain string
+		var aad string
+		for _, a := range aads {
+			if p, err := from.Decrypt(ctx, v.SecretEnc, a); err == nil {
+				plain, aad = p, a
+				break
+			}
+		}
+		if aad == "" {
+			return n, fmt.Errorf("secret version %d decrypt: under none of its credential's AADs", v.ID)
 		}
 		enc, err := to.Encrypt(ctx, plain, aad)
 		if err != nil {

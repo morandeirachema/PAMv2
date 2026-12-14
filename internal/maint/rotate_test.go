@@ -447,3 +447,72 @@ func TestRotateVaultKEKSharedAccounts(t *testing.T) {
 		t.Fatalf("second run rotated %d (%v), want 0", n, err)
 	}
 }
+
+// A shared account rotated with history on keeps its old envelope as a
+// version of its home attachment, sealed under store.SharedAccountAAD; a
+// version kept before the credential joined the account is under its own
+// store.CredentialAAD. -rotate-kek opens each under the AAD it was sealed with
+// and seals it again under the same; it opened every version under
+// CredentialAAD and aborted at the first of the account's.
+func TestRotateVaultKEKSharedAccountVersions(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	from, to := newVault(t), newVault(t)
+	acct := &store.SharedAccount{Name: "corp-svc", Username: "svc"}
+	if err := st.CreateSharedAccount(ctx, acct); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := from.Encrypt(ctx, "current", store.SharedAccountAAD(acct.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSharedAccountSecret(ctx, acct.ID, enc); err != nil {
+		t.Fatal(err)
+	}
+	tg := &store.Target{Name: "home", Host: "10.0.0.1", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := st.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.AttachSharedAccount(ctx, acct.ID, tg.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := func(secret, aad string) int64 {
+		e, err := from.Encrypt(ctx, secret, aad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := &store.CredentialSecretVersion{CredentialID: c.ID, TargetID: tg.ID, SecretEnc: e, ReplacedBy: "test", Reason: "rotate"}
+		if err := st.AddCredentialSecretVersion(ctx, v, 5); err != nil {
+			t.Fatal(err)
+		}
+		return v.ID
+	}
+	accountVersion := keep("the account's previous", store.SharedAccountAAD(acct.ID))
+	ownVersion := keep("before the account", store.CredentialAAD(tg.ID, c.ID))
+
+	if _, err := RotateVaultKEK(ctx, st, from, to); err != nil {
+		t.Fatalf("-rotate-kek with a shared account's versions: %v", err)
+	}
+	versions, _ := st.ListCredentialSecretVersions(ctx, c.ID)
+	want := map[int64][2]string{
+		accountVersion: {"the account's previous", store.SharedAccountAAD(acct.ID)},
+		ownVersion:     {"before the account", store.CredentialAAD(tg.ID, c.ID)},
+	}
+	for _, v := range versions {
+		w, ok := want[v.ID]
+		if !ok {
+			continue
+		}
+		if pt, err := to.Decrypt(ctx, v.SecretEnc, w[1]); err != nil || pt != w[0] {
+			t.Errorf("version %d under the new key: %q %v", v.ID, pt, err)
+		}
+		delete(want, v.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("versions lost: %v", want)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
+		t.Fatalf("second run rotated %d (%v), want 0", n, err)
+	}
+}
