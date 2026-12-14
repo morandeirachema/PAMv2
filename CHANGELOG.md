@@ -12,6 +12,15 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies.** `aws-sdk-go-v2/config` v1.33.30, `aws-sdk-go-v2/service/kms` v1.64.1 and
+  `masterzen/winrm` at its commit of 2026-12-03, each a patch.
+- **A test that says why it failed.** `TestDBProxyZSPProvisionsAndTearsDownRole` failed once in
+  CI's FIPS step on 2026-12-14 (the fake database refused the password of the role it had just
+  created) and passed on the rerun and in 400 runs after it. Its fake now prints, when the test
+  fails, every login it refused with what it was sent and what it held.
+
 ## [0.3.1] - 2026-12-14
 
 PAMv2's fifth release: the twelve fixes of a review of what v0.3.0 shipped, Phases 17 to 22,

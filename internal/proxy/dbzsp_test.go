@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"regexp"
 	"strconv"
@@ -41,6 +42,34 @@ type fakePGProvisioner struct {
 	queries     []string
 	createdRole string // most recent CREATE ROLE's role name, for assertions
 	droppedRole string // most recent DROP ROLE's role name, for assertions
+	// refused records every login this fake turned away, with what it was
+	// sent and what it held at that moment. A CI run of 2026-12-14 failed
+	// here once with "password authentication failed" for a role the fake
+	// had just created, and nothing in the log said which half was wrong;
+	// logRefusalsOnFailure prints these so the next such failure does. Every
+	// value is this test's own (a fixed test password, or a role password
+	// minted for a fake), never a real secret.
+	refused []string
+}
+
+// logRefusalsOnFailure prints, when the test has failed, every login the fake
+// refused and every statement it was sent.
+func (f *fakePGProvisioner) logRefusalsOnFailure(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		t.Logf("--- fake provisioner: %d refused login(s), %d statement(s) ---", len(f.refused), len(f.queries))
+		for _, r := range f.refused {
+			t.Logf("  refused: %s", r)
+		}
+		for _, q := range f.queries {
+			t.Logf("  statement: %s", q)
+		}
+	})
 }
 
 func startFakePGProvisioner(t *testing.T, provisionerUser string) *fakePGProvisioner {
@@ -101,6 +130,10 @@ func (f *fakePGProvisioner) serve(conn net.Conn) {
 	}
 	f.mu.Lock()
 	want, known := f.creds[user]
+	if !known || pw.Password != want {
+		f.refused = append(f.refused, fmt.Sprintf("user:%q known:%t sent:%q held:%q roles:%d created:%q dropped:%q",
+			user, known, pw.Password, want, len(f.creds), f.createdRole, f.droppedRole))
+	}
 	f.mu.Unlock()
 	if !known || pw.Password != want {
 		be.Send(&pgproto3.ErrorResponse{Severity: "FATAL", Code: "28P01", Message: "password authentication failed"})
@@ -211,6 +244,7 @@ func TestDBProxyZSPProvisionsAndTearsDownRole(t *testing.T) {
 	auditOnFailure(t, st)
 	v := mustVault(t)
 	fake := startFakePGProvisioner(t, "provisioner-admin")
+	fake.logRefusalsOnFailure(t)
 	seedDBZSPTarget(t, st, v, fake.addr, "provisioner-admin", "zsp-slot")
 
 	resolver, err := auth.NewResolver(st, proxyAPIKey, "")
