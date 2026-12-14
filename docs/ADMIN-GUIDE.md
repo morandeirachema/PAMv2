@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.1.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -275,7 +275,7 @@ nothing can move (anything but `sha256:…` is refused at render time):
 
 ```bash
 helm upgrade pamv2 deploy/helm/pamv2 --reuse-values \
-  --set image.digest=sha256:a290adfd8406fc33ccecf40a1ceb2b4db9c725e5612a50ea4f5f17ed90c75439   # v0.3.0
+  --set image.digest=sha256:2d5eea68436f1a012cd3704a7a30528c7f305ec17f6754c70094599a2be6fae0   # v0.3.1
 ```
 
 Each release's digest is recorded in [CHANGELOG.md](../CHANGELOG.md) against

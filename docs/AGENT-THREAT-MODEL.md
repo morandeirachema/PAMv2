@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.1.
 
 ## The core stance
 

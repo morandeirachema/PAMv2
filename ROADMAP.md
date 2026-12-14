@@ -1368,6 +1368,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | **Release v0.3.1**: the twelve fixes of a review of Phases 17 to 22. |
 | 2026-12-13 | **Release v0.3.0**: Phases 16 to 22, from groups as grant subjects to the FIPS build, whose image it is the first to publish. |
 | 2026-12-13 | **Release v0.2.0**: Phases 8 to 15, from one of each to the runs on real software as CI. |
 | 2026-12-13 | **Phase 22 shipped**: a FIPS build of the same source, enforcing, its inventory, and one cipher profile for both builds (NSA, CNSA). Every phase of the roadmap has shipped. |

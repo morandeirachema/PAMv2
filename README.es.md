@@ -58,8 +58,9 @@ español.
   certificados en la puerta, un depósito cifrado de los secretos, túneles a lo que no habla
   ningún protocolo que PAMv2 conozca y una compilación FIPS con un único perfil de cifrado para
   ambas compilaciones. Todas las fases de la hoja de ruta están publicadas. La última
-  versión es la v0.3.0, firmada y atestiguada ([changelog](CHANGELOG.md)): lleva las fases 16 a
-  22, y es la primera con una imagen FIPS. `pam-server` es el único binario, y ejecuta el bróker de
+  versión es la v0.3.1, firmada y atestiguada ([changelog](CHANGELOG.md)): las correcciones de una
+  revisión de las fases 17 a 22, sobre la v0.3.0, que lleva las fases 16 a 22 y es la primera con
+  una imagen FIPS. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
@@ -162,7 +163,7 @@ Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 Para que nadie lo dé por hecho:
 
-- La v0.3.0 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
+- La v0.3.1 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
   decisión del mantenedor. La v0.1.0 fue la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).

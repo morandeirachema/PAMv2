@@ -2,7 +2,7 @@
 
 > **Living document.** Update when an OT-relevant control or flow changes.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.3.0.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.3.1.
 
 > ⚠️ **Alpha · for learning purposes. Not production, not externally audited.** This guide
 > describes how PAMv2 is *designed* to fit an OT architecture; validate every

@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-14
+
+PAMv2's fifth release: the twelve fixes of a review of what v0.3.0 shipped, Phases 17 to 22,
+each with a test that fails without it. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.3.1`, `pam-server` with the agent broker in it | `sha256:2d5eea68436f1a012cd3704a7a30528c7f305ec17f6754c70094599a2be6fae0` |
+| `ghcr.io/morandeirachema/pamv2:0.3.1-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:59c4df7b46ff99436930c2cbd33d3bdddb3bb7c8e606d12078e1466982135cd3` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.3.1) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.3.0 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, under "v0.3.1": a deployment that forwards a
+client certificate in a header must name its proxies in `PAM_CLIENT_CERT_PROXIES`, and
+migrations 0097 and 0098 apply at the first start.
+
 ### Fixes after v0.3.0: the review of Phases 17 to 22 (2026-12-14)
 
 A review of what v0.3.0 shipped found these; each is fixed with a test that fails without it.
