@@ -76,6 +76,13 @@ func (s *Server) createPersonalToken(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) || !checkName(w, "name", in.Name) {
 		return
 	}
+	// A sign-in by certificate (PAMv2's Phase 19) is held to that certificate
+	// at every request; a personal token is not, and would outlive its
+	// revocation by months.
+	if principalFrom(r.Context()).CertSHA256 != "" {
+		writeError(w, http.StatusConflict, "a sign-in by certificate makes no personal token: it would outlive the certificate's revocation; sign in with your password or SSO to make one")
+		return
+	}
 	ceiling := s.personalTokenMaxDays()
 	if in.ExpiresInDays < 1 || in.ExpiresInDays > ceiling {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("expires_in_days must be 1 to %d (PAM_PERSONAL_TOKEN_MAX_DAYS)", ceiling))

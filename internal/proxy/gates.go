@@ -324,7 +324,10 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// 0. A sign-in by client certificate (PAMv2's Phase 19) is held to that
 	// certificate at every use, and no proxy sees one: it opens no brokered
 	// session, under the generic refusal of a token made for somewhere else.
-	if principal.CertSHA256 != "" {
+	// The one exception is the in-portal terminal's own token at the SSH
+	// proxy's loopback door: sixty seconds, one target, made by an HTTP
+	// request that has just been held to the certificate.
+	if principal.CertSHA256 != "" && req.serving != auth.ScopeTerminal {
 		return admitResult{outcome: admitDenied, gate: gateNarrowScope}
 	}
 	if !principal.MayOpenSession(req.serving) {

@@ -672,8 +672,9 @@ func (p *Proxy) admitPrincipal(c ssh.ConnMetadata, principal *auth.Principal) (*
 	}
 	// A sign-in by client certificate (PAMv2's Phase 19) is refused here as a
 	// token made for somewhere else: the proxy cannot see the certificate it
-	// is held to.
-	if principal.CertSHA256 != "" || !principal.MayOpenSession(serving) {
+	// is held to. The in-portal terminal's own token at the loopback door is
+	// the exception (gates.go, 0).
+	if (principal.CertSHA256 != "" && serving != auth.ScopeTerminal) || !principal.MayOpenSession(serving) {
 		remote := c.RemoteAddr().String()
 		reason := "narrow-scoped-token"
 		switch principal.NarrowScope() {

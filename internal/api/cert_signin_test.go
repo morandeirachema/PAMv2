@@ -244,3 +244,61 @@ func TestACertificateHeaderOnlyFromATrustedHop(t *testing.T) {
 		}
 	}
 }
+
+// TestWhatACertificateSignInMakesEndsWithIt (fixed in v0.3.1): a token made by
+// a sign-in by certificate is held to that certificate as the sign-in is, so
+// a revocation ends it too; and a sign-in by certificate makes no personal
+// token, which nothing would hold to it. An extension token made from one
+// kept revealing secrets after the certificate was revoked.
+func TestWhatACertificateSignInMakesEndsWithIt(t *testing.T) {
+	ctx := context.Background()
+	ca := clientcerttest.NewCA(t, "corp-users")
+	crl := ca.WriteCRL(t)
+	dana := ca.Leaf(t, "dana", "", time.Now().Add(2*time.Hour))
+	v, err := clientcert.New(ca.File, crl, clientcert.NameCN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, st := certServer(t, v, api.Options{ExtensionTokenTTL: time.Hour})
+	if err := st.CreateUser(ctx, &store.User{Username: "dana", Role: string(auth.RoleAdmin), TokenHash: "unused-" + t.Name(), Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	withCert := holding(srv, &dana, nil)
+	code, out := call(t, withCert, srv, http.MethodPost, "/api/login/certificate", "", nil, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("dana's certificate: %d %v", code, out)
+	}
+	token := out["token"].(string)
+	if code, out := call(t, withCert, srv, http.MethodPost, "/api/me/tokens", token, map[string]any{"name": "laptop", "expires_in_days": 30}, nil); code != http.StatusConflict {
+		t.Fatalf("a personal token from a sign-in by certificate: %d %v", code, out)
+	}
+	code, out = call(t, withCert, srv, http.MethodPost, "/api/extension-token", token, nil, nil)
+	if code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("an extension token: %d %v", code, out)
+	}
+	ext, _ := out["token"].(string)
+	if ext == "" {
+		t.Fatalf("no extension token in %v", out)
+	}
+	sessions, err := st.ListSessions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := 0
+	for _, s := range sessions {
+		if s.Scope == auth.SessionScopeExtension && s.CertSHA256 != "" {
+			bound++
+		}
+	}
+	if bound != 1 {
+		t.Fatalf("the extension token is not bound to the certificate (%d bound)", bound)
+	}
+	// Before: past every gate, to a credential that does not exist.
+	if code, out := call(t, withCert, srv, http.MethodPost, "/api/credentials/999/reveal", ext, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("the extension token before the revocation: %d %v", code, out)
+	}
+	ca.WriteCRL(t, dana)
+	if code, _ := call(t, withCert, srv, http.MethodPost, "/api/credentials/999/reveal", ext, nil, nil); code != http.StatusForbidden {
+		t.Fatalf("the extension token after the certificate's revocation: %d", code)
+	}
+}

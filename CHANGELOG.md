@@ -32,6 +32,11 @@ A review of what v0.3.0 shipped found these; each is fixed with a test that fail
   and a serial was looked up in it whoever issued the certificate: with two CAs, the other's
   revocations went unenforced. The file now holds one CRL per issuing CA, a certificate is looked
   up in its own issuer's, and one whose issuer has no CRL there is refused.
+- **What a sign-in by certificate makes ends with the certificate.** An extension, terminal,
+  viewer or watch token, or a session-MFA ticket, made from such a sign-in was not bound to the
+  certificate, and an extension token kept revealing secrets after a revocation. Each is now
+  held to it as the sign-in is, and the sign-in makes no personal token (409). The in-portal
+  terminal's own token still opens at the SSH proxy's loopback door.
 
 ## [0.3.0] - 2026-12-13
 

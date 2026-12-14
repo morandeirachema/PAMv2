@@ -378,8 +378,12 @@ func (s *Server) issueSessionTTL(ctx context.Context, p *auth.Principal, scope s
 
 // issueSessionBound is issueSessionTTL for a session bound to one target — a
 // session-MFA ticket (Phase 244) — with targetID nil for every other kind.
+// A token made by a principal signed in by certificate (PAMv2's Phase 19) is
+// bound to that certificate too: an extension, terminal, viewer or watch
+// token, or a session-MFA ticket, is held to it at every request as the
+// sign-in is, and ends with its revocation. A fresh sign-in carries none.
 func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope string, ttl time.Duration, targetID *int64) (string, store.Session, error) {
-	return s.issueSessionWith(ctx, p, scope, ttl, targetID, "")
+	return s.issueSessionWith(ctx, p, scope, ttl, targetID, p.CertSHA256)
 }
 
 // issueSessionWith is issueSessionBound with the fingerprint of the client

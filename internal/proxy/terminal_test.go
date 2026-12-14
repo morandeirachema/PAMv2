@@ -211,3 +211,32 @@ func TestTerminalTokenWithTicket(t *testing.T) {
 		}
 	}
 }
+
+// A terminal token made by a sign-in by certificate carries the binding
+// (PAMv2's Phase 19, fixed in v0.3.1): the in-portal terminal still opens at
+// the SSH proxy's loopback door, where the HTTP request that made it was just
+// held to the certificate, and nowhere else.
+func TestACertificateTerminalTokenOnlyAtLoopback(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t)
+	px := termProxy(t, env)
+	if err := env.st.CreateUser(ctx, &store.User{Username: "alice", Role: "user", TokenHash: auth.TokenHash("alice-real-key")}); err != nil {
+		t.Fatal(err)
+	}
+	cert := strings.Repeat("ab", 32)
+	for _, tok := range []string{"cert-term-1", "cert-term-2"} {
+		if err := env.st.CreateSession(ctx, &store.Session{Username: "alice", Role: "user", Scope: auth.SessionScopeTerminal,
+			TokenHash: auth.TokenHash(tok), ExpiresAt: time.Now().Add(time.Minute), TargetID: &env.target.ID, CertSHA256: cert}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login := gatesTestUser + "@" + env.target.Name
+	inside := fakeConnMeta{user: login, version: auth.TerminalClientVersion("198.51.100.7"), remote: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40011}}
+	if _, err := px.authenticate(inside, []byte("cert-term-1")); err != nil {
+		t.Fatalf("the in-portal terminal of a sign-in by certificate: %v", err)
+	}
+	outside := fakeConnMeta{user: login, version: "SSH-2.0-OpenSSH_9.6", remote: &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 40012}}
+	if _, err := px.authenticate(outside, []byte("cert-term-2")); err == nil {
+		t.Fatal("a certificate-bound terminal token opened a session from the network")
+	}
+}

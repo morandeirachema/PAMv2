@@ -2653,9 +2653,12 @@ asked for it too, unless `PAM_CLIENT_CERT_MFA` says the certificate is the
 second factor. The session lasts no longer than the certificate, and is bound
 to it: **every request of it presents that certificate again**, checked
 against the CA, its expiry and the CRL as the file stands, so a revocation
-ends it at the next request (`authz.denied reason:certificate-revoked`). The
-SSH and database proxies cannot see a certificate and refuse such a session's
-token; sign in with a password or SSO for a brokered session, or use the
+ends it at the next request (`authz.denied reason:certificate-revoked`). What
+such a session makes is bound to the same certificate: an extension, viewer
+or watch token, a terminal token, a session-MFA ticket; and it makes no
+personal token, which nothing would hold to it (409). The SSH and database
+proxies cannot see a certificate and refuse such a session's token, except
+the in-portal terminal's own at the SSH proxy's loopback door; sign in with a password or SSO for a brokered session, or use the
 in-portal terminal and viewer, which are HTTP and see it. Behind a proxy that
 terminates TLS, `PAM_CLIENT_CERT_HEADER` names the header it forwards the
 certificate in, read only from a TCP peer that `PAM_CLIENT_CERT_PROXIES` names
@@ -6426,7 +6429,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's. |
+| 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |
