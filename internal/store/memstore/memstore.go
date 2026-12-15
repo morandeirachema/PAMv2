@@ -51,6 +51,7 @@ type Memstore struct {
 	appKeys          map[int64]store.AppKey
 	appGrants        map[int64]store.AppSecretGrant
 	scimKeys         map[int64]store.ScimKey
+	scimGroups       map[int64]store.ScimGroup
 	endpointAgents   map[int64]store.EndpointAgent
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
@@ -121,6 +122,7 @@ func New() *Memstore {
 		appKeys:          make(map[int64]store.AppKey),
 		appGrants:        make(map[int64]store.AppSecretGrant),
 		scimKeys:         make(map[int64]store.ScimKey),
+		scimGroups:       make(map[int64]store.ScimGroup),
 		endpointAgents:   make(map[int64]store.EndpointAgent),
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),
@@ -2164,6 +2166,53 @@ func (m *Memstore) SetUserSignInGroups(_ context.Context, id int64, groups []str
 	return nil
 }
 
+// UpdateUserGroups changes a row's groups under the store's lock (PAMv2's
+// Phase 23), and takes what the change removed from the row's sign-in groups
+// and from the person's login sessions.
+func (m *Memstore) UpdateUserGroups(_ context.Context, id int64, change func([]string) []string) (before, after []string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return nil, nil, store.ErrNotFound
+	}
+	before = append([]string(nil), u.Groups...)
+	after = append([]string(nil), change(append([]string(nil), u.Groups...))...)
+	removed := map[string]bool{}
+	for _, g := range before {
+		if !slices.Contains(after, g) {
+			removed[g] = true
+		}
+	}
+	without := func(gs []string) []string {
+		var out []string
+		for _, g := range gs {
+			if !removed[g] {
+				out = append(out, g)
+			}
+		}
+		return out
+	}
+	u.Groups = append([]string(nil), after...)
+	if len(removed) > 0 {
+		u.SignInGroups = without(u.SignInGroups)
+		for sid, sess := range m.sessions {
+			if strings.EqualFold(sess.Username, u.Username) {
+				sess.Groups = without(sess.Groups)
+				m.sessions[sid] = sess
+			}
+		}
+	}
+	m.users[id] = u
+	return before, after, nil
+}
+
+// ListUsersInGroup returns the users whose row holds group, by ID.
+func (m *Memstore) ListUsersInGroup(_ context.Context, group string) ([]store.User, error) {
+	return listRows(m, m.users, func(u store.User) int64 { return u.ID },
+		func(u store.User) bool { return slices.Contains(u.Groups, group) }), nil
+}
+
 // RotateUserToken replaces a user's token hash and expiry (Phase 242).
 func (m *Memstore) RotateUserToken(_ context.Context, id int64, tokenHashHex string, expiresAt *time.Time) error {
 	m.mu.Lock()
@@ -2868,6 +2917,56 @@ func (m *Memstore) ListScimKeys(_ context.Context) ([]store.ScimKey, error) {
 // DeleteScimKey removes a SCIM key by ID, or ErrNotFound.
 func (m *Memstore) DeleteScimKey(_ context.Context, id int64) error {
 	return deleteRow(m, m.scimKeys, id)
+}
+
+// CreateScimGroup inserts a provider's group (PAMv2's Phase 23); ErrConflict
+// when its name, or a non-empty external id, is another's.
+func (m *Memstore) CreateScimGroup(_ context.Context, g *store.ScimGroup) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.scimGroups {
+		if existing.Name == g.Name || (g.ExternalID != "" && existing.ExternalID == g.ExternalID) {
+			return store.ErrConflict
+		}
+	}
+	g.ID = m.id()
+	g.CreatedAt = time.Now().UTC()
+	g.UpdatedAt = g.CreatedAt
+	m.scimGroups[g.ID] = *g
+	return nil
+}
+
+// GetScimGroup returns one provider's group by ID, or ErrNotFound.
+func (m *Memstore) GetScimGroup(_ context.Context, id int64) (*store.ScimGroup, error) {
+	return getRow(m, m.scimGroups, id)
+}
+
+// ListScimGroups returns every provider's group, by ID.
+func (m *Memstore) ListScimGroups(_ context.Context) ([]store.ScimGroup, error) {
+	return listRows(m, m.scimGroups, func(g store.ScimGroup) int64 { return g.ID }, nil), nil
+}
+
+// UpdateScimGroup sets a group's written name and external id and stamps it.
+func (m *Memstore) UpdateScimGroup(_ context.Context, id int64, displayName, externalID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.scimGroups[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	for otherID, other := range m.scimGroups {
+		if otherID != id && externalID != "" && other.ExternalID == externalID {
+			return store.ErrConflict
+		}
+	}
+	g.DisplayName, g.ExternalID, g.UpdatedAt = displayName, externalID, time.Now().UTC()
+	m.scimGroups[id] = g
+	return nil
+}
+
+// DeleteScimGroup removes a provider's group by ID, or ErrNotFound.
+func (m *Memstore) DeleteScimGroup(_ context.Context, id int64) error {
+	return deleteRow(m, m.scimGroups, id)
 }
 
 // CreateEndpointAgent inserts an endpoint agent, assigning ID and CreatedAt;

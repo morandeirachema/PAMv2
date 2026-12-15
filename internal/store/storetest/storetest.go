@@ -87,6 +87,7 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	mfaRescueContract(t, st)
 	mfaRememberContract(t, st)
 	sshLoginKeyContract(t, st)
+	providerGroupsContract(t, st)
 
 	// --- key material (Phase 42): the claim must be atomic, because the whole
 	// point is that racing replicas converge on ONE key instead of each keeping

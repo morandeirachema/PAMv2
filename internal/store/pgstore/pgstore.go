@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -1967,6 +1968,67 @@ func (s *PGStore) SetUserLock(ctx context.Context, id int64, reason string, unti
 	return execExpectingRow(ctx, s.pool, `UPDATE users SET locked_reason = $1, locked_until = $2 WHERE id = $3`, reason, until, id)
 }
 
+// UpdateUserGroups changes a row's groups while it holds the row (PAMv2's
+// Phase 23): the second of two changes made at once waits for the first and
+// is given what the first left. What the change removed leaves the row's
+// sign-in groups and the person's login sessions in the same transaction.
+func (s *PGStore) UpdateUserGroups(ctx context.Context, id int64, change func([]string) []string) (before, after []string, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback(ctx)
+	var username string
+	err = tx.QueryRow(ctx, `SELECT username, groups FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&username, &before)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, store.ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	after = groupsOrEmpty(change(slices.Clone(before)))
+	removed := []string{}
+	for _, g := range before {
+		if !slices.Contains(after, g) {
+			removed = append(removed, g)
+		}
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE users SET groups = $1,
+		        signin_groups = ARRAY(SELECT g FROM unnest(signin_groups) WITH ORDINALITY AS t(g, n) WHERE g <> ALL($2::text[]) ORDER BY n)
+		  WHERE id = $3`, after, removed, id); err != nil {
+		return nil, nil, err
+	}
+	if len(removed) > 0 {
+		if _, err := tx.Exec(ctx,
+			`UPDATE sessions SET groups = ARRAY(SELECT g FROM unnest(groups) WITH ORDINALITY AS t(g, n) WHERE g <> ALL($1::text[]) ORDER BY n)
+			  WHERE lower(username) = lower($2) AND groups && $1::text[]`, removed, username); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, err
+	}
+	if len(before) == 0 {
+		before = nil
+	}
+	if len(after) == 0 {
+		after = nil
+	}
+	return before, after, nil
+}
+
+// ListUsersInGroup returns the users whose row holds group, by ID.
+func (s *PGStore) ListUsersInGroup(ctx context.Context, group string) ([]store.User, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, username, role, ip_allowlist, device_fingerprint, external_id, slack_user_id, active, token_hash, created_at, locked_reason, locked_until, token_expires_at, manager, groups, signin_groups FROM users WHERE groups @> ARRAY[$1::text] ORDER BY id`,
+		group)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanUser)
+}
+
 // SetUserSignInGroups replaces the groups a user's latest full sign-in
 // asserted (fixed in v0.3.1).
 func (s *PGStore) SetUserSignInGroups(ctx context.Context, id int64, groups []string) error {
@@ -2331,9 +2393,9 @@ func (s *PGStore) DeleteAppKey(ctx context.Context, id int64) error {
 // CreateScimKey inserts a SCIM client identity key, populating ID and CreatedAt.
 func (s *PGStore) CreateScimKey(ctx context.Context, k *store.ScimKey) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO scim_keys (name, owner, token_hash, disabled)
-		 VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
-		k.Name, k.Owner, k.TokenHash, k.Disabled,
+		`INSERT INTO scim_keys (name, owner, token_hash, disabled, manage_groups)
+		 VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ManageGroups,
 	).Scan(&k.ID, &k.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -2345,14 +2407,14 @@ func (s *PGStore) CreateScimKey(ctx context.Context, k *store.ScimKey) error {
 // matches, or ErrNotFound (a disabled key is treated as not found).
 func (s *PGStore) GetScimKeyByTokenHash(ctx context.Context, tokenHashHex string) (*store.ScimKey, error) {
 	return getOne(ctx, s.pool, scanScimKey,
-		`SELECT id, name, owner, token_hash, disabled, created_at
+		`SELECT id, name, owner, token_hash, disabled, manage_groups, created_at
 		 FROM scim_keys WHERE token_hash = $1 AND disabled = FALSE`, tokenHashHex)
 }
 
 // ListScimKeys returns all SCIM client keys ordered by ID.
 func (s *PGStore) ListScimKeys(ctx context.Context) ([]store.ScimKey, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, name, owner, token_hash, disabled, created_at FROM scim_keys ORDER BY id`)
+		`SELECT id, name, owner, token_hash, disabled, manage_groups, created_at FROM scim_keys ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -2362,6 +2424,52 @@ func (s *PGStore) ListScimKeys(ctx context.Context) ([]store.ScimKey, error) {
 // DeleteScimKey removes a SCIM key by ID; ErrNotFound if absent.
 func (s *PGStore) DeleteScimKey(ctx context.Context, id int64) error {
 	return execExpectingRow(ctx, s.pool, `DELETE FROM scim_keys WHERE id = $1`, id)
+}
+
+const scimGroupCols = `id, name, display_name, external_id, created_by, created_at, updated_at`
+
+// CreateScimGroup inserts a provider's group (PAMv2's Phase 23); ErrConflict
+// when its name, or a non-empty external id, is another's.
+func (s *PGStore) CreateScimGroup(ctx context.Context, g *store.ScimGroup) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO scim_groups (name, display_name, external_id, created_by)
+		 VALUES ($1, $2, $3, $4) RETURNING id, created_at, updated_at`,
+		g.Name, g.DisplayName, g.ExternalID, g.CreatedBy,
+	).Scan(&g.ID, &g.CreatedAt, &g.UpdatedAt)
+	if pgCode(err) == pgUniqueViolation {
+		return store.ErrConflict
+	}
+	return err
+}
+
+// GetScimGroup returns one provider's group by ID, or ErrNotFound.
+func (s *PGStore) GetScimGroup(ctx context.Context, id int64) (*store.ScimGroup, error) {
+	return getOne(ctx, s.pool, scanScimGroup, `SELECT `+scimGroupCols+` FROM scim_groups WHERE id = $1`, id)
+}
+
+// ListScimGroups returns every provider's group, by ID.
+func (s *PGStore) ListScimGroups(ctx context.Context) ([]store.ScimGroup, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+scimGroupCols+` FROM scim_groups ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanScimGroup)
+}
+
+// UpdateScimGroup sets a group's written name and external id and stamps it;
+// ErrNotFound if absent, ErrConflict when the external id is another's.
+func (s *PGStore) UpdateScimGroup(ctx context.Context, id int64, displayName, externalID string) error {
+	err := execExpectingRow(ctx, s.pool,
+		`UPDATE scim_groups SET display_name = $1, external_id = $2, updated_at = now() WHERE id = $3`, displayName, externalID, id)
+	if pgCode(err) == pgUniqueViolation {
+		return store.ErrConflict
+	}
+	return err
+}
+
+// DeleteScimGroup removes a provider's group by ID; ErrNotFound if absent.
+func (s *PGStore) DeleteScimGroup(ctx context.Context, id int64) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM scim_groups WHERE id = $1`, id)
 }
 
 // CreateEndpointAgent inserts an endpoint agent, populating ID and CreatedAt.
@@ -3487,8 +3595,15 @@ func scanUser(row pgx.CollectableRow) (store.User, error) {
 // scanScimKey maps one result row into a store.ScimKey.
 func scanScimKey(row pgx.CollectableRow) (store.ScimKey, error) {
 	var k store.ScimKey
-	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.CreatedAt)
+	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ManageGroups, &k.CreatedAt)
 	return k, err
+}
+
+// scanScimGroup maps one result row into a store.ScimGroup.
+func scanScimGroup(row pgx.CollectableRow) (store.ScimGroup, error) {
+	var g store.ScimGroup
+	err := row.Scan(&g.ID, &g.Name, &g.DisplayName, &g.ExternalID, &g.CreatedBy, &g.CreatedAt, &g.UpdatedAt)
+	return g, err
 }
 
 // scanEndpointAgent maps one result row into a store.EndpointAgent.

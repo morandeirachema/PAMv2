@@ -1013,9 +1013,11 @@ type User struct {
 	// Empty means none — a request against a chain with a manager tier is
 	// refused at creation rather than left waiting for nobody.
 	Manager string `json:"manager,omitempty"`
-	// Groups are the approver groups the agent broker matches a policy rule's
-	// `approvers:` against (PAMv2's Phase 4); the server decides nothing on
-	// them.
+	// Groups are the groups on this person's row: what a grant, a safe
+	// membership or a rule to a group reads (PAMv2's Phase 16) and what the
+	// agent broker matches a policy rule's `approvers:` against (Phase 4). An
+	// administrator and a provider's SCIM key change them (Phase 23,
+	// UpdateUserGroups); a sign-in does not, its groups are SignInGroups.
 	Groups []string `json:"groups,omitempty"`
 	// SignInGroups are the groups this person's latest full sign-in asserted
 	// (a directory's memberships, an OIDC or SAML groups claim; fixed in
@@ -1069,13 +1071,35 @@ func (u User) TokenExpiredAt(now time.Time) bool {
 // not an auth.Principal at all, the same non-human shape AgentKey/AppKey
 // already use). Owner is the accountable human/team recorded in the audit
 // trail.
+//
+// ManageGroups (PAMv2's Phase 23) is what the key was made for beyond the
+// roster: with it the key also reaches /scim/v2/Groups, and so decides who is
+// in a group a grant or a rule's `approvers:` names. False for every key made
+// before it, and for one made without asking.
 type ScimKey struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Owner     string    `json:"owner"`
-	TokenHash string    `json:"-"`
-	Disabled  bool      `json:"disabled"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Owner        string    `json:"owner"`
+	TokenHash    string    `json:"-"`
+	Disabled     bool      `json:"disabled"`
+	ManageGroups bool      `json:"manage_groups"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// ScimGroup is a group a provider manages over /scim/v2/Groups (PAMv2's
+// Phase 23): the SCIM resource, with the id and the names the provider knows
+// it by. Who is in it is not here: a member is a users row whose Groups hold
+// Name, the same list every door reads, so a group has no second membership
+// that could disagree with it. Name is DisplayName in the one spelling
+// (auth.CanonicalGroup) and never changes: it is what a grant names.
+type ScimGroup struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	DisplayName string    `json:"display_name"`
+	ExternalID  string    `json:"external_id,omitempty"`
+	CreatedBy   string    `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // EndpointAgent is an OUTBOUND-ONLY connectivity agent installed on a target
@@ -2386,6 +2410,19 @@ type UserStore interface {
 	// SetUserSignInGroups replaces the groups a user's latest full sign-in
 	// asserted (User.SignInGroups, fixed in v0.3.1); ErrNotFound if absent.
 	SetUserSignInGroups(ctx context.Context, id int64, groups []string) error
+	// UpdateUserGroups changes the groups on a user's row (User.Groups,
+	// PAMv2's Phase 23): change is given the row's groups as they are and
+	// answers what they become, and runs while the row is held, so two changes
+	// to one row made at once both hold. A name the change takes away is, in
+	// the same step, taken from the row's sign-in groups and from the groups
+	// of that person's login sessions: leaving a group ends what it gave at
+	// the next request, whatever last asserted it. It returns the row's groups
+	// before and after; ErrNotFound if absent. The caller gives names in their
+	// one spelling (auth.CanonicalGroups).
+	UpdateUserGroups(ctx context.Context, id int64, change func(current []string) []string) (before, after []string, err error)
+	// ListUsersInGroup returns the users whose row holds group (User.Groups;
+	// what a sign-in asserted is not membership a provider gave), by ID.
+	ListUsersInGroup(ctx context.Context, group string) ([]User, error)
 	// RotateUserToken replaces a user's access-token hash and its expiry
 	// (Phase 242); ErrNotFound if absent, ErrConflict if another user already
 	// holds the same hash.
@@ -2591,6 +2628,22 @@ type ScimStore interface {
 	ListScimKeys(ctx context.Context) ([]ScimKey, error)
 	// DeleteScimKey removes a SCIM key by ID, or ErrNotFound.
 	DeleteScimKey(ctx context.Context, id int64) error
+	// CreateScimGroup inserts a provider's group (PAMv2's Phase 23),
+	// populating ID, CreatedAt and UpdatedAt. ErrConflict when its Name, or a
+	// non-empty ExternalID, is another group's.
+	CreateScimGroup(ctx context.Context, g *ScimGroup) error
+	// GetScimGroup returns one provider's group by ID, or ErrNotFound.
+	GetScimGroup(ctx context.Context, id int64) (*ScimGroup, error)
+	// ListScimGroups returns every provider's group, by ID.
+	ListScimGroups(ctx context.Context) ([]ScimGroup, error)
+	// UpdateScimGroup sets how a group is written and the provider's own key
+	// for it, and stamps UpdatedAt; a change of members stamps it the same
+	// way. Name is not among them: it never changes. ErrNotFound if absent,
+	// ErrConflict when a non-empty externalID is another group's.
+	UpdateScimGroup(ctx context.Context, id int64, displayName, externalID string) error
+	// DeleteScimGroup removes a provider's group by ID, or ErrNotFound. It
+	// takes the name from nobody's row: the caller does, person by person.
+	DeleteScimGroup(ctx context.Context, id int64) error
 }
 
 // EndpointAgentStore is the registry of outbound-only endpoint agents (Phase
