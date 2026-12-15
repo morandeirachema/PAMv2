@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,6 +293,39 @@ func testUsers(t *testing.T, st store.Store) {
 		t.Fatalf("a rotation with no expiry kept one: %+v %v", rot, err)
 	}
 	wantErr(t, st.SetUserToken(ctx, 9999, "x", nil), store.ErrNotFound)
+	// A row's groups change after it is made (PAMv2's Phase 23): the change
+	// is given the row as it is, and changes made at once all hold.
+	before, after, err := st.UpdateUserGroups(ctx, u.ID, func(cur []string) []string {
+		if len(cur) != 1 || cur[0] != "sre" {
+			t.Errorf("the change was given %v", cur)
+		}
+		return append(cur, "dba")
+	})
+	if err != nil || len(before) != 1 || len(after) != 2 || after[1] != "dba" {
+		t.Fatalf("UpdateUserGroups: %v -> %v, %v", before, after, err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, _, err := st.UpdateUserGroups(ctx, u.ID, func(cur []string) []string { return append(cur, fmt.Sprintf("team-%02d", i)) }); err != nil {
+				t.Errorf("a change made beside others: %v", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if got, err := st.GetUserByName(ctx, "alice"); err != nil || len(got.Groups) != 14 {
+		t.Fatalf("twelve changes at once left %d groups: %v %v", len(got.Groups), got.Groups, err)
+	}
+	if _, after, err := st.UpdateUserGroups(ctx, u.ID, func([]string) []string { return nil }); err != nil || len(after) != 0 {
+		t.Fatalf("to no groups: %v %v", after, err)
+	}
+	if got, err := st.GetUserByName(ctx, "alice"); err != nil || len(got.Groups) != 0 {
+		t.Fatalf("after clearing: %+v %v", got, err)
+	}
+	_, _, err = st.UpdateUserGroups(ctx, 9999, func(c []string) []string { return c })
+	wantErr(t, err, store.ErrNotFound)
 	// Ending the sessions of someone who has none ends none, and is no error.
 	if n, err := st.EndSessions(ctx, "nobody-at-all"); err != nil || n != 0 {
 		t.Fatalf("EndSessions: %d %v", n, err)

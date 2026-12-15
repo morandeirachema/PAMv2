@@ -1220,6 +1220,12 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "group names must match ^[a-z0-9][a-z0-9-]{0,62}$")
 			return
 		}
+		// A group gives no role (PAMv2's Phase 23): a rule's `approvers:`
+		// admits roles and groups in one list.
+		if roleNamed(g) {
+			writeError(w, http.StatusBadRequest, "a group gives no role: "+g+" is a role's name")
+			return
+		}
 	}
 	p := principalFrom(r.Context())
 	if !s.mayGrant(w, r, p, string(role), in.Groups, "create") {

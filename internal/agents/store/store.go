@@ -516,6 +516,15 @@ type UserStore interface {
 	// never), the rotation of gap G31.
 	SetUserToken(ctx context.Context, id int64, tokenHash string, expiresAt *time.Time) error
 	DeleteUser(ctx context.Context, id int64) error
+	// UpdateUserGroups changes the groups on a person's row (PAMv2's Phase
+	// 23), as the server's store does under the same name: change is given
+	// the row's groups and answers what they become, and runs while the row
+	// is held, so two changes made at once both hold. On PostgreSQL the row
+	// is the server's, and a name the change takes away also leaves what the
+	// person's last sign-in asserted and their sign-in sessions, which are
+	// the server's too: leaving a group ends at the next request. It returns
+	// the groups before and after; ErrNotFound if absent.
+	UpdateUserGroups(ctx context.Context, id int64, change func(current []string) []string) (before, after []string, err error)
 	// EndSessions ends a person's sign-in sessions, which are the server's
 	// (PAMv2's Phase 4), as the server does when it rotates their token or
 	// deletes them, and says how many it ended. A store without them ends none.
