@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -3235,7 +3235,9 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/7/gr
 ```
 
 - **Who is in a group.** A person's groups are the ones on their row (the approver groups an
-  administrator or SCIM sets) and the ones their sign-in asserted: a directory's `memberOf`
+  administrator gives when the agents' console creates the person, `POST /agents/api/users`;
+  nothing changes them afterwards, and SCIM does not set them: that is the roadmap's Phase 23)
+  and the ones their sign-in asserted: a directory's `memberOf`
   (LDAP and Active Directory), the groups claim of Entra ID, of an OIDC provider or of a SAML
   assertion. A sign-in's groups are kept with its session and read at every use, at every door:
   the console, the API, the SSH and database proxies, the reach and review reports. Each full
@@ -6443,6 +6445,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
 | 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required; the history search counts the SSH gateway's refusals. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |

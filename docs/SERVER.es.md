@@ -565,6 +565,13 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   revisión); ordenar a las personas y agentes del servidor por cuánto alcanzan; tokens que una
   persona crea, lista y revoca por sí misma; claves de agente con un prefijo reconocible y un
   tope de vida para todo el despliegue; y los hallazgos del servidor en el MCP de administración.
+- **[Nivel 16](SERVER.md#tier-16--beyondtrusts-maintenance-releases-december-2026-2026-12-15)** (dos
+  versiones de mantenimiento de BeyondTrust, Privileged Remote Access 25.3.6 y Password Safe
+  26.3.2: ninguna función nueva, una vulnerabilidad y diecisiete defectos corregidos, cotejados
+  con este código): una fila, planificada como Fase 23 de PAMv2. El SCIM de Password Safe
+  recibe del proveedor de identidad los **grupos y sus miembros**; el de PAMv2 solo gestiona
+  personas, y los grupos de la fila de una persona se escriben una vez, al crearla, y nada los
+  cambia después.
 
 ### No-objetivo deliberado
 
@@ -576,11 +583,16 @@ por diseño.
 
 ### Dónde está, y qué viene después
 
-Lo que sigue abierto está planificado en la [hoja de ruta](../ROADMAP.md#after-phase-13) de PAMv2,
-Fases 15 a 22 (la Fase 14 cerró los cinco hallazgos abiertos de la autoauditoría,
-[SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB, EE, EF): una ejecución en un despliegue real es
-la Fase 15, y las siete filas sin tachar de los Niveles 8–10 son las Fases 16
-a 22, una cada una (el Nivel 15 está entregado entero). La multitenencia sigue siendo una
+Las Fases 14 a 22 de la [hoja de ruta](../ROADMAP.md#after-phase-13) de PAMv2 están
+entregadas: la Fase 14 cerró los cinco hallazgos abiertos de la autoauditoría
+([SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB, EE, EF), la Fase 15 fue una ejecución en un
+despliegue real, y las Fases 16 a 22 tomaron las siete filas sin tachar de los Niveles 8–10,
+una cada una (el Nivel 15 está entregado entero). Lo que sigue abierto está planificado como
+[Fases 23 a 29](../ROADMAP.md#after-phase-22): la fila del Nivel 16 es la Fase 23, tres pruebas
+con software real son la Fase 24, y las Fases 25 a 29 son los puntos de control exportados de
+forma programada, un aviso cuando rota un secreto, una clave de CA de SSH en un HSM, las claves
+SSH encontradas en los objetivos (Nivel 4) y las sesiones de MySQL (la amplitud de conectores
+del Nivel 3). La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)

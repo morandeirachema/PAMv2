@@ -381,7 +381,8 @@ existing chokepoint architecture, and they map to candidate future phases.
 | **Web / SaaS session proxying** — record + inject into web admin consoles | CyberArk Secure Web Sessions, Wallix | SSH/WinRM/RDP only (the heaviest lift; **needs a browser + SaaS console**) |
 
 Three of the five Tier-3 gaps are closed (Zero Standing Privilege, threat
-analytics, and the cloud-CIEM blast-radius **engine**); connector breadth and web/SaaS
+analytics, and the cloud-CIEM blast-radius **engine**); connector breadth (of which MySQL
+sessions are planned, PAMv2's Phase 29) and web/SaaS
 proxying — plus **live** CIEM ingestion and short-lived cloud-credential brokering —
 each still require external infrastructure or an account to build and verify honestly,
 catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)**.
@@ -398,7 +399,8 @@ catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)**.
   (a separate module + the Terraform Registry) ·
   [Secrets Hub](https://www.cyberark.com/products/secrets-hub/)-style sync-out to AWS
   Secrets Manager / Azure Key Vault (a cloud account) · SSH-key fleet discovery at
-  scale (a real host fleet) · thick-app connection components (auto-login into SSMS /
+  scale (a real host fleet; finding the keys is planned, PAMv2's Phase 28, and the scale
+  stays unproven) · thick-app connection components (auto-login into SSMS /
   Toad / vSphere via RDP RemoteApp — Windows RemoteApp hosts). See
   [docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
@@ -818,6 +820,43 @@ Each row below was checked against the code.
 Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
 Phases 11 and 13 built all five (2026-12-10).
 
+### Tier 16 — BeyondTrust's maintenance releases, December 2026 (2026-12-15)
+
+An eleventh pass, opened by the watch (issue #97) for two entries the changelog indexes
+listed and no pass had read:
+[Privileged Remote Access 25.3.6](https://docs.beyondtrust.com/pra/changelog/privileged-remote-access-25-3-6-release-notes)
+and [BeyondInsight and Password Safe 26.3.2](https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-3-2-release-notes),
+both read in full. Neither page carries a date. Password Safe 26.4 is still a coming-soon
+page.
+
+Both are maintenance releases and say so: no new feature, no enhancement. Privileged Remote
+Access 25.3.6 resolves one issue, a vulnerability in Remote Support that let a remote
+attacker perform file operations on an appliance (BeyondTrust's advisory BT26-05), and exists
+to carry a deployment to 26.3.1. Password Safe 26.3.2 resolves seventeen. A fix is not a
+feature, but it says what the product does, and a defect one vendor shipped is a question to
+put to this code. Those that have an equivalent here were checked against it:
+
+- **A name that matches two directory entries.** Password Safe cleared the person's name and
+  e-mail and took them out of their mapped groups. PAMv2 refuses the sign-in unless the
+  search returns exactly one entry (`internal/auth/ldap.go`).
+- **Two SCIM updates at once.** Password Safe lost one of two simultaneous updates to a
+  group. PAMv2's SCIM changes a person one column per statement (the active flag, the
+  external id, the manager), so two updates of different attributes do not overwrite each
+  other. It has no groups to update, which is the row below.
+- **Entra ID in a sovereign cloud.** Password Safe looked a US Government tenant's groups up in
+  the commercial cloud. PAMv2's Entra ID sign-in takes its authority host from
+  `PAM_ENTRA_AUTHORITY_HOST` and reads groups from the token it verified, not from a second
+  service.
+
+The rest is that product's own: propagation to Windows over RPC, a bundled SFTP library,
+its session-monitoring utility for Windows, Smart Rules, grid filters.
+
+| Gap | BeyondTrust | PAMv2 today |
+|---|---|---|
+| **Groups the provider pushes** (PAMv2's Phase 23, planned) | Password Safe's SCIM takes groups and their members from the identity provider (26.3.2 fixes two updates to one group at once) | SCIM is `/scim/v2/Users` alone. A person's groups are what a sign-in asserts and what is on their row, and the row's are written once, when the agents' console creates the person: no API, and no SCIM request, changes them after. Since Phase 16 a group is a grant's subject, so a person who signs in with a token, or whose provider puts no groups in its claim, has only groups nobody can correct |
+
+Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
+
 ### Deliberate non-goal
 
 [Endpoint Privilege Management](https://www.beyondtrust.com/privilege-management) —
@@ -827,10 +866,14 @@ vault + proxy chokepoint, and is **out of scope** by design.
 
 ### Where it stands, and what's next
 
-What is still open is planned in PAMv2's [roadmap](../ROADMAP.md#after-phase-13), Phases 15
-to 22 (Phase 14 closed the five open findings of the self-audit, [SECURITY-GAPS.md](SECURITY-GAPS.md):
-DM, DN, EB, EE, EF): a run on a real deployment is Phase 15, and the seven unstruck rows of
-Tiers 8–10 above are Phases 16 to 22, one each (Tier 15 is struck whole). Multi-tenancy stays a
+Phases 14 to 22 of PAMv2's [roadmap](../ROADMAP.md#after-phase-13) have shipped: Phase 14
+closed the five open findings of the self-audit ([SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB,
+EE, EF), Phase 15 was a run on a real deployment, and Phases 16 to 22 took the seven unstruck
+rows of Tiers 8–10 above, one each (Tier 15 is struck whole). What is open now is planned as
+[Phases 23 to 29](../ROADMAP.md#after-phase-22): the row of Tier 16 is Phase 23, three proofs
+on real software are Phase 24, and Phases 25 to 29 are checkpoints exported on a schedule, a
+notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on targets (Tier 4) and
+MySQL sessions (Tier 3's connector breadth). Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.

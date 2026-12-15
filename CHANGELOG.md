@@ -12,6 +12,24 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Tier 16 of the comparison, and Phases 23 to 29 planned
+
+- **Tier 16** in `docs/SERVER.md` (2026-12-15, the watch's issue #97): BeyondTrust's Privileged
+  Remote Access 25.3.6 and Password Safe 26.3.2, both maintenance releases with no new
+  feature. Their fixes were put to this code as questions. One row came of it: a provider
+  cannot push groups, because SCIM here manages people alone.
+- **Corrected: who sets a person's groups.** The admin guide said an administrator or SCIM
+  sets the groups on a person's row. They are written once, when the agents' console creates
+  the person, and nothing changes them after. The guide now says so, and the roadmap's account
+  of Phase 16 no longer says SCIM can set them.
+- **Planned: Phases 23 to 29** in `ROADMAP.md`. Groups from the provider (SCIM groups, and an
+  administrator's change); three proofs on real software that CI can now run (the server's SQL
+  Server gateway, the browser extension, External Secrets Operator); and five deferred
+  capabilities that need no outside account: checkpoints exported on a schedule, a notice when
+  a secret rotates, an SSH CA key in an HSM, SSH keys found on targets, MySQL sessions. A
+  fourth rule joins every door, people and agents, and off unless set: a phase that speaks to
+  software PAMv2 did not write is done when CI runs it against that software.
+
 ### Changed
 
 - **Dependencies.** `aws-sdk-go-v2/config` v1.33.30, `aws-sdk-go-v2/service/kms` v1.64.1 and

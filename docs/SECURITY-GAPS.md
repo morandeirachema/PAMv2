@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
 
 **On this page**
 
@@ -97,12 +97,13 @@ host to build and verify honestly; where an item overlaps, that list owns the de
 - **Workload attestation by PAMv2 itself.** The server verifies the SPIFFE SVIDs a SPIRE
   deployment issues; it does not attest workloads.
 - **Automatic export of audit-chain checkpoints.** Checkpoints can be read and verified; nothing
-  ships them out on a schedule.
-- **MySQL and Oracle sessions.** PostgreSQL and SQL Server are brokered.
+  ships them out on a schedule. Planned: the roadmap's Phase 25.
+- **MySQL and Oracle sessions.** PostgreSQL and SQL Server are brokered. MySQL is planned: the
+  roadmap's Phase 29. Oracle is not.
 - **An SSH certificate authority whose key lives in an HSM or a KMS.** The vault's wrapping key
-  can; the SSH CA's key is sealed by the vault instead.
+  can; the SSH CA's key is sealed by the vault instead. Planned: the roadmap's Phase 27.
 - **Rotation webhooks** that tell a third party a secret changed. Dependent accounts are updated
-  directly.
+  directly. Planned: the roadmap's Phase 26.
 - **Cloud IAM brokering.** The blast-radius engine analyses AWS IAM; it does not issue cloud
   credentials.
 
@@ -540,6 +541,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-15 | Deferred capabilities: four are planned in the roadmap (checkpoints exported on a schedule, Phase 25; rotation webhooks, Phase 26; an SSH CA key in an HSM, Phase 27; MySQL sessions, Phase 29). No finding opened. |
 | 2026-12-13 | PAMv2's Phase 17: retention of the chained trail leaves the deferred capabilities (it is cut behind a signed anchor). |
 | 2026-12-13 | PAMv2's Phase 14: DM, DN, EB, EE and EF fixed; no finding is open. |
 | 2026-12-12 | The repository audited before Phases 14 to 22 were planned: EC and ED fixed, EE and EF open. |

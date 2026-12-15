@@ -1,6 +1,6 @@
 {
   "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages no research pass has read: either they did not exist when the last pass was recorded (they answered 404, or 200 with only their vendor's coming-soon banner — `placeholder`, a phrase that page carries until the notes are real), or they belong to a product line a pass has not covered yet. The check reports each one that is published. `reminders` fire on or after a date. After a pass: record it in docs/SERVER.md (the next Tier), remove the pages you read, add the next expected ones, and set last_pass. `indexes` (Phase 311) are changelog index pages: every entry slug matching `pattern` that is not in `known` is reported, however the vendor chose to name it. After a pass, add each entry you read to `known`.",
-  "last_pass": "2026-12-08",
+  "last_pass": "2026-12-15",
   "remind_after_days": 90,
   "sources": [
     {
@@ -89,6 +89,7 @@
       "pattern": "/pra/changelog/(privileged-remote-access-[0-9a-z-]+|sra-[a-z0-9-]+-security-patch)",
       "known": [
         "/pra/changelog/privileged-remote-access-25-3-1-release-notes",
+        "/pra/changelog/privileged-remote-access-25-3-6-release-notes",
         "/pra/changelog/privileged-remote-access-26-1-2-release-notes",
         "/pra/changelog/privileged-remote-access-26-2-2-release-notes",
         "/pra/changelog/privileged-remote-access-26-2-3-release-notes",
@@ -106,6 +107,7 @@
       "pattern": "/bips/changelog/beyondinsight-and-password-safe-[0-9-]+-release-notes",
       "known": [
         "/bips/changelog/beyondinsight-and-password-safe-26-2-4-release-notes",
+        "/bips/changelog/beyondinsight-and-password-safe-26-3-2-release-notes",
         "/bips/changelog/beyondinsight-and-password-safe-26-4-release-notes"
       ]
     },

@@ -7,14 +7,16 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 22 of 22 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
+**Phase 22 of 29 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, and Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
 jobs, Phase 16 made groups grant subjects, Phase 17 made the record searchable and retention
 safe for the chain, Phase 18 made one account serve many targets, Phase 19 let certificates sign
 people and agents in, Phase 20 made the secrets survive the PAM, Phase 21 tunnels to what speaks
 no protocol PAMv2 knows, and Phase 22 made a FIPS build and one cipher profile for both builds
-(2026-12-13). Every phase of the roadmap has shipped.
+(2026-12-13). Phases 23 to 29 are planned (2026-12-15): groups pushed by the identity provider,
+three more proofs on real software, checkpoints exported on a schedule, a notice when a secret
+rotates, an SSH CA key in an HSM, SSH keys found on targets, and MySQL sessions.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -24,8 +26,8 @@ no protocol PAMv2 knows, and Phase 22 made a FIPS build and one cipher profile f
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases PAMv2, signed and attested: v0.3.1, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
-| CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15) | |
-| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build | Nothing planned: the open items below |
+| CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15) | The server's SQL Server gateway, the browser extension and External Secrets Operator against the real thing (Phase 24) |
+| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build | Groups pushed by the identity provider, checkpoints exported on a schedule, a notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on targets, MySQL sessions (Phases 23 and 25 to 29) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
@@ -70,6 +72,13 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 20 | **Secrets that survive the PAM.** A scheduled escrow export sealed to a key PAMv2 does not hold | ✅ Shipped |
 | 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | ✅ Shipped |
 | 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | ✅ Shipped |
+| 23 | **Groups from the provider.** SCIM groups and their members become a person's groups; an administrator can change them | Planned |
+| 24 | **Proof on real software, second round.** The SQL Server gateway, the browser extension and External Secrets Operator, each against the real thing in CI | Planned |
+| 25 | **Checkpoints that leave the building.** The trail's signed head exported on a schedule, and the trail checked against it | Planned |
+| 26 | **A rotation tells who depends on it.** A signed notice when a secret rotates, never the secret | Planned |
+| 27 | **An SSH CA key that never leaves its HSM.** The certificate authority signs through PKCS#11 or Vault | Planned |
+| 28 | **Standing SSH keys, found.** The keys on targets that the vault does not manage, as findings | Planned |
+| 29 | **MySQL sessions.** A MySQL gateway for people and `db_query` for agents | Planned |
 
 ```mermaid
 flowchart LR
@@ -89,7 +98,11 @@ flowchart LR
     p13 --> p14["14 · What the audits<br/>left open<br/>✅ shipped"]:::done
     p14 --> p15["15 · Run where<br/>it will run<br/>✅ v0.2.0"]:::done
     p15 --> p16["16 to 22 · Seven rows<br/>of the comparison<br/>✅ v0.3.0"]:::done
+    p16 --> p23["23 · Groups from<br/>the provider<br/>planned"]:::planned
+    p23 --> p24["24 · Proof on real<br/>software, again<br/>planned"]:::planned
+    p24 --> p25["25 to 29 · Five deferred<br/>capabilities<br/>planned"]:::planned
     classDef done fill:#1f6f43,color:#fff,stroke:#1f6f43
+    classDef planned fill:#fff,color:#333,stroke:#888,stroke-dasharray: 4 3
 ```
 
 ## Why this order
@@ -112,6 +125,13 @@ built on a real deployment, because an audit found a migration that stopped ever
 deployment from starting and CI had passed it. Only then do Phases 16 to 22 take the seven rows
 of the comparison that had no phase, each decided at every door and for agents as well as
 people.
+
+Phases 23 to 29 keep that order. Phase 23 comes first because a document said something the
+code does not do: a person's groups, which grants have named since Phase 16, cannot be changed
+once their row exists, and SCIM does not set them. Phase 24 is proof: three checks that waited
+for real software a CI runner can now start. Phases 25 to 29 are what is missing, the smallest
+first, and each that speaks to software PAMv2 did not write is done only when CI runs it
+against that software.
 
 ## The rules
 
@@ -140,7 +160,8 @@ people.
   For SAML, people must still not be able to choose or change the attribute they are named by
   (a requirement on the provider, in the admin guide).
 - The server's own backlog: the feature rows not yet built in its comparison with commercial
-  products are Phases 16 to 22, and one flaky test's cause is narrowed but not closed.
+  products were Phases 16 to 22, two more are Phases 28 and 29 (SSH keys found on targets,
+  MySQL sessions), and one flaky test's cause is narrowed but not closed.
 - The agent broker's strictest SQL Server TLS mode, `strict`, has not been run against a real
   server: SQL Server on Linux refuses TDS 8.0 connections, and it needs one on Windows (Phase 15;
   `verify` passed on 2026-12-12).

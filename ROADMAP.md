@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–22 are shipped.**
+**Phases 0–22 are shipped. Phases 23–29 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1084,7 +1084,7 @@ names a person, a role or an agent; a directory's groups map onto the four roles
 else, so "the DBAs reach the databases" is one grant per DBA.
 
 - A grant and a safe membership take a **group** as their subject. A person's groups are the
-  ones on their row (the approver groups of Phase 4, which SCIM can set) and the ones their
+  ones on their row (the approver groups of Phase 4) and the ones their
   sign-in asserted (a directory's, an OIDC or SAML claim), kept with the session and read at
   every use, so leaving a group at the directory ends the reach at the next sign-in, and
   `POST /api/identity/reconcile` ends it sooner.
@@ -1298,12 +1298,222 @@ outside it.
   `TestATokenMovesBetweenBuilds`, `TestBothFormsReadEachOther`, `TestTheTLSProfile`,
   `TestSSHInTheFIPSBuild`, `TestBuildInfo` and the FIPS image's run.
 
+## After Phase 22
+
+Every phase planned on 2026-12-12 has shipped, and v0.3.1 carries the fixes of a review of the
+last six. On 2026-12-15 the comparison was read again
+([Tier 16](docs/SERVER.md#tier-16--beyondtrusts-maintenance-releases-december-2026-2026-12-15)),
+and what is open is three things: one row of the comparison, three proofs that
+[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) holds for want of real software a
+runner can now start, and five of the capabilities the self-audit lists as
+[deferred](docs/SECURITY-GAPS.md#deferred-capabilities) that can be built and proven with no
+account this repository does not have. The phases below take them in the order of
+[After Phase 13](#after-phase-13): what is known to be untrue, then proof, then what is
+missing, the smallest first.
+
+The three rules of After Phase 13 hold for all of them: every door, people and agents, off
+unless set. A fourth is the rule of the external-infrastructure list, made a rule of the plan:
+
+- **Proven on the real thing.** A phase that speaks a protocol to software PAMv2 did not write
+  is done when CI runs it against that software, as Phase 15 made the runs on real software a
+  job. A stand-in written here proves the code agrees with its author's reading of the
+  protocol, and no more.
+
+## Phase 23 — Groups from the provider ⬜
+
+From Tier 16 of the comparison (Password Safe's SCIM takes groups and their members). Since
+Phase 16 a group is a grant's subject, and a person's groups are what their sign-in asserts
+and what is on their row. The row's are written once, when the agents' console creates the
+person. No API changes them after, and SCIM does not set them: a person who signs in with a
+token, or whose provider puts no groups in its claim, has only groups nobody can correct, and
+one who leaves a group keeps it for as long as their row lives.
+
+- **SCIM `/scim/v2/Groups`.** A provider creates, reads, changes and deletes groups and their
+  members (RFC 7643 and 7644, in the shapes Entra ID and Okta send), and the service provider
+  configuration says so. A membership it pushes is a group of the person's row, in the one
+  spelling of Phase 16 (`auth.CanonicalGroup`).
+- **An administrator can change a row's groups too**, through the API and both consoles, and
+  each change is on record with who made it and what it was.
+- **Two updates at once both hold**, the defect Password Safe 26.3.2 fixed: a test sends two
+  changes to one group together and finds both.
+- **What a SCIM key may do grows**, from who exists to who is in a group a grant names. So a
+  key manages groups only when it was made for that, it still cannot touch a privileged
+  person (`scimInScope`), and a group gives no role: roles stay with the role map.
+- **Leaving a group ends what it gave at the next request**, at every door a group is read
+  (the console and API, the SSH gateway and the database proxies, checkout and reveal, a
+  signed certificate). The phase decides what happens to a session already open, and says it.
+- For agents: a group never holds an agent, and SCIM refuses one as a member. The groups a
+  policy rule's `approvers:` admits are the same groups, so a provider's group can say who
+  approves an agent's call. Four-eyes is unchanged.
+- A change to how a row's groups are stored ships with its migration and a test that reads a
+  row from before.
+- **Done when** the row is struck in Tier 16, a person the provider puts in a group reaches
+  its targets with no new sign-in and no grant written for them and loses them when taken
+  out, the admin guide's account of who is in a group is true, and a deployment whose SCIM
+  keys manage no groups decides every connection as before.
+
+## Phase 24 — Proof on real software, second round ⬜
+
+Phase 15 made every run a runner could do a CI job. Three rows of
+[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) were not among them, and the
+software each needs is already in CI or one step from it.
+
+- **The server's SQL Server gateway against a real SQL Server.** `internal/tds` is proven
+  against a stand-in written here, its codec pinned to bytes taken from the specification. CI's
+  `mssql` job already starts SQL Server 2022 for the agent broker's `db_query`. The gateway
+  joins it: a person's session that logs in with the vaulted password alone, a batch, its
+  statement in the trail, a statement the command rules refuse.
+- **The browser extension in a real Chromium.** Its decisions are tested under node with a
+  stand-in browser. In a real one: a click made by the page's own script fills nothing, an
+  unmapped site and an `http` page of a mapped one show no button, a frame inside a mapped page
+  is not filled, and a real click fills.
+- **External Secrets Operator on a real cluster**, the one `real-software` already starts for
+  the per-call Kubernetes tokens: an `ExternalSecret` reaches `SecretSynced`, the value lands
+  in a `Secret`, a rotation arrives after the refresh interval, and revoking the grant leaves
+  the `Secret` in place.
+- A defect a run finds is fixed in this phase with a test that fails without the fix, as
+  Phase 15's three were.
+- For agents: nothing new. The agent broker's tools already run against real software in the
+  `mssql`, `pgstore` and `real-software` jobs.
+- **Done when** the three rows are struck in the external-infrastructure list and each run is
+  a step of CI on every push. What no runner has (SQL Server on Windows, a SCIM provider's
+  tenant, a token from a real Entra ID tenant) stays in the open items.
+
+## Phase 25 — Checkpoints that leave the building ⬜
+
+From the self-audit's deferred capabilities. The chain catches an edit, a reorder and a
+deletion in the middle. A deleted tail leaves a shorter chain that still verifies, and what
+catches it is a signed head someone kept outside the database. Today that someone is a
+scheduled `curl` the operator writes; a deployment that never wrote one finds out when it is
+too late to have.
+
+- **On a schedule, `pam-server` writes the signed head and its lineage outside the
+  database**: to a directory, as the escrow export of Phase 20 does, from one replica at a
+  time, and onto the SIEM stream when there is one.
+- **The exported heads are read back.** `GET /api/audit/verify` and the start check the trail
+  against the newest head they can read, and a trail that no longer reaches it is said in the
+  answer, in an alert and in a metric. Whether the start refuses is decided when the phase
+  begins, and written in the upgrade guide.
+- **Retention still cuts.** A head exported before an anchor (Phase 17) verifies against the
+  anchor, and a test cuts a trail and checks an older head.
+- An exported head is checked offline, as an evidence pack is (`pam-server -verify-export`):
+  with the file and a trusted key, and without the server.
+- For agents: nothing separate. Since Phase 6 the agent broker's rows are the trail's rows,
+  and one export covers both.
+- This is not a control at a door, so the every-door rule has nothing to decide here, and the
+  phase says so in its record.
+- **Done when** a test deletes the newest rows of a trail and the loss is found from the
+  exported file alone, the item is struck from the deferred list, and a deployment that sets
+  no export directory behaves as before.
+
+## Phase 26 — A rotation tells who depends on it ⬜
+
+From the self-audit's deferred capabilities. When a secret rotates PAMv2 updates the
+dependents it was told about, itself. Anything else that holds a copy, a pipeline or a
+configuration system, learns at its next read, or at its next failure.
+
+- **A signed notice to each subscribed address when a credential rotates**: which credential
+  (its id, its target, its account), when, and what started it. Never the secret, and never its
+  sealed form.
+- **Every rotation, whatever started it**: the schedule, a check-in, an administrator, a
+  credential group, a shared account at its home (Phase 18), and the agent broker's
+  rotations. A test names each path and waits for its notice.
+- **Delivery that survives a restart.** The notice is written with the rotation, sent by one
+  replica, tried again with a growing wait, and its delivery or its giving up is in the trail.
+  A subscriber that is down delays its notice and never the rotation.
+- **Who subscribes.** An administrator, by target or label. The phase decides what an address
+  must pass before PAMv2 will call it, and the signature is one a receiver verifies with a
+  secret it shares with PAMv2, as it verifies an alert.
+- For agents: an agent cannot subscribe, and learns nothing new. It never held the secret.
+- **Done when** an in-process receiver gets one verified notice for each path a rotation can
+  take, a receiver that is down gets its notice after it returns, the item is struck from the
+  deferred list, and a deployment with no subscription sends nothing.
+
+## Phase 27 — An SSH CA key that never leaves its HSM ⬜
+
+From the self-audit's deferred capabilities and the external-infrastructure list (Vault's SSH
+secrets engine). The vault's wrapping key can live in an HSM or a KMS. The SSH certificate
+authority's key cannot: it is sealed by the vault and opened into the process, where it signs.
+
+- **`PAM_SSH_CA_PROVIDER`**: `local`, as today and by default; `pkcs11`, a key made inside the
+  token that never leaves it, on the provider the vault's wrapping key already uses; and
+  `vault-ssh`, which signs through Vault's API, so the process holds no CA key at all.
+- **Every signature the authority makes** moves with it: a session's certificate for an
+  `ssh_ca` credential, an operator's certificate (`POST /api/ca/ssh/sign`), and the revocation
+  list. For the agent broker's per-call certificates (`sshexec.IssueUserCert`), whose
+  authority is a credential of its own, the phase decides whether that credential can name a
+  provider, and says it.
+- **Moving an existing authority** is a rotation, not an import: a key that was in a file
+  cannot become a key that never left a token. Targets trust both for a window, and the
+  upgrade guide gives the procedure.
+- **The FIPS build** (Phase 22) gets its row: which key types a token offers, and what the
+  build refuses.
+- **Proven on real software.** CI's `pkcs11` job signs a certificate with a key in SoftHSM
+  that a real OpenSSH server accepts. `real-software` starts a Vault server and does the same
+  through its SSH engine.
+- **Done when** both runs pass, the provider's interface has no way to read a key out, the two
+  items are struck (the deferred list's and the external-infrastructure list's), and a
+  deployment that names no provider signs as before.
+
+## Phase 28 — Standing SSH keys, found ⬜
+
+From Tier 4 of the comparison (SSH-key discovery). PAMv2 finds the accounts on a target
+(`internal/accountscan`) and rotates the keys it manages. A line somebody added to an
+`authorized_keys` file is standing access the vault never held, and nothing here sees it.
+
+- **A scan reads each account's authorized keys** through the vaulted credential, the way
+  account discovery reads the accounts, and keeps for each key its fingerprint, its type and
+  size, its options (`from=`, `command=`), the account, and whether PAMv2 manages it: a vaulted
+  key, or its certificate authority.
+- **What it finds are findings of the one engine** (Phase 13): a key PAMv2 does not manage on
+  a privileged account, one key on many targets, a weak key, a key with no restriction. They
+  are in the hygiene report and on the administration MCP's `pam___findings`.
+- **It reports and removes nothing.** Taking a key out is an administrator's action on a
+  finding, recorded, and never the scan's own. It reads public keys only, and only what the
+  scanning credential can read; the report says which accounts it could not.
+- For agents: no agent tool scans. An agent's reach is its grants, and a key on a target is
+  not one.
+- **Proven on real software**: a real OpenSSH server in `real-software`, with keys placed by
+  hand. A fleet's scale stays unproven, and the documents say so.
+- **Done when** a key added by hand to a target appears as a finding after the next scan and a
+  key PAMv2 rotated does not, the row is named as shipped in Tier 4, and a deployment that
+  schedules no scan connects to no target for it.
+
+## Phase 29 — MySQL sessions ⬜
+
+From Tier 3 of the comparison (connector breadth) and the self-audit's deferred capabilities.
+PostgreSQL and SQL Server sessions are brokered. MySQL, which is as common as either, is not.
+
+- **A MySQL gateway on its own port**, on the PostgreSQL proxy's pattern: a person
+  authenticates to PAMv2, PAMv2 logs in with the vaulted password, every statement is in the
+  trail (prepared statements with their text), the command rules apply to each, and a session
+  is watched, recorded and ended as the others are.
+- **Every door**: the same admission as any session (grants, groups, approvals, restrictions,
+  time frames), checkout and reveal as for any credential, a rotation connector for a MySQL
+  account, and its verification. Whether a per-session account is made and dropped, as
+  PostgreSQL's can be, is decided when the phase begins.
+- For agents: `db_query` on a `mysql` target, one statement, read only unless the rule says
+  `read_write`, behind the same three layers. A new kind of target is a change to the agent
+  broker's status line.
+- **The FIPS build** gets its row: `caching_sha2_password` over TLS is offered, and
+  `mysql_native_password`, which is SHA-1, is refused there by name.
+- **Proven on real software**: a MySQL server in CI, as SQL Server has its job. A server the
+  phase does not run (MariaDB, a managed service) is said to be untested.
+- **Done when** a person and an agent each run a statement on a real MySQL with a password
+  neither held, a refused statement never reaches it, the row of Tier 3 names MySQL as shipped,
+  and a deployment that sets no MySQL port listens on none.
+
 **Not a phase.** Multi-tenancy stays a scope decision: one deployment serves one organisation.
 Endpoint privilege management stays a non-goal. What needs infrastructure this repository
-cannot exercise honestly (connector breadth, web and SaaS session proxying, live cloud CIEM)
-stays in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md). The comparison itself is
-kept current by the weekly watch (CONTRIBUTING, *Keeping up with the market*): a new row is
-checked against the code and planned here before it is built.
+cannot exercise honestly stays in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md):
+web and SaaS session proxying, live cloud CIEM and cloud credentials made per call (accounts),
+the rest of connector breadth (network devices, Oracle, SAP, mainframes), a Terraform provider
+(a module and a registry of its own), a sync out to a cloud's secret store (accounts, and a
+decision to send secrets out), and thick-client components (Windows RemoteApp hosts).
+Kerberos sign-in and serial consoles stay on the deferred list: each needs a domain or a
+device to prove, and neither has been asked for. The comparison itself is kept current by the
+weekly watch (CONTRIBUTING, *Keeping up with the market*): a new row is checked against the
+code and planned here before it is built.
 
 ---
 
@@ -1368,6 +1578,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-15 | **Phases 23–29 planned**, after a pass over the comparison (Tier 16, one row): groups from the provider (SCIM groups; Phase 16's account of a row's groups said SCIM can set them, and it cannot), three proofs on real software that CI can now run, and five deferred capabilities that need no outside account (checkpoints exported on a schedule, a notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on targets, MySQL sessions). A fourth rule: proven on the real thing. |
 | 2026-12-14 | **Release v0.3.1**: the twelve fixes of a review of Phases 17 to 22. |
 | 2026-12-13 | **Release v0.3.0**: Phases 16 to 22, from groups as grant subjects to the FIPS build, whose image it is the first to publish. |
 | 2026-12-13 | **Release v0.2.0**: Phases 8 to 15, from one of each to the runs on real software as CI. |
