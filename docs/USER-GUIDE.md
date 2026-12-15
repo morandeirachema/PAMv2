@@ -187,7 +187,7 @@ The **main menu** is your whole management surface. This is the complete menu;
 | 26 | Work with AI-agent keys (mint / revoke broker identities) | admin |
 | 27 | Delegated agent tokens (RFC 8693) | read_audit |
 | 28 | Work with endpoint agents (outbound-only) | read_inventory |
-| 29 | Work with SCIM client keys (the token an IdP provisions users with) | admin |
+| 29 | Work with SCIM client keys (the token an IdP provisions users with, and groups when it was minted for them) | admin |
 | 30 | Browser-extension token (mint one for your own autofill extension) | reveal_secret |
 | 31 | What can this subject reach? — every target a user or an AI agent stands to reach, and **why** each one (a grant, a role, a safe, an admin bypass, or nothing gating it at all) | read_audit |
 | 32 | Work with label rules — allow / deny access by target label | read_inventory (changing needs `manage_targets`) |

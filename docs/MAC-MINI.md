@@ -240,6 +240,11 @@ is held by a test that builds the old shape by hand. What only a real deployment
   `ssh -p 2222` should ask for the touch.
 - [ ] SCIM from a real provider (Entra ID or Okta) against a person created before Phase 9 in
   capitals: an update and a deactivation go through (DQ).
+- [ ] SCIM groups from the same provider (PAMv2's Phase 23), with a key minted with
+  `"manage_groups": true`: the provider creates a group, a member it adds reaches a target
+  granted to that group without signing in again, and one it removes loses it. Note what the
+  connector sends that the tests do not (`internal/api/scim_groups_test.go` has the documented
+  requests), and whether it accepts `204` on `PATCH`.
 
 ## 7. What comes after
 

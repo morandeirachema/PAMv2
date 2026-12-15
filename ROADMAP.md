@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–22 are shipped. Phases 23–29 are planned.**
+**Phases 0–23 are shipped. Phases 24–29 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1319,7 +1319,7 @@ unless set. A fourth is the rule of the external-infrastructure list, made a rul
   job. A stand-in written here proves the code agrees with its author's reading of the
   protocol, and no more.
 
-## Phase 23 — Groups from the provider ⬜
+## Phase 23 — Groups from the provider ✅
 
 From Tier 16 of the comparison (Password Safe's SCIM takes groups and their members). Since
 Phase 16 a group is a grant's subject, and a person's groups are what their sign-in asserts
@@ -1351,6 +1351,41 @@ one who leaves a group keeps it for as long as their row lives.
   its targets with no new sign-in and no grant written for them and loses them when taken
   out, the admin guide's account of who is in a group is true, and a deployment whose SCIM
   keys manage no groups decides every connection as before.
+- **Shipped (2026-12-15).** `/scim/v2/Groups` (create, read, replace, patch, delete, in the
+  requests Entra ID and Okta document) and `GET /scim/v2/ResourceTypes`; `scim_groups` and
+  `scim_keys.manage_groups` (migration 0099; how a row's groups are stored did not change, and
+  `TestProviderGroupsFromBefore` reads a database from before it);
+  `PUT /api/users/{id}/groups`, and `9=Groups` on the users screen of both consoles (the
+  agents' console changes the people it provisions, `PUT /agents/api/users/{id}/groups`);
+  `store.UpdateUserGroups`, which changes a row while it holds it; `user.groups_changed`,
+  `scim.group_create`, `scim.group_update`, `scim.group_delete`. Decided here:
+  - **A key for groups is an administrator's to mint.** It gives any group to anybody it
+    manages, and whoever holds `manage_users` without being an administrator gives only the
+    groups they are in.
+  - **A group's name does not change**, as a person's does not: it is what a grant names, so a
+    rename is a delete and a create. A group named as a role or a profile is refused, at SCIM
+    and at both consoles, because a rule's `approvers:` admits roles and groups in one list.
+  - **A request is read whole before anything is written.** One member the key may not touch
+    (a privileged person, an agent, nobody) changes nobody.
+  - **Leaving a group takes it from the row, from what the last sign-in asserted and from the
+    sign-ins still open**, the tokens made from them included, so it ends at the next request
+    at every door. The provider's word counts again at the person's next sign-in.
+  - **A session already open** through a target the person no longer reaches is ended
+    (`session.killed … reason:groups-changed`), on every replica, and one through a target
+    they still reach stays. The reach is read before and after the change, so joining a group
+    a deny rule names ends a session too. What had already left is not recalled: a secret
+    checked out ends at its check-in or its expiry, and a certificate already signed at its
+    own.
+  - **The requests are the ones the two providers document.** A real tenant is still an
+    [open item](#open-items-carried-over), as Phase 24 says.
+
+  Held by `TestAProviderPutsAPersonInAGroup`, `TestAScimKeyManagesGroupsOnlyWhenMadeForIt`,
+  `TestScimGroupsCannotTouchAPrivilegedPerson`, `TestAGroupNeverHoldsAnAgent`,
+  `TestAGroupGivesNoRole`, `TestTwoUpdatesAtOnceBothHold`,
+  `TestAnAdministratorChangesARowsGroups`, `TestLeavingAGroupEndsWhatTheSignInAsserted`,
+  `TestADelegateGivesOnlyGroupsTheyHold`, `TestASessionOpenWhenAGroupIsLeft`,
+  `TestLeavingAGroupClosesEveryDoorOfTheAPI`, `TestLeavingAGroupClosesTheGateways` (SSH,
+  PostgreSQL, SQL Server), `TestAGroupGivenLaterApproves` and both stores' contract suites.
 
 ## Phase 24 — Proof on real software, second round ⬜
 
@@ -1565,7 +1600,8 @@ its part of the code is next touched, or as a phase of its own.
   there, because SQL Server on Linux closes every strict connection (error 17821), and needs a
   SQL Server on Windows ([`docs/MAC-MINI.md`](docs/MAC-MINI.md)). Moved here from Phase 15.
 - **SCIM from a real provider.** An update and a deactivation of a person created in capitals,
-  from Entra ID or Okta (finding DQ is held by a test of the server's own SCIM endpoint). It
+  from Entra ID or Okta (finding DQ is held by a test of the server's own SCIM endpoint), and
+  since Phase 23 a group pushed with its members, a member added and one taken out. It
   needs a provider's tenant ([`docs/MAC-MINI.md`](docs/MAC-MINI.md)). Moved here from Phase 15.
 
 **A scope decision the merge supersedes**
