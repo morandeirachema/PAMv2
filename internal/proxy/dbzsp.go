@@ -103,6 +103,13 @@ func (d *DBProxy) provisionPGRole(ctx context.Context, target *store.Target, pro
 		return "", "", fmt.Errorf("provisioner dial: %w", err)
 	}
 	defer up.conn.Close()
+	// The statement's answer is waited for (pgSimpleExec), and dialUpstream
+	// cleared its deadline at sign-in: a server that takes the statement and
+	// goes silent must not hold this session, and the provisioner's password,
+	// for ever.
+	if err := up.conn.SetDeadline(time.Now().Add(d.dialTimeout)); err != nil {
+		return "", "", fmt.Errorf("create role: %w", err)
+	}
 
 	validUntil := time.Now().Add(zspRoleTTL).UTC().Format(time.RFC3339)
 	stmt := fmt.Sprintf("CREATE ROLE %s WITH LOGIN PASSWORD %s VALID UNTIL %s",
@@ -124,6 +131,8 @@ func (d *DBProxy) teardownPGRole(ctx context.Context, actor string, target *stor
 		return
 	}
 	defer up.conn.Close()
+	// Bounded as the CREATE is; a deadline that cannot be set fails the read.
+	_ = up.conn.SetDeadline(time.Now().Add(d.dialTimeout))
 	if err := pgSimpleExec(up.fe, "DROP ROLE "+pgQuoteIdent(ephemeralUser)); err != nil {
 		d.audit(ctx, actor, "db.zsp_teardown_failed", fmt.Sprintf("target:%s role:%s error:%v", target.Name, ephemeralUser, err))
 		return
@@ -131,26 +140,53 @@ func (d *DBProxy) teardownPGRole(ctx context.Context, actor string, target *stor
 	d.audit(ctx, actor, "db.zsp_teardown", fmt.Sprintf("target:%s role:%s", target.Name, ephemeralUser))
 }
 
-// pgSimpleExec sends stmt as a PostgreSQL simple-query message over fe and
-// reads the response through ReadyForQuery, returning the server's own error
-// if any. This is PAMv1 acting as its own PostgreSQL client — distinct from
-// the relay path (relay.go), which never originates a statement itself, only
-// forwards the operator's.
+// pgSimpleExec runs stmt on a connection dialUpstream has just signed in to,
+// and returns the server's own error if it refused the statement. This is
+// PAMv2 acting as its own PostgreSQL client, distinct from the relay path
+// (relay.go), which never originates a statement itself, only forwards the
+// operator's.
+//
+// dialUpstream stops reading at AuthenticationOk, because for an operator's
+// session what follows is the operator's to read. The server then sends its
+// parameters and a ReadyForQuery before it has read anything from this side.
+// So that first ReadyForQuery is waited for here, before the statement is
+// sent: until 2026-12-16 the statement went first and the sign-in's
+// ReadyForQuery was taken for the statement's. A CREATE ROLE was reported
+// done before the server had run it, which let the session log in as a role
+// that did not exist yet, and a statement the server refused, a DROP ROLE
+// above all, was reported as done.
 func pgSimpleExec(fe *pgproto3.Frontend, stmt string) error {
+	if err := pgUntilReady(fe); err != nil {
+		return fmt.Errorf("before the statement: %w", err)
+	}
 	fe.Send(&pgproto3.Query{String: stmt})
 	if err := fe.Flush(); err != nil {
 		return err
 	}
+	return pgUntilReady(fe)
+}
+
+// pgUntilReady reads the server's messages through the next ReadyForQuery.
+// An error the server reports on the way is the result, once ReadyForQuery
+// has followed it; a fatal one closes the connection instead, and is returned
+// with the read that found it closed.
+func pgUntilReady(fe *pgproto3.Frontend) error {
+	var refused error
 	for {
 		msg, err := fe.Receive()
 		if err != nil {
+			if refused != nil {
+				return refused
+			}
 			return err
 		}
 		switch m := msg.(type) {
 		case *pgproto3.ErrorResponse:
-			return fmt.Errorf("%s: %s", m.Code, m.Message)
+			if refused == nil {
+				refused = fmt.Errorf("%s: %s", m.Code, m.Message)
+			}
 		case *pgproto3.ReadyForQuery:
-			return nil
+			return refused
 		}
 	}
 }

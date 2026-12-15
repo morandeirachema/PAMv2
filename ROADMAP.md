@@ -1571,8 +1571,12 @@ its part of the code is next touched, or as a phase of its own.
   provider, stated in the admin guide: people must not be able to choose or change the attribute
   they are named by.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
-  the agent broker batch, and one flaky test whose cause is narrowed but not closed
+  the agent broker batch, and one flaky test
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
+  **Done, 2026-12-16: the flaky test's cause is found and fixed.** It was a defect, not the
+  test's: the PostgreSQL zero-standing-privilege path took the sign-in's `ReadyForQuery` for
+  its statement's, so a session could log in as a role the database had not made yet, and a
+  refused `CREATE ROLE` or `DROP ROLE` was recorded as done ([changelog](CHANGELOG.md)).
 - **Done, 2026-12-07: the server says PAMv2 in text a person reads**, and so does the agent
   broker: messages to an operator, API errors, both consoles, e-mails, Slack text, the IaC
   export's header, the browser extension, the tool descriptions an agent reads, the detection

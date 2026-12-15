@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-16 · Reflects: PAMv2 v0.3.1.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -2031,7 +2031,14 @@ Provisioning (`CREATE ROLE ... WITH LOGIN PASSWORD ... VALID UNTIL ...`, a
 provisioner — the operator's real session dials the target only as the
 ephemeral role, never as the provisioner. New audit actions
 `db.zsp_provisioned`/`db.zsp_provision_failed`/`db.zsp_teardown`/
-`db.zsp_teardown_failed`. **SQL Server is not supported** — `internal/tds`
+`db.zsp_teardown_failed`. Each is what the database answered: the session
+starts only after the database has confirmed the role, a `CREATE ROLE` it
+refuses (a provisioner without `CREATEROLE`) refuses the session with its
+reason in `db.zsp_provision_failed`, and a `DROP ROLE` it refuses (the role
+came to own objects) is `db.zsp_teardown_failed`, with the role then living
+until its `VALID UNTIL`. Alert on `db.zsp_teardown_failed`. (Before
+2026-12-16 a refused statement was recorded as done; see the
+[changelog](../CHANGELOG.md).) **SQL Server is not supported** — `internal/tds`
 has no client-side response-token reader yet (it only ever parses what a
 *client* sends), a genuine follow-on listed among
 [PAMv1's open items](history/PAMv1-ROADMAP.md#what-is-left-), which PAMv2's [roadmap](../ROADMAP.md#open-items-carried-over) carries over. **RDP has no ZSP path at all**:
@@ -6566,6 +6573,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | *Zero Standing Privilege: ephemeral database roles*: the four audit actions are what the database answered; a refused `CREATE ROLE` or `DROP ROLE` is recorded as failed (fixed that day). |
 | 2026-12-15 | PAMv2's Phase 23: *SCIM groups* (a provider pushes groups and their members; a key for groups, minted by an administrator) and *Changing a person's groups by hand* (`PUT /api/users/{id}/groups`, both consoles, and what happens when somebody leaves a group); *Groups as grant subjects* says who is in a group as it now is. |
 | 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required; the history search counts the SSH gateway's refusals. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
