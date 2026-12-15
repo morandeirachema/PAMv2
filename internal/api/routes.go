@@ -423,6 +423,8 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/users", s.authz(auth.CapManageUsers, pagedList(s.store.ListUsers)))
 	s.mux.Handle("PUT /api/users/{id}", s.authz(auth.CapManageUsers, s.updateUser))
 	s.mux.Handle("DELETE /api/users/{id}", s.authz(auth.CapManageUsers, s.deleteUser))
+	// A row's groups, changed after it is made (PAMv2's Phase 23).
+	s.mux.Handle("PUT /api/users/{id}/groups", s.authz(auth.CapManageUsers, s.setUserGroups))
 	// Which single-sign-on subject holds which name (finding DF): read it, and
 	// release a name when an account was made again at the provider.
 	s.mux.Handle("GET /api/sso-subjects", s.authz(auth.CapManageUsers, s.listSSOSubjects))

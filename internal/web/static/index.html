@@ -4028,7 +4028,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         back = "main";
         term.innerHTML = `${head("PAMWRKUSR", "Work with Users & Profiles")}
 Type options, press Enter.
-  <span class="cyan">2=Change role   4=Delete${can("read_audit") ? "   5=What can they reach" : ""}   6=Lock   7=Unlock   8=Rotate token</span>
+  <span class="cyan">2=Change role   4=Delete${can("read_audit") ? "   5=What can they reach" : ""}   6=Lock   7=Unlock   8=Rotate token   9=Groups</span>
 
 <form id="f-list"><table>
 <tr><th>Opt</th><th>ID</th><th>Username</th><th>Role / profile</th><th>IP</th><th>Lock</th><th>Token</th><th>Created</th></tr>
@@ -4048,6 +4048,7 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Add user   F9=Reconcile directory   F12=Cance
               else if (o === "5") { return openReach(u.username, "user"); }
               else if (o === "4") { await api("DELETE", `/api/users/${u.id}`); say(`USER ${String(u.username).toUpperCase()} DELETED.`); }
               else if (o === "6") { editUser = u; return go("userlock"); }
+              else if (o === "9") { editUser = u; return go("usergroups"); }
               else if (o === "7") { await api("DELETE", `/api/users/${u.id}/lock`); say(`USER ${String(u.username).toUpperCase()} UNLOCKED.`); }
               else if (o === "8") {
                 if (!confirm(`Rotate ${u.username}'s token? The current token stops working now and every session is cut.`)) continue;
@@ -4087,6 +4088,38 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           if (f.until) body.until = new Date(f.until).toISOString();
           try { await api("POST", `/api/users/${u.id}/lock`, body); say(`USER ${String(u.username).toUpperCase()} LOCKED.`); await openUsers(); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+      },
+
+      // 9=Groups (PAMv2's Phase 23): the groups on a person's row, which a
+      // grant, a safe membership or a rule to a group reads, and which a
+      // policy rule's approvers admits. Separated by semicolons, as the audit
+      // trail writes them: a directory's group is a distinguished name and
+      // holds commas.
+      usergroups() {
+        back = "users";
+        const u = editUser || {};
+        term.innerHTML = `${head("PAMCHGGRP", "Change User Groups")}
+Groups on the row of <span class="white">${esc(u.username)}</span> (id ${esc(u.id)}). The list replaces the row's.
+
+<form id="f-grp" class="indent">
+<label>Groups  . . . . . . :  <input name="groups" size="90" value="${esc((u.groups || []).join("; "))}" autofocus placeholder="blank = no groups">   <span class="cyan">separated by ;</span></label>
+<input type="submit" hidden>
+</form>
+<div class="cyan indent">Asserted by the last sign-in: ${(u.signin_groups || []).length ? esc((u.signin_groups || []).join("; ")) : "(none)"}</div>
+<div class="cyan indent">A group taken from the row also leaves what the last sign-in asserted and the sign-ins still open, so it ends</div>
+<div class="cyan indent">at the next request; an open session through a target no longer reached is ended. A provider's word counts</div>
+<div class="cyan indent">again at the next sign-in. A name is stored lower-case, holds no colon and is not a role's or a profile's.</div>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-grp").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          const groups = String(f.groups || "").split(";").map((g) => g.trim()).filter((g) => g);
+          try {
+            const r = await api("PUT", `/api/users/${u.id}/groups`, { groups });
+            say(`USER ${String(u.username).toUpperCase()} HOLDS ${(r.groups || []).length} GROUP(S).`);
+            await openUsers();
+          } catch (e) { say("CPF9898: " + e.message, true); render(); }
         };
       },
 
