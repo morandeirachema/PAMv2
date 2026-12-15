@@ -2,14 +2,22 @@ package api_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/sshca"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -523,4 +531,102 @@ func TestTwoUpdatesAtOnceBothHold(t *testing.T) {
 	if got := f.rowGroups(f.dana); len(got) != n/2 {
 		t.Fatalf("after %d removals beside %d additions the row holds %d groups: %v", n/2, n/2, len(got), got)
 	}
+}
+
+// TestLeavingAGroupClosesEveryDoorOfTheAPI is the rule of every door for
+// PAMv2's Phase 23, at the API: the doors through which a person reaches a
+// target or takes a secret out each read the person's groups at the request.
+// A provider puts dana in a group and each opens to the token she already
+// held; the provider takes her out and each is closed at her next request.
+// The gateways have the same test in internal/proxy
+// (TestLeavingAGroupClosesTheGateways).
+func TestLeavingAGroupClosesEveryDoorOfTheAPI(t *testing.T) {
+	fc := &fakeConnector{} // a check-in rotates the secret
+	f := newGroupsFixture(t, api.Options{ScimEnabled: true, CA: sshca.New(mustTestSigner(t)), ExtensionTokenTTL: time.Hour,
+		Rotators: map[string]rotate.Rotator{"ssh": fc}, Verifiers: map[string]rotate.Verifier{"ssh": fc}})
+	tok := f.scimKey("entra", true)
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	doors := []struct {
+		name   string
+		open   func() int
+		ok, no int
+	}{
+		{"reveal", func() int { return f.reveal(f.danaTok) }, http.StatusOK, http.StatusForbidden},
+		{"a signed SSH certificate", func() int {
+			_, chd := f.do(http.MethodPost, "/api/ca/ssh/challenge", f.danaTok, map[string]any{})
+			ch, _ := jsonMap(t, chd)["challenge"].(string)
+			sig, err := signer.Sign(rand.Reader, []byte(ch))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _ := f.do(http.MethodPost, "/api/ca/ssh/sign", f.danaTok, map[string]any{
+				"public_key": pubLine, "challenge": ch, "signature": base64.StdEncoding.EncodeToString(ssh.Marshal(sig)), "target": "db-01", "principal": "root",
+			})
+			return code
+		}, http.StatusOK, http.StatusForbidden},
+		{"what the reach report says she reaches", func() int {
+			code, body := f.do(http.MethodGet, "/api/access/ranking?limit=500", testAPIKey, nil)
+			if code != http.StatusOK {
+				t.Fatalf("ranking: %d %s", code, body)
+			}
+			for _, x := range jsonMap(t, body)["subjects"].([]any) {
+				if m := x.(map[string]any); m["kind"] == "person" && m["name"] == "dana" && len(m["reaches"].([]any)) > 0 {
+					return http.StatusOK
+				}
+			}
+			return http.StatusForbidden
+		}, http.StatusOK, http.StatusForbidden},
+		// Last: it leaves a lease open.
+		{"checkout", func() int {
+			code, _ := f.do(http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkout", f.cred), f.danaTok, map[string]any{"reason": "maintenance"})
+			return code
+		}, http.StatusCreated, http.StatusForbidden},
+	}
+	closed := func(when string) {
+		t.Helper()
+		for _, d := range doors {
+			if code := d.open(); code != d.no {
+				t.Fatalf("%s, %s: %d, want %d", when, d.name, code, d.no)
+			}
+		}
+	}
+	closed("before dana is in the group")
+	gid := f.scimGroup(tok, "DBAs", f.dana)
+	for _, d := range doors {
+		if code := d.open(); code != d.ok {
+			t.Fatalf("put in the group by the provider, %s: %d, want %d", d.name, code, d.ok)
+		}
+	}
+	// A token made from her while she was in the group, the browser
+	// extension's, carries what she was then; it is a sign-in of hers, and
+	// leaving the group takes the group from it too. So do the tokens the
+	// desktop viewers and the console's terminal open their sessions with.
+	extension := mintExtension(t, f.srv, f.danaTok)
+	if code := f.reveal(extension); code != http.StatusOK {
+		t.Fatalf("a token made while in the group: %d, want 200", code)
+	}
+	doors = append(doors, struct {
+		name   string
+		open   func() int
+		ok, no int
+	}{"reveal, with a token made while she was in the group", func() int { return f.reveal(extension) }, http.StatusOK, http.StatusForbidden})
+	// She checks the secret back in, so the next refusal is the group's and
+	// not the lease's.
+	if code, d := f.do(http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkin", f.cred), f.danaTok, nil); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatalf("checking in: %d %s", code, d)
+	}
+	if code, d := f.scim(http.MethodPatch, "/scim/v2/Groups/"+gid, tok, patchOps(
+		map[string]any{"op": "remove", "path": `members[value eq "` + itoa(f.dana) + `"]`},
+	)); code != http.StatusNoContent {
+		t.Fatalf("taking dana out: %d %v", code, d)
+	}
+	closed("taken out by the provider")
 }
