@@ -7,16 +7,18 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 22 of 29 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
+**Phase 23 of 29 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, and Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
 jobs, Phase 16 made groups grant subjects, Phase 17 made the record searchable and retention
 safe for the chain, Phase 18 made one account serve many targets, Phase 19 let certificates sign
 people and agents in, Phase 20 made the secrets survive the PAM, Phase 21 tunnels to what speaks
 no protocol PAMv2 knows, and Phase 22 made a FIPS build and one cipher profile for both builds
-(2026-12-13). Phases 23 to 29 are planned (2026-12-15): groups pushed by the identity provider,
-three more proofs on real software, checkpoints exported on a schedule, a notice when a secret
-rotates, an SSH CA key in an HSM, SSH keys found on targets, and MySQL sessions.
+(2026-12-13). Phase 23 takes groups and their members from the identity provider over SCIM, and
+lets an administrator change a person's groups (2026-12-15); it is not in a release yet.
+Phases 24 to 29 are planned (2026-12-15): three more proofs on real software, checkpoints
+exported on a schedule, a notice when a secret rotates, an SSH CA key in an HSM, SSH keys found
+on targets, and MySQL sessions.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -27,7 +29,7 @@ rotates, an SSH CA key in an HSM, SSH keys found on targets, and MySQL sessions.
 | One tag releases PAMv2, signed and attested: v0.3.1, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15) | The server's SQL Server gateway, the browser extension and External Secrets Operator against the real thing (Phase 24) |
-| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build | Groups pushed by the identity provider, checkpoints exported on a schedule, a notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on targets, MySQL sessions (Phases 23 and 25 to 29) |
+| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM | Checkpoints exported on a schedule, a notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on targets, MySQL sessions (Phases 25 to 29) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
@@ -72,7 +74,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 20 | **Secrets that survive the PAM.** A scheduled escrow export sealed to a key PAMv2 does not hold | ✅ Shipped |
 | 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | ✅ Shipped |
 | 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | ✅ Shipped |
-| 23 | **Groups from the provider.** SCIM groups and their members become a person's groups; an administrator can change them | Planned |
+| 23 | **Groups from the provider.** SCIM groups and their members become a person's groups; an administrator can change them | ✅ Shipped |
 | 24 | **Proof on real software, second round.** The SQL Server gateway, the browser extension and External Secrets Operator, each against the real thing in CI | Planned |
 | 25 | **Checkpoints that leave the building.** The trail's signed head exported on a schedule, and the trail checked against it | Planned |
 | 26 | **A rotation tells who depends on it.** A signed notice when a secret rotates, never the secret | Planned |
@@ -126,9 +128,10 @@ deployment from starting and CI had passed it. Only then do Phases 16 to 22 take
 of the comparison that had no phase, each decided at every door and for agents as well as
 people.
 
-Phases 23 to 29 keep that order. Phase 23 comes first because a document said something the
-code does not do: a person's groups, which grants have named since Phase 16, cannot be changed
-once their row exists, and SCIM does not set them. Phase 24 is proof: three checks that waited
+Phases 23 to 29 keep that order. Phase 23 came first because a document said something the
+code did not do: a person's groups, which grants have named since Phase 16, could not be changed
+once their row existed, and SCIM did not set them. Now a provider pushes them and an
+administrator can change them. Phase 24 is proof: three checks that waited
 for real software a CI runner can now start. Phases 25 to 29 are what is missing, the smallest
 first, and each that speaks to software PAMv2 did not write is done only when CI runs it
 against that software.

@@ -12,6 +12,34 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 23: groups from the provider (2026-12-15)
+
+- **`/scim/v2/Groups`**: an identity provider creates, reads, replaces, patches and deletes
+  groups and their members, in the requests Entra ID and Okta document, and
+  `GET /scim/v2/ResourceTypes` tells a key what it provisions. A membership the provider
+  pushes is a group on the person's row, in the one spelling of Phase 16, so a grant, a safe
+  membership or a rule to that group, and a policy rule's `approvers:`, hold for them at their
+  next request, with no new sign-in.
+- **A SCIM key manages groups only when it was made for that** (`"manage_groups": true` on
+  `POST /v1/scim-keys`, an administrator's to mint; migration 0099). Every key from before
+  manages the roster as it did and is answered `403` at the group routes. A key for groups
+  still cannot touch a privileged person, a group never holds an agent, and a group named as a
+  role or a profile is refused: a group gives no role.
+- **An administrator changes a row's groups**: `PUT /api/users/{id}/groups` and `9=Groups` on
+  the users screen of both consoles (`PUT /agents/api/users/{id}/groups` for the people the
+  agents' console provisions). Until now they were written once, at creation. Each change is
+  `user.groups_changed`, with what was added, what was removed and what is left.
+- **Leaving a group ends what it gave at the next request, at every door.** The group leaves
+  the row, what the person's last sign-in asserted and their open sign-ins. A session already
+  open through a target they no longer reach is ended (`session.killed … reason:groups-changed`).
+- **Two updates at once both hold**: a row's groups change while the row is held
+  (`store.UpdateUserGroups`), in both stores.
+- **Changed: the agents' console refuses a role's name as a group** when it creates a person
+  (`admin`, `approver`, `auditor`, `user`, `agent`). It accepted one before; a policy rule's
+  `approvers:` reads roles and groups in one list.
+- The requests are the ones the two providers document. A provider's real tenant is still an
+  open item in `ROADMAP.md`.
+
 ### Tier 16 of the comparison, and Phases 23 to 29 planned
 
 - **Tier 16** in `docs/SERVER.md` (2026-12-15, the watch's issue #97): BeyondTrust's Privileged

@@ -37,7 +37,7 @@ look for it, once.
 | **Install it and keep it running** | [1. Concepts](#1-concepts) · [2. Prerequisites](#2-prerequisites) · [Generate the secrets first](#31-generate-the-secrets-first) · [Local demo (no database)](#32-local-demo-no-database) · [docker-compose (recommended for pre-production)](#33-docker-compose-recommended-for-pre-production) · [Kubernetes](#34-kubernetes) · [Terraform (IaC)](#35-terraform-iac) · [Put it behind TLS](#36-put-it-behind-tls) · [4. Configuration reference](#4-configuration-reference) · [Runtime configuration console](#41-runtime-configuration-console) · [Operational logs (stdout)](#91-operational-logs-stdout) · [Metrics & probes](#95-metrics--probes) |
 | **Add what people connect to** | [5. Managing targets](#5-managing-targets) · [Bulk import and export as CSV](#51-bulk-import-and-export-as-csv) · [Windows targets (WinRM)](#windows-targets-winrm) · [RDP (via Apache Guacamole)](#rdp-via-apache-guacamole) · [Database targets (PostgreSQL)](#database-targets-postgresql) · [Database targets (SQL Server)](#database-targets-sql-server) · [Kubernetes clusters](#kubernetes-clusters) · [Telnet targets and startup scenarios](#telnet-targets-and-startup-scenarios) · [Outbound-only endpoint agents — reaching targets PAMv2 cannot dial](#outbound-only-endpoint-agents--reaching-targets-pamv2-cannot-dial) · [In-portal SSH terminal](#in-portal-ssh-terminal) · [Host keys pinned on first contact](#host-keys-pinned-on-first-contact) · [Target labels and label rules](#target-labels-and-label-rules) · [Windows session probes — telemetry and blocking inside an RDP session](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session) |
 | **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets) · [One-time-code secrets](#one-time-code-secrets) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups) · [One account, many targets: shared accounts](#one-account-many-targets-shared-accounts) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles) · [Browser-extension password autofill](#browser-extension-password-autofill) · [Application-secrets API](#application-secrets-api-tier-4) |
-| **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn)](#multi-factor-authentication-webauthn) · [Per-session MFA](#per-session-mfa) |
+| **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning) · [SCIM groups](#scim-groups) · [Changing a person's groups by hand](#changing-a-persons-groups-by-hand) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn)](#multi-factor-authentication-webauthn) · [Per-session MFA](#per-session-mfa) |
 | **Decide who may reach what** | [Safes: delegated-access containers](#safes-delegated-access-containers) · [Safe permission sets](#safe-permission-sets) · [Personal/private safes](#personalprivate-safes) · [Credential-level grants](#credential-level-grants) · [Grant lifetime: expiry and time frames](#grant-lifetime-expiry-and-time-frames) · [Sub-protocol rights — what a session may do inside its protocol](#sub-protocol-rights--what-a-session-may-do-inside-its-protocol) · [Per-user and per-role restriction rules](#94a-per-user-and-per-role-restriction-rules) · [CIDR/network source-address allowlist](#cidrnetwork-source-address-allowlist) · [Device-aware access control](#device-aware-access-control) · [On-call / schedule-aware access gating](#on-call--schedule-aware-access-gating) · [Third-party vendor access](#third-party-vendor-access) |
 | **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval) · [Magic-link approval](#96d-magic-link-approval) · [Recurring access requests](#96c-recurring-access-requests) · [A justification before connecting](#a-justification-before-connecting) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used) |
 | **AI agents** | [AI agents: the agent broker](#ai-agents-the-agent-broker) |
@@ -2494,7 +2494,8 @@ revoking an app key.
 **What a SCIM key can and cannot do.** It authenticates outside PAMv2's
 normal RBAC entirely — it is not an `admin`/`user`/`auditor`/`approver`
 principal and holds none of their capabilities, only the ability to
-create/read/update/deactivate the user roster over `/scim/v2/Users`. Every
+create/read/update/deactivate the user roster over `/scim/v2/Users` (and,
+when it was made for them, groups: see [SCIM groups](#scim-groups) below). Every
 user it provisions gets the fixed, least-privileged built-in `user` role;
 there is no way for a SCIM payload to request `admin` or any other role —
 promote a SCIM-provisioned user the normal way afterward
@@ -2543,6 +2544,121 @@ filter grammar.
 > against a hand-rolled fake, per [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 > Test your own IdP's connector against a non-production PAMv2 instance
 > before relying on it.
+
+#### SCIM groups
+
+(PAMv2's Phase 23.) Your provider can also push **groups and their members**. A membership it
+pushes is a group on the person's row, the same list a grant, a safe membership or a rule to a
+[group](#groups-as-grant-subjects) reads, and the one a policy rule's `approvers:` admits. So
+"the DBAs reach the databases" is one grant to `dbas`, and the provider says who the DBAs are:
+somebody it adds reaches those targets at their next request, with the token or the sign-in
+they already hold and no grant written for them, and somebody it removes loses them at their
+next request.
+
+**A key manages groups only when it was made for that.** Mint one as an administrator:
+
+```bash
+# console menu 29: "Manage groups . . : Y"
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/v1/scim-keys \
+  -d '{"name":"entra-groups","owner":"identity-team","manage_groups":true}'
+```
+
+Every key minted before, and every key minted without `manage_groups`, manages the roster as
+it did and is answered `403` at `/scim/v2/Groups` (recorded as `authz.denied
+reason:scim-key-not-for-groups`). `GET /scim/v2/ResourceTypes` tells each key what it
+provisions: `User`, and `Group` only for a key made for groups. A deployment whose keys manage
+no groups decides every connection as before.
+
+Think about what this key is before you mint one. It decides who is in **any** group, for
+every unprivileged person: who reaches what a grant to that group gives, and who may approve
+an agent's call under a rule whose `approvers:` names it. That is why only an administrator
+mints it; somebody who holds `manage_users` without being an administrator can mint a roster
+key and not this one.
+
+**What the provider sends.** `/scim/v2/Groups` takes the requests Entra ID and Okta document:
+
+| Request | What it does |
+|---|---|
+| `GET /scim/v2/Groups?filter=displayName eq "DBAs"` | finds a group by name (in any capitals) or by `externalId`; an empty list when there is none. `excludedAttributes=members` leaves the members out |
+| `POST /scim/v2/Groups` | creates a group, with members if the request lists them. `409` when a group of that name exists |
+| `GET /scim/v2/Groups/{id}` | the group and the members the key manages |
+| `PATCH /scim/v2/Groups/{id}` | adds and removes members: `{"op":"add","path":"members","value":[{"value":"12"}]}`, `{"op":"remove","path":"members[value eq \"12\"]"}`, Entra ID's removal by value under `members`, and `{"op":"remove","path":"members"}` for all of them. Answers `204` |
+| `PUT /scim/v2/Groups/{id}` | replaces the members with the ones listed |
+| `DELETE /scim/v2/Groups/{id}` | takes the group from its members' rows and removes it. A grant that names it stays, and gives nothing until somebody is in a group of that name again |
+
+A member's `value` is the `id` PAMv2 gave that person on `/scim/v2/Users`.
+
+**What it holds to.**
+
+- **The group is its name.** The name is the `displayName` lower-cased, as every group is
+  since Phase 16, and it is what a grant names, so it does not change: a request that renames
+  a group is refused (`400`, `mutability`). Delete the group and create the new one, and move
+  the grants. Changing only its capitals is accepted. A name already on people's rows is that
+  group: those people are its members from the start.
+- **A group gives no role.** A group named as a role (`admin`, `user`, `auditor`, `approver`,
+  `agent`) or as a custom profile is refused, and nothing here reads the role maps
+  (`PAM_OIDC_ROLE_*` and the others) or changes a person's role. Roles stay with the role map
+  and with `PUT /api/users/{id}`.
+- **It cannot touch a privileged person.** As on `/scim/v2/Users`, a person whose role or
+  profile is an administrator's, or carries `manage_users` or `unlimited_vault_access`, is not
+  the key's: it cannot add or remove one, and does not list one. A request that names one is
+  refused whole (`400`, `invalidValue`) and changes nobody. Their groups are an
+  administrator's to set (below). If your provider's group holds one of your PAMv2
+  administrators, exclude them from what the provider pushes: an administrator already
+  reaches every target and may decide every approval.
+- **A group never holds an agent.** A member is a person. An agent is granted by name or by
+  the agent role, as before.
+- **A request is all or nothing.** It is read whole before anything is written, so one member
+  the key may not touch means no member was added.
+- **Two updates at once both hold.** A person's groups change while their row is held, so
+  changes sent together are all there afterwards.
+
+**What is on record.** `scim.group_create`, `scim.group_update` and `scim.group_delete` for the
+group, and one `user.groups_changed` for each person a request added or removed, with the key
+as its actor (`scim:<name>`): `user:dana added:"dbas" groups:"dbas;staff"`.
+
+> ⚠️ **Not run against a real provider's tenant.** The requests above are the ones Entra ID's
+> and Okta's SCIM references document, tested here as written. Try your own connector against
+> a non-production PAMv2 before relying on it ([EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)).
+
+#### Changing a person's groups by hand
+
+(PAMv2's Phase 23.) An administrator sets the groups on a person's row, whether or not a
+provider pushes any:
+
+```bash
+# console: menu 11, option 9=Groups; the agents' console: Users, 9=Groups
+curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/7/groups \
+  -d '{"groups":["dbas","night shift"]}'
+```
+
+The list **replaces** the row's (`[]` takes every group away; leaving `groups` out is refused,
+so a client that does not know the field cannot clear it). Names follow the rules of a grant's
+group (512 bytes at most, no colon, stored lower-case) and may not be a role's or a profile's.
+Somebody who holds `manage_users` without being an administrator may give and take only the
+groups they are in themselves, and only for a person whose capabilities they hold, as when
+they create one. A row in the non-human role holds no group. Every change is
+`user.groups_changed`, with what was added, what was removed and what is left.
+
+The agents' console has the same route for the people it provisions (administrators,
+approvers and auditors): `PUT /agents/api/users/{id}/groups`. Somebody who connects to
+targets is changed in the server's console, because there a group is reach.
+
+**When somebody leaves a group**, by a provider's request or an administrator's:
+
+- The group leaves their row, **what their last sign-in asserted, and the sign-ins they have
+  open** (the tokens made from them too: the browser extension's, a desktop viewer's). So it
+  ends at their next request at every door: the console and the API, the SSH gateway and the
+  database proxies, checkout and reveal, a signed certificate, an approval. If their provider
+  still asserts the group in its claim, it counts again at their **next sign-in**: take them
+  out at the provider, which is what SCIM does.
+- **A session already open** through a target they no longer reach is ended, on every replica
+  (`session.killed user:… targets:N killed_here:N reason:groups-changed`). A session through a
+  target they still reach some other way stays. The same holds the other way round: joining a
+  group that a deny rule names ends the sessions that rule now closes.
+- **What had already left is not recalled.** A secret they checked out stays out until its
+  check-in or its expiry, when it rotates; a secret they revealed was seen; a certificate
+  already signed lives to its own expiry unless you revoke it.
 
 #### CIDR/network source-address allowlist
 
@@ -3234,10 +3350,11 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/7/gr
   -d '{"subject_type":"group","subject":"CN=DBAs,OU=Groups,DC=corp,DC=example"}'
 ```
 
-- **Who is in a group.** A person's groups are the ones on their row (the approver groups an
-  administrator gives when the agents' console creates the person, `POST /agents/api/users`;
-  nothing changes them afterwards, and SCIM does not set them: that is the roadmap's Phase 23)
-  and the ones their sign-in asserted: a directory's `memberOf`
+- **Who is in a group.** A person's groups are the ones on their row and the ones their
+  sign-in asserted. The row's are given when the agents' console creates the person
+  (`POST /agents/api/users`), pushed by a provider over [SCIM](#scim-groups), or set by an
+  administrator ([by hand](#changing-a-persons-groups-by-hand)), since PAMv2's Phase 23. The
+  sign-in's are a directory's `memberOf`
   (LDAP and Active Directory), the groups claim of Entra ID, of an OIDC provider or of a SAML
   assertion. A sign-in's groups are kept with its session and read at every use, at every door:
   the console, the API, the SSH and database proxies, the reach and review reports. Each full
@@ -3249,11 +3366,14 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/7/gr
   person's name is since Phase 9: `CN=DBAs,OU=Groups,…` and `cn=dbas,ou=groups,…` are one group.
   Name the group as the source asserts it (a full distinguished name for a directory, the name
   or id a provider puts in its claim). A group's name is 512 bytes at most and holds no colon.
-- **Leaving a group** ends what it gives at the person's next sign-in. A directory's people can
-  be held to it sooner: `POST /api/identity/reconcile` revokes the sign-ins that still assert a
-  group the directory no longer reports (`session.revoked … reason:directory-groups-changed`).
-  For a single sign-on provider, revoke the person's sign-ins
-  (`POST /api/login-sessions/revoke`).
+- **Leaving a group.** Taken out by a provider's SCIM request or by an administrator, a person
+  loses what the group gave at their next request, and an open session through a target they
+  no longer reach is ended ([what happens](#changing-a-persons-groups-by-hand)). A group that
+  only a sign-in asserts, with no SCIM, ends at the person's next sign-in. A directory's
+  people can be held to it sooner: `POST /api/identity/reconcile` revokes the sign-ins that
+  still assert a group the directory no longer reports
+  (`session.revoked … reason:directory-groups-changed`). For a single sign-on provider that
+  pushes no groups, revoke the person's sign-ins (`POST /api/login-sessions/revoke`).
 - **Deny wins.** A label rule with `"effect":"deny"` that names a group closes its targets to the
   group's members, whatever grant would admit them.
 - **Agents.** A group never matches an agent: an agent is granted by name or by the agent role,
@@ -6446,6 +6566,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-15 | PAMv2's Phase 23: *SCIM groups* (a provider pushes groups and their members; a key for groups, minted by an administrator) and *Changing a person's groups by hand* (`PUT /api/users/{id}/groups`, both consoles, and what happens when somebody leaves a group); *Groups as grant subjects* says who is in a group as it now is. |
 | 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required; the history search counts the SSH gateway's refusals. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
 | 2026-12-13 | Phase 21: *Tunnels to what speaks no protocol PAMv2 knows: `tcp` targets* (`PAM_TCP_CAPTURE`, `PAM_TCP_CAPTURE_MAX_MB`). |

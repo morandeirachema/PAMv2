@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
 
 ## The core stance
 
@@ -113,6 +113,7 @@ shaped the way it is.
 | **Bypass by omission** | A `not_in` block-list satisfied by sending no argument | Every value operator requires presence; `present: false` is the explicit way to speak of absence |
 | **Unbounded output into the context window** | A permitted `cat /var/log/huge` floods the model and the PAM host | Output bounded at the SSH primitive (4 MiB) and again per agent (`PAM_MAX_RESULT_BYTES`); truncation is reported structurally, never inferred |
 | **Approval by the requester** | The human running the agent approves their own agent's call | The agent key's owner is mandatory and may not approve; approvers must belong to the rule's groups |
+| **An approver made by a provisioning key** | Since PAMv2's Phase 23 an identity provider's SCIM key can put people in groups, and a rule's `approvers:` admits groups: a stolen key adds an accomplice to the approver group of a privileged call | A key reaches groups only when an administrator minted it for them, and its every change is `user.groups_changed` under the key's name; it cannot touch a privileged person, cannot make anyone an approver (a group gives no role, and deciding still needs the `approve` capability), cannot name a group as a role, and cannot put an agent in one; four-eyes still excludes the agent's owner and the human the call was made for. What remains is that whoever holds such a key decides which approvers a rule admits: scope it to an identity team, and name roles instead of groups in the rules that matter most |
 | **Stale approval** | A key disabled after a call parked still gets its call executed when a human approves | The agent is re-validated at decision time; disabled, expired or retired → refused; retirement withdraws the parked calls outright, so nothing is left to approve |
 | **Shadow agent** | A workload someone deployed as an agent and nobody registered: it holds a credential the agent broker never brokers, or waits to be handed one; a registered agent whose workload is gone keeps its binding for whoever reuses the service account | Kubernetes discovery lists every workload labelled `pamvmcp.io/agent` with the agent broker's own service account and sets each service account against the registry: `unregistered` is the shadow agent, `stale` the binding with nothing behind it. Registration binds only a service account a labelled pod runs under at that moment, under a trusted issuer, through the ordinary path (owner, `agent.create … via:discovery`), and mints no key. Discovery's own bearer goes to the configured API server only: no proxy, no redirect |
 | **Orphaned or abandoned agent** | An agent nobody is accountable for keeps its grants for ever | The owner is mandatory and transferable, offboarding suspends what the human owned, and retire is the terminal step that removes the grants with the key |
@@ -277,6 +278,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-15 | PAMv2's Phase 23: a provider's SCIM key can say who is in an approver group; the row *An approver made by a provisioning key*. |
 | 2026-12-13 | PAMv2's Phase 21: no tool opens a raw tunnel; the agents' inventory never holds a `tcp` target. |
 | 2026-12-10 | PAMv2's Phase 10: the door holds a stop (DK) and the agent broker's `db_query` the server's allow-list (DL); DM and DN open across the halves. |
 | 2026-12-07 | PAMv2's Phase 7, step 5: one threat model for agents. The server's agent door, which had a page of its own (`docs/AGENT-THREAT-MODEL.md` until then), is a section here, and its change log rows are below, marked "door". |

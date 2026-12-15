@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -254,7 +254,7 @@ what your role permits:
 |---|---|---|
 | 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin, 9=Disable/Enable with a reason (§10.3); the State column reads `DISABLED` while a target is stopped | everyone reads; admins change; approvers and admins disable and enable |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
-| 3 | Work with Users → 4=Delete, 5=Display, 6=Rotate token, 7=Bind subject, 8=Unbind subject (§5.1; the list shows what each human *signs in as*); F6=Create (the token is shown once) | admins |
+| 3 | Work with Users → 4=Delete, 5=Display, 6=Rotate token, 7=Bind subject, 8=Unbind subject, 9=Groups (§5; §5.1; the list shows what each human *signs in as*); F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display; the *For user* column names the person a call was made for (§6.3.4) | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
 | 6 | Display Agent Runs → 5=Display one conversation, event by event → 5 on an `executed` row = the result the agent received, when session recording kept it (§8.1) | auditors, approvers, admins |
@@ -302,6 +302,33 @@ include those their sign-in asserted (a directory's or a provider's), and every 
 in a sign-in or in `approvers:`, is read in one spelling (lower-case, no surrounding spaces): a
 rule's `DBAs` admits the `dbas` a directory asserts. The same groups can be the subject of a
 grant to a target (the server's admin guide, §7.3).
+
+**Changing a person's groups** (PAMv2's Phase 23). Until then they were written once, when the
+person was created. Now:
+
+```bash
+# console: Users, 9=Groups
+curl -s -XPUT -H "X-API-Key: $KEY" $PAM/api/users/1/groups -d '{"groups":["sre-oncall","dba-oncall"]}'
+# {"user":{"id":1,"username":"alice","role":"approver","groups":["sre-oncall","dba-oncall"],...},"changed":"+1 -0"}
+```
+
+The list replaces the row's (`[]` takes every group away; leaving `groups` out is `400`). A
+group that is added follows the naming rule of a target (`^[a-z0-9][a-z0-9-]{0,62}$`) and may
+not be a role's name (`admin`, `approver`, `auditor`, `user`, `agent`), at creation too: a
+rule's `approvers:` reads roles and groups in one list, and a group gives no role. Someone who
+manages people without being an administrator gives and takes only groups they are in. This
+route changes the people this console provisions (administrators, approvers, auditors);
+somebody who connects to targets is changed in the server's console, where a group is reach.
+The change is `user.groups_changed` (`user:alice added:"dba-oncall" groups:"sre-oncall;dba-oncall"`).
+An approver taken out of a rule's group is refused at their next request, whatever they are
+signed in with, and a decision link already sent to them answers `403`.
+
+**A provider can say who approves.** On PostgreSQL the people are the server's, and the
+server's SCIM takes groups from an identity provider (its admin guide, *SCIM groups*): a
+membership the provider pushes is a group on the person's row, so `approvers: [dba-oncall]`
+admits whoever the provider puts in `dba-oncall`. Four-eyes is unchanged: an agent's owner, and
+the human a call was made for, cannot approve it whatever group they are in. A group never
+holds an agent.
 
 **People are PAMv2's.** On PostgreSQL the agent broker reads and writes the server's table of
 people (PAMv2's Phase 4): a person created here is a person of the server with the same role,
@@ -3827,6 +3854,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |
 | 2026-12-13 | PAMv2's Phase 20: the credentials the agents' door opens are in the server's escrow export; this program's own sealed state is not. |
 | 2026-12-13 | PAMv2's Phase 19: an X.509-SVID at the door (`spiffe: {x509: true}`, `proof:mtls`, `caller.proof: mtls`, `caller.identity_kind: x509`), `PAM_CLIENT_CERT_HEADER`; a person's certificate sign-in holds at this console at every request. |
+| 2026-12-15 | PAMv2's Phase 23: §5, a person's groups change after they are created (`PUT /api/users/{id}/groups`, `9=Groups`); a role's name is refused as a group, at creation too; a provider's SCIM groups can say who approves. |
 | 2026-12-13 | PAMv2's Phase 16: a rule's `approvers:` is read in one spelling (lower-case, no surrounding spaces), as a person's groups are. |
 | 2026-12-13 | PAMv2's Phase 15: `-carry-chain-key`, before a database moves beside a server's. |
 | 2026-12-13 | PAMv2's Phase 14: `PAM_API_KEY_MODE` is read by the server too, one setting for both halves' doors. |

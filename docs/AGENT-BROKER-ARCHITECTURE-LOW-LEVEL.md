@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
 
 **On this page**
 
@@ -351,6 +351,7 @@ delegation chain, is not accountable, and suspends its key once (`offboardForOwn
 | `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable\|rotate`, `DELETE /api/agents/{id}` | manage_agents | 1, 17 |
 | `GET /api/targets/{id}` | read_inventory | 1 |
 | `GET/POST /api/users`, `POST /api/users/{id}/rotate`, `DELETE /api/users/{id}` | manage_users | 1, 17 |
+| `PUT /api/users/{id}/groups` (`{groups}` → 200 the user and `changed`; 400 no list, a name outside the naming rule, a role's name, or a person this console does not provision; 403 a group the caller is not in, unless an administrator; 404 no such user) | manage_users | PAMv2's 23 |
 | `POST /api/users/{id}/subjects` (`{issuer, subject}` → 201 the binding; 400 a malformed pair, 404 no such user, 409 an issuer not declared `delegation: user` or a subject already bound, 503 the trail is down and nothing was bound), `DELETE /api/users/{id}/subjects/{sid}` (200; 404 no such binding of that user; 503 the trail is down and the binding was kept). When the undo fails as well, the 503 says that the binding may stand (or may be gone) with no record of it (gap G62). `GET /api/users` lists each human's `subjects` | manage_users | 50 |
 | `GET /api/audit` | read_audit | 1 |
 | `GET /api/me` (also `signin_issuers`, the issuers a human may prove a subject at, and `subjects`, their own bindings with `made`; neither for the bootstrap key) | any | 1 |
@@ -3165,6 +3166,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-15 | Phase 23: `api/user_groups.go` (`setUserGroups`, `roleNamed`; `createUser` refuses a role's name as a group); `UserStore.UpdateUserGroups` in both stores and the contract suite, a change under the row's lock, which on PostgreSQL takes what it removed from the server's `signin_groups` and `sessions.groups` as the server's own store does; the console's `9=Groups`. A provider's SCIM groups reach `approvers:` through the server's rows; nothing here speaks SCIM. |
 | 2026-12-13 | Phase 22: `sshexec` narrows SSH in the FIPS build (`fips.SSH`), the agents' door serves the cipher profile (`fips.TLS`), and `PAM_SIEM_SECRET` under 14 bytes is refused in that build. |
 | 2026-12-13 | Phase 19: `jwtid.SPIFFE.X509`, a bundle's `x509-svid` authorities (`x5c`) kept beside its JWT keys, `Verifier.VerifyX509SVID` and `AcceptsX509`; `agentid.JWTVerifier.VerifyX509` (`KindX509`, `ProofMTLS`), `Identity.ProofMethod` and `Proof()`; `api.Options.AgentCerts` and `ClientCertHeader`, `agentAuth`'s certificate path and `serveAgent`; the door's `GetConfigForClient` asks for a certificate only while an issuer takes X.509-SVIDs; `parked_calls.proof` (migration 0058); `proof:mtls` on rows, `caller.proof: mtls`; `Options.CertificateStill` holds a person's certificate sign-in at the console. |
 | 2026-12-13 | Phase 18: `Credential.SharedAccountID` from the server's inventory, `store.SecretAAD` in every tool that opens a credential and in the rotation, and `rotatable` refuses a shared account's attachment (it rotates at its home, in the server). |

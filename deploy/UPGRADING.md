@@ -832,6 +832,27 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 23: groups from the provider
+
+- **Nothing changes until you ask for it.** Migration 0099 adds a table for the groups a
+  provider pushes and a column to the SCIM keys. Every existing SCIM key manages the roster
+  as it did and is answered `403` at `/scim/v2/Groups`; mint a new key with
+  `"manage_groups": true`, as an administrator, to let a provider push groups. How a person's
+  groups are stored is the same, and a row from before reads as it did.
+- **A person's groups can now be changed**: `PUT /api/users/{id}/groups`, and `9=Groups` on the
+  users screen of both consoles. If you worked around the lack of it by deleting and
+  re-creating people, you no longer need to.
+- **Leaving a group now ends at the next request**, and ends an open session through a target
+  the person no longer reaches, when the group is taken by SCIM or by an administrator. A
+  group that only a sign-in asserts still ends at the next sign-in or at
+  `POST /api/identity/reconcile`, as before.
+- **The agents' console refuses a role's name as a group** (`admin`, `approver`, `auditor`,
+  `user`, `agent`) when it creates a person; it accepted one before. A person who already
+  holds such a group keeps it, and an administrator can take it away. If a policy's
+  `approvers:` names a role, it still admits the people who hold that role.
+- A SCIM connector's group push has not been run against a real tenant: try yours against a
+  non-production deployment first.
+
 ## Phase 22: a FIPS build
 
 - **The standard build tightens its TLS.** PAMv2's own listeners (the API and console, the
