@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,7 @@ import (
 // reaches and reaches nothing yet.
 type groupsFixture struct {
 	t       *testing.T
+	srv     *httptest.Server
 	st      store.Store
 	dir     *directoryWithGroups
 	reg     *session.Registry
@@ -35,7 +37,7 @@ func newGroupsFixture(t *testing.T, opts api.Options) *groupsFixture {
 	reg := session.NewRegistry()
 	opts.Directory, opts.Sessions = dir, reg
 	srv, st := newTestServerOpts(t, dir, opts)
-	f := &groupsFixture{t: t, st: st, dir: dir, reg: reg}
+	f := &groupsFixture{t: t, srv: srv, st: st, dir: dir, reg: reg}
 	f.do = func(method, path, key string, body any) (int, []byte) {
 		t.Helper()
 		return do(t, srv, method, path, key, body)

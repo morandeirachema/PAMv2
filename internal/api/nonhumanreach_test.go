@@ -33,6 +33,20 @@ var nonHumanReach = map[string]map[string]string{
 		"PUT /scim/v2/Users/{id}":            "replace a provisioned user",
 		"PATCH /scim/v2/Users/{id}":          "patch a provisioned user (SCIM active=false is the deprovision)",
 		"DELETE /scim/v2/Users/{id}":         "deprovision a user",
+		"GET /scim/v2/ResourceTypes":         "SCIM discovery (PAMv2's Phase 23): what this key provisions, Group among it only for a key made for groups",
+	},
+	// A SCIM client key made for groups (PAMv2's Phase 23, ScimKey.ManageGroups,
+	// minted only by an administrator). This surface says WHO IS IN A GROUP a
+	// grant names and a policy rule's approvers admits, for every unprivileged
+	// person: a route added here widens what an IdP's bearer token decides
+	// about reach. Any other SCIM key is answered 403 at each of them.
+	"SCIM client key (for groups)": {
+		"GET /scim/v2/Groups":         "list the provider's groups, or find one by displayName or externalId",
+		"POST /scim/v2/Groups":        "create a group, with members among the people the key manages",
+		"GET /scim/v2/Groups/{id}":    "read one group and the members the key manages",
+		"PUT /scim/v2/Groups/{id}":    "replace a group's members; its name does not change",
+		"PATCH /scim/v2/Groups/{id}":  "add and remove members (how a provider says somebody joined or left)",
+		"DELETE /scim/v2/Groups/{id}": "delete a group, taking it from the members the key manages",
 	},
 	// An application key (Phase 24): a thick app fetching one secret it has been
 	// granted. One route by design — the whole point is that an app never gets
