@@ -400,7 +400,7 @@ ${rows}
       const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td class="detail">${esc((u.subjects || []).map(b => `${b.subject} (${b.made || 'stated'})`).join(', ') || '—')}</td><td>${esc(u.created_at)}</td></tr>`).join('');
       return header('Work with Users') + `
  Type options, press Enter.          <span class="dim">A human bound to the subject they sign in with may not approve the calls made for them. (proven) = they signed in as it; (stated) = an administrator said so.</span>
-   4=Delete   5=Display   6=Rotate token   7=Bind subject   8=Unbind subject
+   4=Delete   5=Display   6=Rotate token   7=Bind subject   8=Unbind subject   9=Groups
 <table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Role</th><th>Groups</th><th>Signs in as</th><th>Created</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
@@ -423,6 +423,14 @@ ${rows}
             if (bound.length > 1) { const id = prompt(`Binding to remove (${bound.map(x => `${x.id}=${x.subject}`).join('   ')}):`); if (id === null) return; b = bound.find(x => String(x.id) === id.trim()); if (!b) return say('No such binding of this user', true); }
             if (!confirm(`Unbind ${u.username} from ${b.subject} at ${b.issuer}? They may again approve calls made for that subject.`)) return;
             await api('DELETE', `/api/users/${u.id}/subjects/${b.id}`); say('Unbound'); break;
+          }
+          case '9': {
+            // PAMv2's Phase 23: a row's groups change after it is made. The
+            // list replaces the row's; a group taken away stops admitting
+            // the person at their next request.
+            const typed = prompt(`Groups of ${u.username}, separated by ; (a rule's approvers admits them; blank = none):`, (u.groups || []).join('; ')); if (typed === null) return;
+            const groups = typed.split(';').map(g => g.trim()).filter(Boolean);
+            const r = await api('PUT', `/api/users/${u.id}/groups`, { groups }); say(`${u.username} holds ${(r.user.groups || []).length} group(s) (${r.changed})`); break;
           }
           default: return say('Invalid option', true);
         }

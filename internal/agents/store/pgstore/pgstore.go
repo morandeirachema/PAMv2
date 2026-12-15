@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -481,6 +482,48 @@ func (s *Store) SetUserToken(ctx context.Context, id int64, tokenHash string, ex
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	return affected(s.pool.Exec(ctx, `DELETE FROM public.users WHERE id = $1`, id))
+}
+
+// UpdateUserGroups changes a row's groups while it holds the row (PAMv2's
+// Phase 23). The row is the server's, and so are the sign-in groups on it and
+// the person's sign-in sessions: what the change removed leaves all three in
+// one transaction, as the server's own store does it (pgstore.UpdateUserGroups
+// in internal/store), so the two consoles end a group the same way.
+func (s *Store) UpdateUserGroups(ctx context.Context, id int64, change func([]string) []string) (before, after []string, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback(ctx)
+	var username string
+	if err := tx.QueryRow(ctx, `SELECT username, groups FROM public.users WHERE id = $1 FOR UPDATE`, id).Scan(&username, &before); err != nil {
+		return nil, nil, mapErr(err)
+	}
+	after = change(slices.Clone(before))
+	if after == nil {
+		after = []string{}
+	}
+	removed := []string{}
+	for _, g := range before {
+		if !slices.Contains(after, g) {
+			removed = append(removed, g)
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE public.users SET groups = $1,
+		        signin_groups = ARRAY(SELECT g FROM unnest(signin_groups) WITH ORDINALITY AS t(g, n) WHERE g <> ALL($2::text[]) ORDER BY n)
+		  WHERE id = $3`, after, removed, id); err != nil {
+		return nil, nil, mapErr(err)
+	}
+	if len(removed) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE public.sessions SET groups = ARRAY(SELECT g FROM unnest(groups) WITH ORDINALITY AS t(g, n) WHERE g <> ALL($1::text[]) ORDER BY n)
+			  WHERE lower(username) = lower($2) AND groups && $1::text[]`, removed, username); err != nil {
+			return nil, nil, mapErr(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, mapErr(err)
+	}
+	return before, after, nil
 }
 
 // EndSessions deletes the person's sign-in sessions, which the server issued,

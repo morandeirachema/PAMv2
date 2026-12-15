@@ -508,6 +508,23 @@ func (m *Memstore) CreateUser(_ context.Context, u *store.User) error {
 	return nil
 }
 
+// UpdateUserGroups changes a row's groups under the store's lock (PAMv2's
+// Phase 23). This store holds no sign-in sessions and no sign-in groups, so
+// the row is all there is to change.
+func (m *Memstore) UpdateUserGroups(_ context.Context, id int64, change func([]string) []string) (before, after []string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return nil, nil, store.ErrNotFound
+	}
+	before = append([]string(nil), u.Groups...)
+	after = append([]string(nil), change(append([]string(nil), u.Groups...))...)
+	u.Groups = append([]string(nil), after...)
+	m.users[id] = u
+	return before, after, nil
+}
+
 func (m *Memstore) GetUserByName(_ context.Context, username string) (*store.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
