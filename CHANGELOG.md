@@ -40,6 +40,26 @@ kept as it was written:
 - The requests are the ones the two providers document. A provider's real tenant is still an
   open item in `ROADMAP.md`.
 
+### Fixed
+
+- **Zero standing privilege for PostgreSQL read the sign-in's answer as the statement's**
+  (2026-12-16). To make a session's role, the proxy signs in as the provisioner and sends
+  `CREATE ROLE`; it took the first `ReadyForQuery` it read as that statement's end, and that
+  one is the sign-in's own, which a server sends before it has read anything. So:
+  - the session could log in as its role before the database had made it, and be refused
+    (`password authentication failed`). This is the flaky
+    `TestDBProxyZSPProvisionsAndTearsDownRole`, open since PAMv1, which failed in CI on
+    2026-12-14 and again on 2026-12-15, when the diagnostics added after the first said what
+    the fake had seen: a login for a role it had never been asked to create;
+  - a `CREATE ROLE` the database refused was recorded as `db.zsp_provisioned`, and the session
+    then failed as an upstream error instead of `db.zsp_provision_failed` with the reason;
+  - **a `DROP ROLE` the database refused was recorded as `db.zsp_teardown`**, so the trail
+    said a role was gone that stayed until its `VALID UNTIL` (30 minutes at most).
+
+  The proxy now waits for the sign-in to finish, sends the statement, and reads its result,
+  within the dial timeout. `TestDBZSPWaitsForTheRoleToExist` and
+  `TestDBZSPReadsWhatTheDatabaseAnswered` each failed before the change.
+
 ### Tier 16 of the comparison, and Phases 23 to 29 planned
 
 - **Tier 16** in `docs/SERVER.md` (2026-12-15, the watch's issue #97): BeyondTrust's Privileged
@@ -65,7 +85,8 @@ kept as it was written:
 - **A test that says why it failed.** `TestDBProxyZSPProvisionsAndTearsDownRole` failed once in
   CI's FIPS step on 2026-12-14 (the fake database refused the password of the role it had just
   created) and passed on the rerun and in 400 runs after it. Its fake now prints, when the test
-  fails, every login it refused with what it was sent and what it held.
+  fails, every login it refused with what it was sent and what it held. (It failed again the
+  next day and the print named the cause: see *Fixed*, above.)
 
 ## [0.3.1] - 2026-12-14
 

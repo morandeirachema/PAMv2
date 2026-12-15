@@ -163,8 +163,9 @@ against that software.
   For SAML, people must still not be able to choose or change the attribute they are named by
   (a requirement on the provider, in the admin guide).
 - The server's own backlog: the feature rows not yet built in its comparison with commercial
-  products were Phases 16 to 22, two more are Phases 28 and 29 (SSH keys found on targets,
-  MySQL sessions), and one flaky test's cause is narrowed but not closed.
+  products were Phases 16 to 22, and two more are Phases 28 and 29 (SSH keys found on targets,
+  MySQL sessions). Its one flaky test was a defect in the PostgreSQL zero-standing-privilege
+  path, found and fixed on 2026-12-16.
 - The agent broker's strictest SQL Server TLS mode, `strict`, has not been run against a real
   server: SQL Server on Linux refuses TDS 8.0 connections, and it needs one on Windows (Phase 15;
   `verify` passed on 2026-12-12).

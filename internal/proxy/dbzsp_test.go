@@ -50,6 +50,12 @@ type fakePGProvisioner struct {
 	// value is this test's own (a fixed test password, or a role password
 	// minted for a fake), never a real secret.
 	refused []string
+	// slow is how long this fake takes to act on a statement, as a real
+	// server takes time to run one; refuse answers a statement that begins
+	// with a key with that error instead of running it. Both are set before
+	// the first connection.
+	slow   time.Duration
+	refuse map[string]string
 }
 
 // logRefusalsOnFailure prints, when the test has failed, every login the fake
@@ -154,6 +160,26 @@ func (f *fakePGProvisioner) serve(conn net.Conn) {
 		}
 		switch msg := m.(type) {
 		case *pgproto3.Query:
+			f.mu.Lock()
+			slow, refusal := f.slow, ""
+			for prefix, why := range f.refuse {
+				if strings.HasPrefix(msg.String, prefix) {
+					refusal = why
+				}
+			}
+			f.mu.Unlock()
+			time.Sleep(slow)
+			if refusal != "" {
+				f.mu.Lock()
+				f.queries = append(f.queries, msg.String)
+				f.mu.Unlock()
+				be.Send(&pgproto3.ErrorResponse{Severity: "ERROR", Code: "42501", Message: refusal})
+				be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+				if be.Flush() != nil {
+					return
+				}
+				continue
+			}
 			f.mu.Lock()
 			f.queries = append(f.queries, msg.String)
 			if mm := createRoleRE.FindStringSubmatch(msg.String); mm != nil {
@@ -450,4 +476,122 @@ func TestDBProxyZSPAmbiguousProvisionerRefused(t *testing.T) {
 		t.Fatalf("expected the connection to be refused, got %T", msg)
 	}
 	waitForAuditDetail(t, st, "db.zsp_provision_failed", "pg-zsp-ambig")
+}
+
+// zspProxy is a database proxy over a ZSP target on fake, and its address.
+func zspProxy(t *testing.T, st store.Store, fake *fakePGProvisioner) string {
+	t.Helper()
+	v := mustVault(t)
+	seedDBZSPTarget(t, st, v, fake.addr, "provisioner-admin", "zsp-slot")
+	resolver, err := auth.NewResolver(st, proxyAPIKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbx, err := proxy.NewDB(st, v, resolver, proxy.DBConfig{RecordingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return serveDBProxy(t, dbx)
+}
+
+// TestDBZSPWaitsForTheRoleToExist is the cause of a failure this package's
+// ZSP test showed twice in CI (2026-12-14 and 2026-12-15), found from what
+// the fake printed the second time: a login refused for a role it had never
+// been asked to create, and no statement received at all. The proxy sent
+// CREATE ROLE and took the first ReadyForQuery it read as the statement's
+// end. That one is the sign-in's own, which a server sends before it has
+// read anything, so the proxy went on to log in as a role the server had not
+// made yet, and won the race almost every time against a fake that answers
+// at once. Here the server takes a moment to run a statement, as a real one
+// does, and the session must still open.
+func TestDBZSPWaitsForTheRoleToExist(t *testing.T) {
+	st := memstore.New()
+	auditOnFailure(t, st)
+	fake := startFakePGProvisioner(t, "provisioner-admin")
+	fake.logRefusalsOnFailure(t)
+	fake.slow = 150 * time.Millisecond
+	addr := zspProxy(t, st, fake)
+
+	fe, conn := openDBSession(t, addr, "zsp-slot@pg-zsp-01", "appdb", proxyAPIKey)
+	fe.Send(&pgproto3.Query{String: "SELECT 1"})
+	if err := fe.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	waitReady(t, fe)
+	fe.Send(&pgproto3.Terminate{})
+	_ = fe.Flush()
+	conn.Close()
+	waitForAuditDetail(t, st, "db.zsp_teardown", "pg-zsp-01")
+	if _, created, dropped := fake.state(); created == "" || dropped != created {
+		t.Fatalf("created %q, dropped %q", created, dropped)
+	}
+}
+
+// TestDBZSPReadsWhatTheDatabaseAnswered: the same defect read a statement's
+// failure as its success. A provisioner that may not create roles refuses
+// the session, on record with the database's reason, and no login as a role
+// that does not exist is tried. And a role the database would not drop is a
+// failed teardown on record, not a teardown: the role is still there until
+// its own expiry, and the trail must not say it is gone.
+func TestDBZSPReadsWhatTheDatabaseAnswered(t *testing.T) {
+	t.Run("a refused CREATE ROLE refuses the session", func(t *testing.T) {
+		st := memstore.New()
+		auditOnFailure(t, st)
+		fake := startFakePGProvisioner(t, "provisioner-admin")
+		fake.logRefusalsOnFailure(t)
+		fake.refuse = map[string]string{"CREATE ROLE": "permission denied to create role"}
+		addr := zspProxy(t, st, fake)
+
+		conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fe := pgproto3.NewFrontend(conn, conn)
+		fe.Send(&pgproto3.StartupMessage{ProtocolVersion: pgproto3.ProtocolVersionNumber, Parameters: map[string]string{"user": "zsp-slot@pg-zsp-01", "database": "appdb"}})
+		if err := fe.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fe.Receive(); err != nil {
+			t.Fatal(err)
+		}
+		fe.Send(&pgproto3.PasswordMessage{Password: proxyAPIKey})
+		if err := fe.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := fe.Receive()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e, ok := msg.(*pgproto3.ErrorResponse); !ok || !strings.Contains(e.Message, "provisioning failed") {
+			t.Fatalf("expected the session to be refused for its provisioning, got %#v", msg)
+		}
+		waitForAuditDetail(t, st, "db.zsp_provision_failed", "permission denied to create role")
+		if auditHas(t, st, "db.zsp_provisioned") {
+			t.Fatal("a role the database refused to create is on record as provisioned")
+		}
+		fake.mu.Lock()
+		refused := append([]string(nil), fake.refused...)
+		fake.mu.Unlock()
+		if len(refused) != 0 {
+			t.Fatalf("the proxy tried to log in as a role that was never made: %v", refused)
+		}
+	})
+	t.Run("a refused DROP ROLE is a failed teardown", func(t *testing.T) {
+		st := memstore.New()
+		auditOnFailure(t, st)
+		fake := startFakePGProvisioner(t, "provisioner-admin")
+		fake.logRefusalsOnFailure(t)
+		fake.refuse = map[string]string{"DROP ROLE": "role cannot be dropped because some objects depend on it"}
+		addr := zspProxy(t, st, fake)
+
+		fe, conn := openDBSession(t, addr, "zsp-slot@pg-zsp-01", "appdb", proxyAPIKey)
+		fe.Send(&pgproto3.Terminate{})
+		_ = fe.Flush()
+		conn.Close()
+		waitForAuditDetail(t, st, "db.zsp_teardown_failed", "some objects depend on it")
+		if auditHas(t, st, "db.zsp_teardown") {
+			t.Fatal("a role the database would not drop is on record as dropped")
+		}
+	})
 }
