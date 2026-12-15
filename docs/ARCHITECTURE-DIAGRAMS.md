@@ -669,11 +669,21 @@ erDiagram
     ptr_time_Time ExpiresAt
     string TimeFrame
   }
+  ScimGroup {
+    int64 ID
+    string Name
+    string DisplayName
+    string ExternalID
+    string CreatedBy
+    time_Time CreatedAt
+    time_Time UpdatedAt
+  }
   ScimKey {
     int64 ID
     string Name
     string Owner
     bool Disabled
+    bool ManageGroups
     time_Time CreatedAt
   }
   Session {

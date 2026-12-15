@@ -131,9 +131,13 @@ import (
 // a signed anchor. Phase 18 added SharedAccountStore (7): one account,
 // vaulted once, attached to many targets. v0.3.1 added
 // UserStore.SetUserSignInGroups (1): the groups a person's latest sign-in
-// asserted, which a personal token or an SSH key carries.
+// asserted, which a personal token or an SSH key carries. Phase 23 added
+// UserStore.UpdateUserGroups and ListUsersInGroup (2): a row's groups changed
+// while the row is held, and a group's members; and ScimStore's five for the
+// groups a provider manages (CreateScimGroup, GetScimGroup, ListScimGroups,
+// UpdateScimGroup, DeleteScimGroup).
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 298
+	const want = 305
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)
