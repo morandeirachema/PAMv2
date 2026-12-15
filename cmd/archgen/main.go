@@ -422,6 +422,9 @@ var guardByWrapper = []struct{ needle, label string }{
 	{"authenticated(", "authenticated"},
 	{"agentAuth(", "agent credential"},
 	{"scimAuth(", "SCIM client key"},
+	// The group routes (PAMv2's Phase 23): scimAuth, and the key must have
+	// been made for groups.
+	{"scimGroupsAuth(", "SCIM client key (for groups)"},
 	{"appAuth(", "application key"},
 	// A pre-authentication token that is NOT yet a session: mfaPendingOnly
 	// resolves the presented key and refuses an invalid one, so these routes are

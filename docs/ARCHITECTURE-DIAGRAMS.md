@@ -882,7 +882,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 271 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 278 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1130,6 +1130,13 @@ The 271 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/healthz` | public |
 | GET | `/metrics` | public |
 | GET | `/readyz` | public |
+| GET | `/scim/v2/Groups` | SCIM client key (for groups) |
+| POST | `/scim/v2/Groups` | SCIM client key (for groups) |
+| DELETE | `/scim/v2/Groups/{id}` | SCIM client key (for groups) |
+| GET | `/scim/v2/Groups/{id}` | SCIM client key (for groups) |
+| PATCH | `/scim/v2/Groups/{id}` | SCIM client key (for groups) |
+| PUT | `/scim/v2/Groups/{id}` | SCIM client key (for groups) |
+| GET | `/scim/v2/ResourceTypes` | SCIM client key |
 | GET | `/scim/v2/ServiceProviderConfig` | SCIM client key |
 | GET | `/scim/v2/Users` | SCIM client key |
 | POST | `/scim/v2/Users` | SCIM client key |

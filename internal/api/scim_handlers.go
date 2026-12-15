@@ -47,6 +47,9 @@ func (s *Server) scimAuth(next scimHandler) http.HandlerFunc {
 type scimKeyIn struct {
 	Name  string `json:"name"`
 	Owner string `json:"owner"`
+	// ManageGroups asks for a key that also manages groups over
+	// /scim/v2/Groups (PAMv2's Phase 23). Only an administrator mints one.
+	ManageGroups bool `json:"manage_groups"`
 }
 
 // createScimKey mints a new SCIM client identity for an admin; the token is
@@ -65,19 +68,33 @@ func (s *Server) createScimKey(w http.ResponseWriter, r *http.Request) {
 	if !checkOptionalName(w, "owner", in.Owner) {
 		return
 	}
+	// A key for groups decides who is in a group a grant names and a rule's
+	// `approvers:` admits, for everybody the key manages. Whoever holds
+	// manage_users without being an administrator gives only the groups they
+	// are in (setUserGroups); a key that gives any group is more than they
+	// hold, so it is an administrator's to mint.
+	if in.ManageGroups && !principalFrom(r.Context()).IsAdmin() {
+		s.audit(r.Context(), "authz.denied", "reason:scim-groups-key-needs-admin key:"+in.Name)
+		writeError(w, http.StatusForbidden, "only an administrator mints a SCIM key that manages groups")
+		return
+	}
 	token, err := generateToken()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "token generation failed")
 		return
 	}
-	k := store.ScimKey{Name: in.Name, Owner: in.Owner, TokenHash: hashHex(token)}
+	k := store.ScimKey{Name: in.Name, Owner: in.Owner, TokenHash: hashHex(token), ManageGroups: in.ManageGroups}
 	if err := s.store.CreateScimKey(r.Context(), &k); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "scim.key_create", fmt.Sprintf("%s owner:%s", k.Name, k.Owner))
+	detail := fmt.Sprintf("%s owner:%s", k.Name, k.Owner)
+	if k.ManageGroups {
+		detail += " groups:true"
+	}
+	s.audit(r.Context(), "scim.key_create", detail)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id": k.ID, "name": k.Name, "owner": k.Owner, "token": token,
+		"id": k.ID, "name": k.Name, "owner": k.Owner, "manage_groups": k.ManageGroups, "token": token,
 		"note": "Give this token to the IdP's SCIM connector; only its hash is stored. Prefer HTTPS.",
 	})
 }
@@ -580,8 +597,7 @@ func (s *Server) patchScimUser(w http.ResponseWriter, r *http.Request, key *stor
 // that cannot be resolved (an unreadable store, a deleted profile) fails
 // closed — an unknown privilege level is treated as privileged.
 func (s *Server) scimInScope(ctx context.Context, w http.ResponseWriter, u *store.User) bool {
-	prin, err := s.resolver.PrincipalForRole(ctx, u.Username, u.Role)
-	if err != nil || prin.IsAdmin() || prin.Can(auth.CapManageUsers) || prin.Can(auth.CapUnlimitedVaultAccess) {
+	if !s.scimManages(ctx, u) {
 		scimWriteError(w, http.StatusNotFound, "no such SCIM-manageable user")
 		return false
 	}

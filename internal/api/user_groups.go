@@ -76,7 +76,7 @@ func groupsHolder(u *store.User) bool { return auth.Role(u.Role) != auth.RoleAge
 // read before and after and compared, so the rule holds whichever way a
 // change cuts: leaving a group a grant names, or joining one a deny rule
 // names.
-func (s *Server) changeGroups(ctx context.Context, actor string, u *store.User, via string, change func(current []string) []string) (before, after []string, err error) {
+func (s *Server) changeGroups(ctx context.Context, actor string, u *store.User, change func(current []string) []string) (before, after []string, err error) {
 	reachBefore := s.sessionTargets(ctx, u)
 	before, after, err = s.store.UpdateUserGroups(ctx, u.ID, change)
 	if err != nil {
@@ -106,9 +106,6 @@ func (s *Server) changeGroups(ctx context.Context, actor string, u *store.User, 
 		detail += " removed:" + auditField(strings.Join(removed, ";"), 512)
 	}
 	detail += " groups:" + auditField(strings.Join(after, ";"), 512)
-	if via != "" {
-		detail += " " + via
-	}
 	if actor == "" {
 		s.audit(ctx, "user.groups_changed", detail)
 	} else {
@@ -228,7 +225,7 @@ func (s *Server) setUserGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	p := principalFrom(r.Context())
 	notHeld := ""
-	_, after, err := s.changeGroups(r.Context(), "", u, "", func(current []string) []string {
+	_, after, err := s.changeGroups(r.Context(), "", u, func(current []string) []string {
 		if !p.IsAdmin() {
 			for _, g := range slices.Concat(current, want) {
 				if slices.Contains(current, g) != slices.Contains(want, g) && !slices.Contains(p.Groups, g) {

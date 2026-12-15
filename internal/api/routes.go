@@ -417,6 +417,15 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("PUT /scim/v2/Users/{id}", s.scimAuth(s.replaceScimUser))
 		s.mux.HandleFunc("PATCH /scim/v2/Users/{id}", s.scimAuth(s.patchScimUser))
 		s.mux.HandleFunc("DELETE /scim/v2/Users/{id}", s.scimAuth(s.deleteScimUser))
+		// Groups and their members (PAMv2's Phase 23), for a key made for
+		// them; any other key is answered 403 by scimGroupsAuth.
+		s.mux.HandleFunc("GET /scim/v2/ResourceTypes", s.scimAuth(s.scimResourceTypes))
+		s.mux.HandleFunc("GET /scim/v2/Groups", s.scimGroupsAuth(s.listScimGroups))
+		s.mux.HandleFunc("POST /scim/v2/Groups", s.scimGroupsAuth(s.createScimGroup))
+		s.mux.HandleFunc("GET /scim/v2/Groups/{id}", s.scimGroupsAuth(s.getScimGroup))
+		s.mux.HandleFunc("PUT /scim/v2/Groups/{id}", s.scimGroupsAuth(s.replaceScimGroup))
+		s.mux.HandleFunc("PATCH /scim/v2/Groups/{id}", s.scimGroupsAuth(s.patchScimGroup))
+		s.mux.HandleFunc("DELETE /scim/v2/Groups/{id}", s.scimGroupsAuth(s.deleteScimGroup))
 	}
 
 	s.mux.Handle("POST /api/users", s.authz(auth.CapManageUsers, s.createUser))

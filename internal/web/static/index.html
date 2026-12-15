@@ -3665,12 +3665,13 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         term.innerHTML = `${head("PAMSCIMKY", "Work with SCIM Client Keys")}
 The bearer identity an IdP presents to /scim/v2/Users when it provisions or deprovisions
 users. Not a person and not an agent: it can create, update and deactivate USER rows and
-nothing else.
+nothing else, unless it was made for groups: then it also says, over /scim/v2/Groups, who is
+in a group a grant or an approval rule names.
 Type options, press Enter.  <span class="cyan">4=Revoke (the IdP stops provisioning immediately)</span>
 
 <form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>Name</th><th>Owner</th><th>Created</th></tr>
-${scimKeys.map((k) => `<tr><td>${opt(k.id)}</td><td>${esc(k.id)}</td><td class="white">${cell(k.name, 20)}</td><td>${cell(k.owner || "-", 16)}</td><td class="cyan">${fmtTime(k.created_at)}</td></tr>`).join("")}
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Owner</th><th>Groups</th><th>Created</th></tr>
+${scimKeys.map((k) => `<tr><td>${opt(k.id)}</td><td>${esc(k.id)}</td><td class="white">${cell(k.name, 20)}</td><td>${cell(k.owner || "-", 16)}</td><td class="${k.manage_groups ? "amber" : ""}">${pad(k.manage_groups ? "manages" : "-", 7)}</td><td class="cyan">${fmtTime(k.created_at)}</td></tr>`).join("")}
 </table>${scimKeys.length ? "" : `<div class="cyan indent">(No SCIM keys. Press F6 to mint one — the token is shown once.)</div>`}
 <input type="submit" hidden></form>
 ${fkeys("F3=Exit   F5=Refresh   F6=Mint SCIM key   F12=Cancel")}`;
@@ -3695,15 +3696,18 @@ For an IdP's SCIM connector (Okta, Entra, OneLogin). Owner is the accountable hu
 <form id="f-add" class="indent">
 <label>Name  . . . . . . . :  <input name="name" size="20" required autofocus></label>
 <label>Owner . . . . . . . :  <input name="owner" size="20"></label>
+<label>Manage groups . . . :  <select name="manage_groups"><option value="">N</option><option value="Y">Y</option></select>   <span class="cyan">Y = also /scim/v2/Groups; an administrator's to mint</span></label>
 <input type="submit" hidden>
 </form>
+<div class="cyan indent">A key for groups decides who is in a group a grant names and an approval rule admits, for everybody</div>
+<div class="cyan indent">it manages. It cannot touch a privileged person, and a group gives no role.</div>
 ${fkeys("F3=Exit   F12=Cancel")}`;
         document.getElementById("f-add").onsubmit = async (ev) => {
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
           try {
             newScimKey = await api("POST", "/v1/scim-keys",
-              { name: String(f.name || "").trim(), owner: String(f.owner || "").trim() });
+              { name: String(f.name || "").trim(), owner: String(f.owner || "").trim(), manage_groups: f.manage_groups === "Y" });
             go("scimkeycreated");
           } catch (e) { say("CPF9898: " + (e.status === 404 ? "SCIM PROVISIONING IS DISABLED." : e.message), true); render(); }
         };
@@ -3718,6 +3722,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
 <div class="indent">
 Name  . . . . . . . :  <span class="white">${esc(k.name)}</span>
 Owner . . . . . . . :  <span class="white">${esc(k.owner || "-")}</span>
+Manages groups  . . :  <span class="white">${k.manage_groups ? "yes" : "no"}</span>
 
 Token . . . . . . . :  <span class="white">${esc(k.token)}</span>
 </div>
