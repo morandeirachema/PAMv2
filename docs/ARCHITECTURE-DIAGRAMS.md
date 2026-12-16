@@ -89,6 +89,7 @@ flowchart LR
     n_k8s[k8s]
     n_k8stest[k8stest]
     n_keycustody[keycustody]
+    n_keyscan[keyscan]
     n_legacy[legacy]
     n_ocsf[ocsf]
     n_oncall[oncall]
@@ -144,6 +145,7 @@ flowchart LR
   n_api --> n_icap
   n_api --> n_inventorycsv
   n_api --> n_k8s
+  n_api --> n_keyscan
   n_api --> n_legacy
   n_api --> n_logging
   n_api --> n_maint
@@ -893,7 +895,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 282 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 284 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1097,6 +1099,7 @@ The 282 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/ssh-token` | CapConnect |
 | GET | `/api/sso-subjects` | CapManageUsers |
 | DELETE | `/api/sso-subjects/{id}` | CapManageUsers |
+| GET | `/api/standing-ssh-keys` | CapReadAudit |
 | GET | `/api/targets` | CapReadInventory |
 | POST | `/api/targets` | CapManageTargets |
 | DELETE | `/api/targets/{id}` | CapManageTargets |
@@ -1111,6 +1114,7 @@ The 282 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/targets/{id}/kubectl` | CapConnect |
 | GET | `/api/targets/{id}/rdp` | token (query) |
 | PUT | `/api/targets/{id}/safe` | CapManageTargets |
+| POST | `/api/targets/{id}/scan-ssh-keys` | CapManageTargets |
 | GET | `/api/targets/{id}/ssh/terminal` | token (query) |
 | GET | `/api/targets/{id}/vnc` | token (query) |
 | POST | `/api/targets/{id}/winrm` | CapConnect |

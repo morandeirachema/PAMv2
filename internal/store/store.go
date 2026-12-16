@@ -3231,6 +3231,7 @@ type SystemStore interface {
 type Store interface {
 	SharedAccountStore
 	RotationNoticeStore
+	SSHKeyStore
 	SessionIndexStore
 	TargetStore
 	CredentialStore

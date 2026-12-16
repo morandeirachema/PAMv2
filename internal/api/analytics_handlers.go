@@ -134,7 +134,13 @@ func (in *Insights) Findings(ctx context.Context, q url.Values) (any, error) {
 	if err != nil {
 		return nil, errors.New("audit log unavailable")
 	}
-	return map[string]any{"since": since, "scored_events": scored, "findings": reviewed}, nil
+	// The standing SSH keys the latest scans found (PAMv2's Phase 28), as the
+	// hygiene report lists them.
+	_, _, keyFindings, err := in.s.sshKeyEstate(ctx)
+	if err != nil {
+		return nil, errors.New("store error")
+	}
+	return map[string]any{"since": since, "scored_events": scored, "findings": reviewed, "ssh_key_findings": keyFindings}, nil
 }
 
 // Ranking is who holds the most privilege, people and agents, the top limit.

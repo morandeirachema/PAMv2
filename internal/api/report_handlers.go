@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/keyscan"
 	"github.com/morandeirachema/pamv2/internal/report"
 )
 
@@ -153,6 +154,16 @@ func (s *Server) reportHygiene(w http.ResponseWriter, r *http.Request) {
 		Admins: admins, Apps: apps, Activity: activity, Events: events,
 		Since: since, Until: until, MaxAdmins: maxAdmins, MFARequired: s.rt().mfaRequired,
 	})
+	// Standing SSH keys (PAMv2's Phase 28): the latest scans' findings. With
+	// no scan made the checks did not run, and the report says so by not
+	// listing them.
+	if scans, _, keyFindings, kerr := s.sshKeyEstate(ctx); kerr != nil {
+		storeError(w, kerr)
+		return
+	} else if len(scans) > 0 {
+		out.Checks = append(out.Checks, keyscan.Checks...)
+		out.Findings = append(out.Findings, sshKeyHygiene(keyFindings)...)
+	}
 	ids := make([]string, 0, len(out.Findings))
 	for _, f := range out.Findings {
 		ids = append(ids, f.ID)

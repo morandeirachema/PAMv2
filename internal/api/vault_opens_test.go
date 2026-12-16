@@ -29,6 +29,8 @@ var vaultOpens = map[string]string{
 	"Server.execKubectl":             recordedByUse,
 	"Server.viewerTunnel":            recordedByUse,
 	"Server.CollectSessionForensics": recordedByUse,
+	"Server.scanSSHKeys":             recordedByUse, // PAMv2's Phase 28: the scan's login, recorded before it is opened
+	"Server.managedKeys":             recordedByUse, // each vaulted key opened to read its public half, recorded first
 	"Server.escrowExport":            recordedByUse, // v0.3.1: escrow.export_started (recordEscrowIntent) before escrow.Gather opens anything
 
 	"sshExecTool.Execute":         "the server's agent door's tool (PAMv2's Phase 5): the agent broker writes the call's intent to its chain before the door runs it, and does not run it otherwise",

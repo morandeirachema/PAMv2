@@ -137,9 +137,10 @@ import (
 // groups a provider manages (CreateScimGroup, GetScimGroup, ListScimGroups,
 // UpdateScimGroup, DeleteScimGroup). Phase 26 added RotationNoticeStore (8):
 // the addresses told when a credential rotates, and the notices owed to them,
-// which the two rotation writes make.
+// which the two rotation writes make. Phase 28 added SSHKeyStore (3): each
+// target's latest scan of its authorized_keys files, and the keys it found.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 313
+	const want = 316
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

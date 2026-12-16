@@ -1710,6 +1710,8 @@ func run() error {
 		go handler.RunEscrowWorker(ctx, api.EscrowPolicy{Recipient: recipient, Dir: cfg.EscrowDir,
 			Interval: time.Duration(cfg.EscrowIntervalHours) * time.Hour, Exclude: exclude})
 	}
+	// Standing SSH keys (PAMv2's Phase 28): with no interval, no scan.
+	go handler.RunSSHKeyScanWorker(ctx, time.Duration(cfg.SSHKeyScanIntervalHours)*time.Hour)
 	// Rotation notices (PAMv2's Phase 26): sent as they come due, by one
 	// replica; with no subscription there is none.
 	go handler.RunRotationNoticeWorker(ctx, 15*time.Second)

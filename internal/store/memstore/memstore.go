@@ -54,6 +54,8 @@ type Memstore struct {
 	scimGroups       map[int64]store.ScimGroup
 	rotationSubs     map[int64]store.RotationSubscription
 	rotationNotices  map[int64]store.RotationNotice
+	sshKeyScans      map[int64]store.SSHKeyScan
+	sshKeys          map[int64]store.DiscoveredSSHKey
 	endpointAgents   map[int64]store.EndpointAgent
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
@@ -127,6 +129,8 @@ func New() *Memstore {
 		scimGroups:       make(map[int64]store.ScimGroup),
 		rotationSubs:     make(map[int64]store.RotationSubscription),
 		rotationNotices:  make(map[int64]store.RotationNotice),
+		sshKeyScans:      make(map[int64]store.SSHKeyScan),
+		sshKeys:          make(map[int64]store.DiscoveredSSHKey),
 		endpointAgents:   make(map[int64]store.EndpointAgent),
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),
@@ -294,6 +298,12 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 	for cid, c := range m.creds {
 		if c.TargetID == id {
 			delete(m.creds, cid)
+		}
+	}
+	delete(m.sshKeyScans, id) // a scan and its keys go with the target (pgstore: ON DELETE CASCADE)
+	for kid, k := range m.sshKeys {
+		if k.TargetID == id {
+			delete(m.sshKeys, kid)
 		}
 	}
 	for sid, sub := range m.rotationSubs { // a subscription to this target goes with it (pgstore: ON DELETE CASCADE)
