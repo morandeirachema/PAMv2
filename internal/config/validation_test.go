@@ -43,6 +43,12 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"negative max sessions", map[string]string{"PAM_MAX_SESSIONS_PER_USER": "-1"}, "PAM_MAX_SESSIONS_PER_USER"},
 		{"inverted business hours", map[string]string{"PAM_ANALYTICS_BUSINESS_START": "18", "PAM_ANALYTICS_BUSINESS_END": "9"}, "PAM_ANALYTICS_BUSINESS_START/_END"},
 		{"zsp cert ttl too short", map[string]string{"PAM_SSH_CA_KEY": "/data/ca", "PAM_SSH_CERT_TTL_MIN": "0"}, "PAM_SSH_CERT_TTL_MIN must be >= 1"},
+		// PAMv2's Phase 27: where the authority's key lives.
+		{"ssh ca provider unknown", map[string]string{"PAM_SSH_CA_PROVIDER": "kms"}, "PAM_SSH_CA_PROVIDER must be local, pkcs11 or vault-transit"},
+		{"ssh ca pkcs11 without a module", map[string]string{"PAM_SSH_CA_PROVIDER": "pkcs11"}, "PAM_SSH_CA_PROVIDER=pkcs11 needs PAM_SSH_CA_PKCS11_MODULE"},
+		{"ssh ca transit without a key", map[string]string{"PAM_SSH_CA_PROVIDER": "vault-transit", "PAM_SSH_CA_TRANSIT_ADDR": "https://vault:8200", "PAM_SSH_CA_TRANSIT_TOKEN": "t"}, "PAM_SSH_CA_PROVIDER=vault-transit needs PAM_SSH_CA_TRANSIT_KEY"},
+		{"ssh ca key file beside a provider", map[string]string{"PAM_SSH_CA_PROVIDER": "pkcs11", "PAM_SSH_CA_PKCS11_MODULE": "/lib/softhsm.so", "PAM_SSH_CA_KEY": "/data/ca"}, "PAM_SSH_CA_KEY is the local provider's key file"},
+		{"ssh ca provider cert ttl", map[string]string{"PAM_SSH_CA_PROVIDER": "vault-transit", "PAM_SSH_CA_TRANSIT_ADDR": "https://vault:8200", "PAM_SSH_CA_TRANSIT_TOKEN": "t", "PAM_SSH_CA_TRANSIT_KEY": "k", "PAM_SSH_CERT_TTL_MIN": "0"}, "PAM_SSH_CERT_TTL_MIN must be >= 1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -109,10 +109,12 @@ flowchart LR
     n_sessionforensics[sessionforensics]
     n_slack[slack]
     n_sshca[sshca]
+    n_sshdtest[sshdtest]
     n_telnet[telnet]
     n_testutil[testutil]
     n_ticket[ticket]
     n_timeframe[timeframe]
+    n_transittest[transittest]
     n_vaulttest[vaulttest]
     n_vendor[vendor]
   end
