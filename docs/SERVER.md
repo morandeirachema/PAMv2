@@ -399,7 +399,7 @@ catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)**.
   (a separate module + the Terraform Registry) ·
   [Secrets Hub](https://www.cyberark.com/products/secrets-hub/)-style sync-out to AWS
   Secrets Manager / Azure Key Vault (a cloud account) · SSH-key fleet discovery at
-  scale (a real host fleet; finding the keys is planned, PAMv2's Phase 28, and the scale
+  scale (a real host fleet; finding the keys shipped in PAMv2's Phase 28, and the scale
   stays unproven) · thick-app connection components (auto-login into SSMS /
   Toad / vSphere via RDP RemoteApp — Windows RemoteApp hosts). See
   [docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
@@ -875,8 +875,9 @@ EE, EF), Phase 15 was a run on a real deployment, and Phases 16 to 22 took the s
 rows of Tiers 8–10 above, one each (Tier 15 is struck whole), and Phase 23 the row of Tier
 16, Phase 24 ran three proofs on real software in CI, Phase 25 exports the trail's
 signed head on a schedule, Phase 26 sends a signed notice when a secret rotates, and Phase 27
-keeps the SSH authority's key in an HSM or in Vault. What is open now is planned as
-[Phases 28 and 29](../ROADMAP.md#after-phase-22): SSH keys found on targets (Tier 4) and
+keeps the SSH authority's key in an HSM or in Vault, and Phase 28 finds the SSH keys standing
+on targets (Tier 4). What is open now is planned as
+[Phase 29](../ROADMAP.md#after-phase-22):
 MySQL sessions (Tier 3's connector breadth). Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is

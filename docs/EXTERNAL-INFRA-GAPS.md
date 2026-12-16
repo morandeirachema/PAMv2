@@ -179,7 +179,7 @@ account, or a separate module/registry:
 |---|---|
 | **Terraform provider** for PAMv2 objects | A separate Go module (terraform-plugin-framework) + the Terraform Registry; acceptance tests need a running PAMv2 to target |
 | **Secrets-Hub-style sync-out** | AWS Secrets Manager / Azure Key Vault accounts to push managed secrets to (and a deliberate decision to export secrets outward) |
-| **SSH-key fleet discovery** at scale | A fleet of hosts with existing authorized_keys to inventory (the read mechanism is unit-testable in-process, like the rotation connectors) **Finding the keys is planned: the roadmap's Phase 28**, against a real OpenSSH server in CI; a fleet's scale stays unproven. |
+| **SSH-key fleet discovery** at scale | A fleet of hosts with existing authorized_keys to inventory. **Finding the keys shipped** (PAMv2's Phase 28): `ssh-key-discovery.sh` in CI's `real-software` job scans two real OpenSSH targets with keys placed by hand. What stays open is a fleet's scale, and an sshd that reads keys from an `AuthorizedKeysCommand`. |
 | **Thick-app connection components** (SSMS / Toad / vSphere via RDP RemoteApp) | Windows RemoteApp hosts + the thick clients |
 
 ---
@@ -259,6 +259,7 @@ planned.
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | PAMv2's Phase 28 shipped finding the keys on a target; a fleet's scale stays the open part of its row. |
 | 2026-12-16 | PAMv2's Phase 27 closed the row of Vault as the SSH certificate authority, by its Transit engine, run against a real Vault in CI. |
 | 2026-12-16 | PAMv2's Phase 24 closed three rows, each now a step of CI against the real software: the server's SQL Server gateway (which no real client could sign in at until that run), the browser extension, and External Secrets Operator (whose manifests never synced as documented until that run). |
 | 2026-12-15 | Six rows carry the roadmap phase that plans them: the server's SQL Server gateway, the browser extension and External Secrets Operator against real software (Phase 24), Vault's SSH engine as the CA (Phase 27), SSH-key discovery (Phase 28) and MySQL sessions (Phase 29). Each is built and run in CI against the real software, not here. |

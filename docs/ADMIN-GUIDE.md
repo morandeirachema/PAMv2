@@ -477,6 +477,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ESCROW_RECIPIENT_FILE` | | (off) | PEM public key (RSA, 3072 bits or more) every escrow export is sealed to (PAMv2's Phase 20); set, every current secret is exported on a schedule; unset, nothing is written. See [BACKUP-AND-RESTORE](BACKUP-AND-RESTORE.md#secrets-that-survive-the-pam-the-escrow-export) |
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
 | `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
+| `PAM_SSH_KEY_SCAN_INTERVAL_HOURS` | | `0` (off) | Scan every ssh target's `authorized_keys` this often, on one replica (PAMv2's Phase 28; 0–744). With 0 no target is contacted for it; a scan on demand still works. See [Standing SSH keys](#standing-ssh-keys-what-authorized_keys-holds) |
 | `PAM_SSH_CA_PROVIDER` | | `local` | Where the SSH authority's key lives (PAMv2's Phase 27): `local` (`PAM_SSH_CA_KEY`), `pkcs11` (made inside a token, never leaving it) or `vault-transit` (Vault signs); either of the last two turns the authority on. See [Zero Standing Privilege](#zero-standing-privilege-ephemeral-ssh-certificates) |
 | `PAM_SSH_CA_PKCS11_KEY_LABEL` | | `pamv2-ssh-ca` | The token's key; `PAM_SSH_CA_PKCS11_MODULE`, `_PIN` and `_TOKEN_LABEL` default to the vault's `PAM_KEK_PKCS11_*` |
 | `PAM_SSH_CA_TRANSIT_KEY` | | (none) | The Transit key (ecdsa-p256 or ed25519); `PAM_SSH_CA_TRANSIT_ADDR` and `_TOKEN` default to the vault's `PAM_KEK_TRANSIT_*` |
@@ -1856,6 +1857,55 @@ only (RDP/VNC/PostgreSQL/SQL Server have no equivalent shell command surface);
 Unix privilege detection is UID-based only (root, or a group-membership-aware
 follow-on is not attempted in v1); a target needs at least one already-vaulted
 credential to authenticate the scan itself.
+
+### Standing SSH keys: what authorized_keys holds
+
+(PAMv2's Phase 28.) PAMv2 rotates the keys it vaults. A line somebody added to an
+account's `authorized_keys` by hand is standing access the vault never held. A **key scan**
+reads every account's `~/.ssh/authorized_keys` and `authorized_keys2` on an ssh target,
+through the target's vaulted login, with one fixed command that only reads, and keeps each
+key's fingerprint, type and size, options, comment, account, and whether PAMv2 manages it:
+
+- **managed** `credential:<id>`: the public half of an `ssh_key` credential vaulted on that
+  target (each one opened on record, `credential.use op:keyscan-managed`, to read it);
+- **managed** `ssh-ca`: a `cert-authority` line trusting PAMv2's own certificate authority;
+- anything else is **unmanaged**.
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/1/scan-ssh-keys   # manage_targets
+curl -H "X-API-Key: $PAM_API_KEY" "http://localhost:8080/api/standing-ssh-keys"                # read_audit; ?target_id=1 for one
+# → {"scans":[{"target":"db-01","scanned_at":"…","unreadable":["alice /home/alice/.ssh/authorized_keys"],…}],
+#    "keys":[{"account":"root","privileged":true,"fingerprint":"SHA256:…","key_type":"ssh-ed25519","bits":256,
+#             "from":false,"command":false,"comment":"someone@laptop"}, …],
+#    "findings":[{"id":"ssh_key_unmanaged_privileged","severity":"high","subjects":["root@db-01 SHA256:…"],…}]}
+export PAM_SSH_KEY_SCAN_INTERVAL_HOURS=24   # optional: scan every ssh target daily, on one replica
+```
+
+The findings (console: menu **52**; also in `GET /api/reports/hygiene`, theme `ssh_keys`, and
+in the administration MCP's `pam___findings` as `ssh_key_findings`):
+
+| Finding | Severity | What it is |
+|---|---|---|
+| `ssh_key_unmanaged_privileged` | high | a key PAMv2 does not manage opens a root (uid 0) account |
+| `ssh_key_on_many_targets` | medium | one unmanaged key opens more than one target |
+| `ssh_key_weak` | high | a DSA key, or RSA under 2048 bits |
+| `ssh_key_unrestricted` | medium | an unmanaged key with neither `from=` nor `command=` |
+| `ssh_key_scan_incomplete` | medium | a file the scanning login could not read, or an answer cut short |
+
+What it does not do:
+
+- **It removes nothing.** Taking a key out is your act on the target; the next scan records
+  the result. The trail has each scan (`target.ssh_keys_scanned`, with counts) and each
+  failure (`target.ssh_keys_scan_failed`). A scan replaces the one before: the keys standing
+  now are what it keeps.
+- **It reads what the login can read.** Scanning as an unprivileged account leaves other
+  accounts' files unknown, and says so: scan with root or an account that can read every
+  `~/.ssh`.
+- **It reads the default files only.** An sshd that takes keys from elsewhere
+  (`AuthorizedKeysFile`, an `AuthorizedKeysCommand`) is not read there.
+- **A fleet's scale is unproven.** It is proven against real OpenSSH targets in CI, not
+  against thousands of hosts.
+- **No agent scans.** An agent's reach is its grants, and a key on a target is not one.
 
 ### DoubleLock: a second password held by someone else
 
@@ -6797,6 +6847,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | PAMv2's Phase 28: *Standing SSH keys*, a scan of each target's `authorized_keys` (`POST /api/targets/{id}/scan-ssh-keys`, `GET /api/standing-ssh-keys`, menu 52, `PAM_SSH_KEY_SCAN_INTERVAL_HOURS`) and its five findings. |
 | 2026-12-16 | PAMv2's Phase 27: *Zero Standing Privilege: ephemeral SSH certificates*, where the authority's key lives (`PAM_SSH_CA_PROVIDER`: a PKCS#11 token, or Vault Transit), and how to move an existing authority. |
 | 2026-12-16 | PAMv2's Phase 26: *Rotation notices*, a signed message to a subscribed address when a credential rotates (`PAM_ROTATION_NOTICE_HOSTS`, `/api/rotation-subscriptions`, menu 51): what it says, what an address must pass, and how delivery is retried and recorded. |
 | 2026-12-16 | PAMv2's Phase 25: *Audit trail*, checkpoints written on a schedule (`PAM_AUDIT_CHECKPOINT_DIR`), read back at start and at every verification, and checked offline with `pam-server -verify-checkpoints`; the start does not refuse. |

@@ -832,6 +832,16 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 28: standing SSH keys, found
+
+- **Nothing is scanned until you ask.** Migration 0101 adds two tables. With
+  `PAM_SSH_KEY_SCAN_INTERVAL_HOURS` unset no target is contacted; a scan on demand
+  (`POST /api/targets/{id}/scan-ssh-keys`, menu 52) reads one.
+- The hygiene report lists the five key checks once a scan has been made, and not before: a
+  check that did not run is not listed, so "no finding" never means "not looked at".
+- The name `/api/ssh-keys` stays the proxy sign-in keys' (Phase 12); the scan's listing is
+  `/api/standing-ssh-keys`.
+
 ## Phase 27: an SSH CA key that never leaves its HSM
 
 - **Nothing changes until you set a provider.** `PAM_SSH_CA_PROVIDER` defaults to `local`,

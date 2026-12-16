@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 28: standing SSH keys, found (2026-12-16)
+
+- **A scan of a target's `authorized_keys`**, every account's, through its vaulted login with one
+  fixed read-only command: `POST /api/targets/{id}/scan-ssh-keys`, `GET /api/standing-ssh-keys`,
+  console menu 52, and `PAM_SSH_KEY_SCAN_INTERVAL_HOURS` for a scheduled pass (off by default).
+- **Each key** with its fingerprint, type and size, options, comment and account, and whether
+  PAMv2 manages it: a key it vaults on that target, or a line trusting its own authority.
+- **Five findings**: an unmanaged key on root, one key on several targets, a weak key, a key
+  restricted by nothing, and a scan that could not read everything. In the hygiene report and in
+  the administration MCP's `pam___findings`.
+- **It removes nothing**, and says which files it could not read. No agent scans.
+- **Proven on real OpenSSH** in CI's `real-software` job.
+
 ### Phase 27: an SSH CA key that never leaves its HSM (2026-12-16)
 
 - **`PAM_SSH_CA_PROVIDER`**: `local` (the default: `PAM_SSH_CA_KEY`, as before), `pkcs11` (an

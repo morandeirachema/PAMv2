@@ -592,11 +592,10 @@ entregadas: la Fase 14 cerró los cinco hallazgos abiertos de la autoauditoría
 despliegue real, y las Fases 16 a 22 tomaron las siete filas sin tachar de los Niveles 8–10,
 una cada una (el Nivel 15 está entregado entero), y la Fase 23 la fila del Nivel 16. Lo que
 sigue abierto está planificado como
-[Fases 28 y 29](../ROADMAP.md#after-phase-22), tras las tres pruebas con software real de la
+[Fase 29](../ROADMAP.md#after-phase-22), tras las tres pruebas con software real de la
 Fase 24, los puntos de control exportados de forma programada de la Fase 25, el aviso firmado
-cuando rota un secreto de la Fase 26 y la clave de la CA de SSH en un HSM o en Vault de la
-Fase 27: las claves
-SSH encontradas en los objetivos (Nivel 4) y las sesiones de MySQL (la amplitud de conectores
+cuando rota un secreto de la Fase 26, la clave de la CA de SSH en un HSM o en Vault de la
+Fase 27 y las claves SSH encontradas en los objetivos (Nivel 4) de la Fase 28: las sesiones de MySQL (la amplitud de conectores
 del Nivel 3). La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
