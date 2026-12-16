@@ -117,7 +117,15 @@ func (s *Server) scanSSHKeys(ctx context.Context, target *store.Target, actor st
 	if err != nil {
 		return store.SSHKeyScan{}, nil, err
 	}
-	login := store.LoginCredentials(creds)
+	// The scan signs in with a login that holds a secret: an ssh_ca
+	// credential holds none, and choosing one failed every pass on record
+	// even when a password came after it (the review of 2026-12-16).
+	var login []store.Credential
+	for _, c := range store.LoginCredentials(creds) {
+		if c.SecretEnc != "" && (c.SecretType == "password" || c.SecretType == "ssh_key" || c.SecretType == "") {
+			login = append(login, c)
+		}
+	}
 	if len(login) == 0 {
 		return store.SSHKeyScan{}, nil, errSSHKeyScanUnsupported
 	}
@@ -152,20 +160,24 @@ func (s *Server) scanSSHKeys(ctx context.Context, target *store.Target, actor st
 	}
 	found := keyscan.Parse(res.Output)
 	scan := store.SSHKeyScan{TargetID: target.ID, Target: target.Name, ScannedAt: time.Now().UTC(), CredentialID: cred.ID,
-		Partial: res.Truncated, BadLines: found.Bad, Unreadable: []string{}}
+		Partial: res.Truncated || found.Cut, BadLines: found.Bad, Unreadable: []string{}}
 	for _, u := range found.Unreadable {
 		scan.Unreadable = append(scan.Unreadable, u.Account+" "+u.File)
 	}
 	keys := make([]store.DiscoveredSSHKey, 0, len(found.Keys))
 	unmanaged := 0
 	for _, k := range found.Keys {
-		by := managed[k.Fingerprint]
-		if k.CertAuthority && by != "ssh-ca" {
-			by = "" // a line trusting another authority is no key PAMv2 manages
-		} else if !k.CertAuthority && by == "ssh-ca" {
-			by = "" // the authority's key as a plain key is not how PAMv2 uses it
+		// A vaulted key is managed on the account it is vaulted for, and
+		// nowhere else: the same key on root is standing access the vault
+		// does not account for (the review of 2026-12-16). PAMv2's authority
+		// is managed as a cert-authority line, on any account.
+		by := ""
+		if k.CertAuthority {
+			by = managed["ssh-ca\x00"+k.Fingerprint]
+		} else {
+			by = managed[k.Account+"\x00"+k.Fingerprint]
 		}
-		if by == "" && !k.CertAuthority {
+		if by == "" {
 			unmanaged++
 		}
 		keys = append(keys, store.DiscoveredSSHKey{TargetID: target.ID, Account: k.Account, Privileged: k.Privileged, File: k.File,
@@ -183,13 +195,14 @@ func (s *Server) scanSSHKeys(ctx context.Context, target *store.Target, actor st
 	return scan, keys, nil
 }
 
-// managedKeys is the fingerprints of the keys PAMv2 manages on target: the
-// public half of each vaulted ssh_key credential there ("credential:<id>"),
-// each opened on record and dropped, and PAMv2's authority ("ssh-ca").
+// managedKeys is what PAMv2 manages on target, keyed account NUL
+// fingerprint: the public half of each vaulted ssh_key credential there
+// ("credential:<id>", under its username), each opened on record and
+// dropped; and, keyed "ssh-ca" NUL fingerprint, PAMv2's authority.
 func (s *Server) managedKeys(ctx context.Context, actor string, target *store.Target, creds []store.Credential) (map[string]string, error) {
 	out := map[string]string{}
 	if s.sshCA != nil {
-		out[ssh.FingerprintSHA256(s.sshCA.PublicKey())] = "ssh-ca"
+		out["ssh-ca\x00"+ssh.FingerprintSHA256(s.sshCA.PublicKey())] = "ssh-ca"
 	}
 	for i := range creds {
 		c := &creds[i]
@@ -209,7 +222,7 @@ func (s *Server) managedKeys(ctx context.Context, actor string, target *store.Ta
 		if err != nil {
 			continue
 		}
-		out[ssh.FingerprintSHA256(signer.PublicKey())] = "credential:" + strconv.FormatInt(c.ID, 10)
+		out[c.Username+"\x00"+ssh.FingerprintSHA256(signer.PublicKey())] = "credential:" + strconv.FormatInt(c.ID, 10)
 	}
 	return out, nil
 }
