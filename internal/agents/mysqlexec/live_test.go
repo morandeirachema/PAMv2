@@ -19,7 +19,7 @@ import (
 func TestMySQLLive(t *testing.T) {
 	live := mysqltest.RealServer(t)
 	live.Admin(t, "CREATE DATABASE IF NOT EXISTS pamtest", "CREATE TABLE IF NOT EXISTS pamtest.notes (id INT PRIMARY KEY, body VARCHAR(40))",
-		"REPLACE INTO pamtest.notes VALUES (1, 'kept')")
+		"REPLACE INTO pamtest.notes VALUES (1, 'kept')", "DELETE FROM pamtest.notes WHERE id <> 1") // a run before this one, on the same server, added a row
 	live.Account(t, "pam_agent", "Agent-Pa55-1", "SELECT, INSERT, DELETE ON pamtest.*")
 	c := Config{}
 	ctx := context.Background()
