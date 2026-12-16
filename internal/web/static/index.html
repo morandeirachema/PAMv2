@@ -2178,7 +2178,7 @@ Type choices, press Enter.
 <label>Host  . . . . . . . :  <input name="host" size="24" required></label>
 <label>Port  . . . . . . . :  <input name="port" type="number" value="22" min="1" max="65535" size="6" required></label>
 <label>OS type . . . . . . :  <select name="os_type"><option>linux</option><option>windows</option></select>   <span class="cyan">linux, windows</span></label>
-<label>Protocol  . . . . . :  <select name="protocol"><option>ssh</option><option>winrm</option><option>rdp</option><option>vnc</option><option>postgres</option><option>mssql</option><option>kubernetes</option><option>telnet</option><option>tcp</option></select>   <span class="cyan">ssh, winrm, rdp, vnc, postgres, mssql, kubernetes (port 6443), telnet (port 23, cleartext — PAM_TELNET_ENABLED), tcp (a port forwarded through the gateway, no credential)</span></label>
+<label>Protocol  . . . . . :  <select name="protocol"><option>ssh</option><option>winrm</option><option>rdp</option><option>vnc</option><option>postgres</option><option>mssql</option><option>mysql</option><option>kubernetes</option><option>telnet</option><option>tcp</option></select>   <span class="cyan">ssh, winrm, rdp, vnc, postgres, mssql, kubernetes (port 6443), telnet (port 23, cleartext — PAM_TELNET_ENABLED), tcp (a port forwarded through the gateway, no credential)</span></label>
 <label>Require approval  . :  <input name="require_approval" type="checkbox">   <span class="cyan">connections need an approved request (4-eyes)</span></label>
 <label>Session MFA . . . . :  <input name="require_session_mfa" type="checkbox">   <span class="cyan">every session and every secret handed out needs a fresh second factor</span></label>
 <label>Critical  . . . . . :  <input name="critical" type="checkbox">   <span class="cyan">every connection is alerted and audited (target.critical_connect)</span></label>
@@ -2217,7 +2217,7 @@ Editing target <span class="white">${esc(t.name)}</span> (id ${esc(t.id)}). Type
 <label>Host  . . . . . . . :  <input name="host" size="24" required value="${esc(t.host)}"></label>
 <label>Port  . . . . . . . :  <input name="port" type="number" min="1" max="65535" size="6" required value="${esc(t.port)}"></label>
 <label>OS type . . . . . . :  <select name="os_type">${sel(["linux", "windows"], t.os_type)}</select></label>
-<label>Protocol  . . . . . :  <select name="protocol">${sel(["ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "kubernetes", "telnet", "tcp"], t.protocol)}</select></label>
+<label>Protocol  . . . . . :  <select name="protocol">${sel(["ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "mysql", "kubernetes", "telnet", "tcp"], t.protocol)}</select></label>
 <label>Require approval  . :  <input name="require_approval" type="checkbox"${t.require_approval ? " checked" : ""}>   <span class="cyan">connections need an approved request (4-eyes)</span></label>
 <label>Session MFA . . . . :  <input name="require_session_mfa" type="checkbox"${t.require_session_mfa ? " checked" : ""}>   <span class="cyan">every session and every secret handed out needs a fresh second factor</span></label>
 <label>Critical  . . . . . :  <input name="critical" type="checkbox"${t.critical ? " checked" : ""}>   <span class="cyan">every connection is alerted and audited (target.critical_connect)</span></label>
@@ -5216,7 +5216,7 @@ SHA-256. Leave a field blank to take every value.
 <form id="f-arc" class="indent">
 <label>Actor . . . . . . . :  <input name="actor" size="20" value="${esc(f.actor)}"></label>
 <label>Target  . . . . . . :  <input name="target" size="20" value="${esc(f.target)}"></label>
-<label>Protocol  . . . . . :  <input name="protocol" size="12" value="${esc(f.protocol)}" placeholder="ssh, rdp, …">   <span class="cyan">ssh, telnet, winrm, rdp, vnc, sftp, postgres, mssql, kubernetes, tcp</span></label>
+<label>Protocol  . . . . . :  <input name="protocol" size="12" value="${esc(f.protocol)}" placeholder="ssh, rdp, …">   <span class="cyan">ssh, telnet, winrm, rdp, vnc, sftp, postgres, mssql, mysql, kubernetes, tcp</span></label>
 <label>Since (RFC3339) . . :  <input name="since" size="24" value="${esc(f.since)}" placeholder="default: 30 days back"></label>
 <label>Until (RFC3339) . . :  <input name="until" size="24" value="${esc(f.until)}" placeholder="default: now"></label>
 <input type="submit" hidden>

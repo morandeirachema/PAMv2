@@ -29,6 +29,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
+	"github.com/morandeirachema/pamv2/internal/agents/mysqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/netguard"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthcc"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthlogin"
@@ -118,6 +119,9 @@ type Options struct {
 	// MSSQL configures db_query's SQL Server leg (Phase 42): the same bounds
 	// as DB and the TLS posture; each target's CA is its own.
 	MSSQL mssqlexec.Config
+	// MySQL configures db_query's MySQL leg (PAMv2's Phase 29), with the same
+	// bounds.
+	MySQL mysqlexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
 	// NetGuard decides which addresses a URL named by an upstream or by its

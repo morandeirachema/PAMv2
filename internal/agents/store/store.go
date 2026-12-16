@@ -55,6 +55,7 @@ const (
 	TargetKindK8s      = "k8s"      // a Kubernetes API server reached by the k8s_* tools, inside a grant's namespaces (Phase 40)
 	TargetKindWinRM    = "winrm"    // a Windows host reached over WinRM/HTTPS by the winrm_exec tool (Phase 41)
 	TargetKindMSSQL    = "mssql"    // a SQL Server database reached by the db_query tool (Phase 42)
+	TargetKindMySQL    = "mysql"    // a MySQL database reached by the db_query tool (PAMv2's Phase 29)
 )
 
 // Target is something privileged an agent may be brokered to. It is never
