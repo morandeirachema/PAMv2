@@ -483,6 +483,7 @@
   let rotationNotices = [];
   let rotationOff = false;    // the routes answer 404 until the operator names a host
   let newRotationSub = null;  // its secret is shown once
+  let standingKeys = { scans: [], keys: [], findings: [] }; // PAMv2's Phase 28 (menu 52)
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
   let kubeTarget = null, kubeResult = null, kubeErr = ""; // Phase 155: brokered kubectl operations
   let smfaTicket = null; // Phase 244: a session-MFA ticket shown once
@@ -1088,6 +1089,12 @@
     go("scimkeys");
   }
   async function openExtToken() { extToken = null; go("exttoken"); }
+  // PAMv2's Phase 28: the keys standing in targets' authorized_keys files.
+  async function openStandingKeys() {
+    try { standingKeys = await api("GET", "/api/standing-ssh-keys"); } catch (e) { standingKeys = { scans: [], keys: [], findings: [] }; }
+    try { targets = await apiAll("/api/targets"); } catch (e) { /* names fall back to ids */ }
+    go("standingkeys");
+  }
   // PAMv2's Phase 26: the addresses told when a credential rotates, and what
   // became of each notice. The routes are absent (404) until the operator
   // names the hosts a notice may go to.
@@ -2074,6 +2081,7 @@ ${fkeys("")}
           line(49, true, "Work with what happened (sessions and agents' runs; your own without audit)") +
           line(50, can("read_inventory"), "Work with shared accounts (one account on many targets)") +
           line(51, can("manage_credentials"), "Work with rotation notices (who is told when a secret rotates)") +
+          line(52, can("read_audit"), "Standing SSH keys on targets (found by scanning authorized_keys)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2116,6 +2124,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "49": () => openHistory({}, 0),
             "50": openSharedAccounts,
             "51": openRotationNotices,
+            "52": openStandingKeys,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3702,6 +3711,34 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Mint SCIM key   F12=Cancel")}`;
             }
             await openScimKeys();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Standing SSH keys (PAMv2's Phase 28, menu 52): what the latest scans
+      // found in each target's authorized_keys, and what is wrong with it.
+      standingkeys() {
+        back = "main";
+        const tname = (id) => { const t = (targets || []).find((x) => x.id === id); return t ? t.name : "#" + id; };
+        const sshTargets = (targets || []).filter((t) => t.protocol === "ssh");
+        const k = standingKeys || {};
+        term.innerHTML = `${head("PAMSSHKEY", "Standing SSH Keys")}
+The keys in each ssh target's authorized_keys files, as the latest scan found them. Managed = a key
+PAMv2 vaults on that target, or its own certificate authority. A scan reads and removes nothing.
+${can("manage_targets") ? `<form id="f-scan" class="indent">Scan target ===&gt; <select name="target_id">${sshTargets.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select> <span class="cyan">Enter=Scan</span></form>` : ""}
+${(k.findings || []).length ? (k.findings || []).map((f) => `<div class="${f.severity === "high" ? "red" : "amber"}">${esc(f.severity.toUpperCase())}  ${esc(f.title)}</div>${(f.subjects || []).map((s) => `<div class="indent">${esc(s)}</div>`).join("")}`).join("") : `<div class="cyan">No finding${(k.scans || []).length ? "" : ": no target has been scanned"}.</div>`}
+
+<table>
+<tr><th>Target</th><th>Account</th><th>Key</th><th>Fingerprint</th><th>Limits</th><th>Managed</th><th>Comment</th></tr>
+${(k.keys || []).map((x) => `<tr><td>${cell(tname(x.target_id), 14)}</td><td class="${x.privileged ? "red" : ""}">${cell(x.account, 12)}</td><td>${cell(x.key_type.replace("ssh-", "") + (x.bits ? " " + x.bits : ""), 14)}</td><td>${cell(x.fingerprint, 30)}</td><td>${cell([x.from ? "from" : "", x.command ? "command" : "", x.cert_authority ? "ca" : ""].filter(Boolean).join(",") || "-", 12)}</td><td class="${x.managed ? "" : "amber"}">${cell(x.managed || "NO", 14)}</td><td>${cell(x.comment || "", 18)}</td></tr>`).join("")}
+</table>
+${(k.scans || []).map((s) => `<div class="cyan">${esc(s.target)} scanned ${fmtTs(s.scanned_at)}${s.partial ? " (cut short)" : ""}${(s.unreadable || []).length ? " — could not read: " + esc(s.unreadable.join("; ")) : ""}</div>`).join("")}
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        const scan = document.getElementById("f-scan");
+        if (scan) scan.onsubmit = async (ev) => {
+          ev.preventDefault();
+          const id = Number(new FormData(ev.target).get("target_id"));
+          try { const r = await api("POST", `/api/targets/${id}/scan-ssh-keys`, {}); say(`SCANNED ${String(tname(id)).toUpperCase()}: ${(r.keys || []).length} KEY(S).`); await openStandingKeys(); }
+          catch (e) { say("CPF9898: " + e.message, true); render(); }
         };
       },
 
@@ -5948,7 +5985,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

@@ -444,6 +444,10 @@ type Config struct {
 	// to; empty is the system's roots.
 	RotationNoticeHosts string
 	RotationNoticeCA    string
+	// SSHKeyScanIntervalHours scans every ssh target's authorized_keys
+	// (PAMv2's Phase 28) this often; 0, the default, scans none on a schedule
+	// and connects to no target for it (a scan on demand still works).
+	SSHKeyScanIntervalHours int
 	// CheckoutTTL is the lifetime of a credential checkout lease.
 	CheckoutTTL time.Duration
 	// UserTokenTTL is the default lifetime of a per-user access token (Phase
@@ -969,6 +973,7 @@ func Load() (*Config, error) {
 		EscrowIntervalHours:        integer("PAM_ESCROW_INTERVAL_HOURS", 24),
 		EscrowExclude:              os.Getenv("PAM_ESCROW_EXCLUDE"),
 		RotationNoticeHosts:        os.Getenv("PAM_ROTATION_NOTICE_HOSTS"),
+		SSHKeyScanIntervalHours:    integer("PAM_SSH_KEY_SCAN_INTERVAL_HOURS", 0),
 		RotationNoticeCA:           os.Getenv("PAM_ROTATION_NOTICE_CA"),
 		AuditCheckpointDir:         os.Getenv("PAM_AUDIT_CHECKPOINT_DIR"),
 		AuditCheckpointIntervalMin: integer("PAM_AUDIT_CHECKPOINT_INTERVAL_MIN", 60),
@@ -1317,6 +1322,9 @@ func validate(cfg *Config) []string {
 	// nothing written since, so the interval is a day at most.
 	if cfg.AuditCheckpointDir != "" && (cfg.AuditCheckpointIntervalMin < 1 || cfg.AuditCheckpointIntervalMin > 24*60) {
 		errs = append(errs, "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN must be between 1 and 1440")
+	}
+	if cfg.SSHKeyScanIntervalHours < 0 || cfg.SSHKeyScanIntervalHours > 24*31 {
+		errs = append(errs, "PAM_SSH_KEY_SCAN_INTERVAL_HOURS must be between 0 (off) and 744")
 	}
 	// A CA for receivers nobody may be sent a notice at is a setting that
 	// does nothing (PAMv2's Phase 26).

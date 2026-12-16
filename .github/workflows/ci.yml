@@ -531,6 +531,10 @@ jobs:
         run: ./.github/scripts/real-software/databases-of-before.sh pamv2:ci
       - name: a real OpenSSH client at the proxy (key sign-in, ssh-rsa refused)
         run: ./.github/scripts/real-software/openssh-keys.sh pamv2:ci
+      - name: standing SSH keys found on real OpenSSH targets
+        # PAMv2's Phase 28: two Alpine sshd targets with keys placed by hand,
+        # scanned through their vaulted logins; nothing on them changes.
+        run: ./.github/scripts/real-software/ssh-key-discovery.sh pamv2:ci
       - name: the browser extension in a real browser
         # PAMv2's Phase 24: extension/ loaded unpacked into the runner's
         # Chrome, configured through its own settings page, in front of login

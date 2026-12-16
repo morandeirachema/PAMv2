@@ -1,0 +1,194 @@
+package keyscan
+
+import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func line(t *testing.T, key any, prefix, comment string) (string, string) {
+	t.Helper()
+	pub, err := ssh.NewPublicKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
+	if comment != "" {
+		l += " " + comment
+	}
+	if prefix != "" {
+		l = prefix + " " + l
+	}
+	return l, ssh.FingerprintSHA256(pub)
+}
+
+// TestParseWhatTheCommandPrints: keys by account, file and uid; options read;
+// sizes known; unreadable files reported; a line that is not a key counted,
+// not guessed at; comments and blank lines passed over.
+func TestParseWhatTheCommandPrints(t *testing.T) {
+	ed, _, _ := ed25519.GenerateKey(rand.Reader)
+	ec, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	l1, fp1 := line(t, ed, "", "ops@laptop")
+	l2, fp2 := line(t, &ec.PublicKey, `from="10.0.0.0/8",command="/usr/bin/backup",no-pty`, "backup")
+	l3, _ := weakRSALine(t, "", "")
+	l4, _ := line(t, ed, `cert-authority,principals="deploy"`, "the old ca")
+	out := "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n" + l1 + "\n# a comment\n\n" + l3 + "\nnot a key at all\n" +
+		"\n#PAMV2-KEYS deploy 1000 /home/deploy/.ssh/authorized_keys\n" + l2 + "\n" + l4 + "\n" +
+		"\n#PAMV2-UNREADABLE alice 1001 /home/alice/.ssh/authorized_keys\n" +
+		"\n#PAMV2-UNREADABLE toor 0 /var/toor/.ssh/authorized_keys2\nstray line after an unreadable header\n"
+	r := Parse(out)
+	if len(r.Keys) != 4 || r.Bad != 1 || len(r.Unreadable) != 2 {
+		t.Fatalf("parsed %d keys, %d bad, %d unreadable: %+v", len(r.Keys), r.Bad, len(r.Unreadable), r)
+	}
+	k := r.Keys[0]
+	if k.Account != "root" || !k.Privileged || k.Fingerprint != fp1 || k.Type != ssh.KeyAlgoED25519 || k.Bits != 256 || k.Comment != "ops@laptop" || k.From || k.Command {
+		t.Fatalf("root's ed25519 key: %+v", k)
+	}
+	if k := r.Keys[1]; k.Type != ssh.KeyAlgoRSA || k.Bits != 1024 || Weak(k) == "" {
+		t.Fatalf("a 1024-bit RSA key: %+v %q", k, Weak(k))
+	}
+	k = r.Keys[2]
+	if k.Account != "deploy" || k.Privileged || k.Fingerprint != fp2 || k.Bits != 384 || !k.From || !k.Command || k.CertAuthority || !strings.Contains(k.Options, "no-pty") {
+		t.Fatalf("deploy's restricted key: %+v", k)
+	}
+	if k := r.Keys[3]; !k.CertAuthority {
+		t.Fatalf("a cert-authority line: %+v", k)
+	}
+	if u := r.Unreadable[1]; u.Account != "toor" || !u.Privileged || !strings.HasSuffix(u.File, "authorized_keys2") {
+		t.Fatalf("an unreadable root file: %+v", u)
+	}
+	if Weak(r.Keys[0]) != "" || Weak(r.Keys[2]) != "" {
+		t.Fatal("a sound key judged weak")
+	}
+}
+
+// TestJudgeTheEstate: each check raises what it should and nothing it should
+// not; a managed key, and a line that trusts an authority, are no findings.
+func TestJudgeTheEstate(t *testing.T) {
+	k := func(acct string, priv bool, fp string, managed string, from bool) Key {
+		return Key{Account: acct, Privileged: priv, Fingerprint: fp, Type: ssh.KeyAlgoED25519, Bits: 256, Managed: managed, From: from}
+	}
+	targets := []Target{
+		{Name: "db-01", Keys: []Key{k("root", true, "SHA256:stranger", "", false), k("root", true, "SHA256:vaulted", "credential:7", false), k("deploy", false, "SHA256:shared", "", true)},
+			Unreadable: []Unreadable{{Account: "alice", File: "/home/alice/.ssh/authorized_keys"}}},
+		{Name: "web-01", Keys: []Key{k("deploy", false, "SHA256:shared", "", true), {Account: "old", Fingerprint: "SHA256:dsa", Type: ssh.KeyAlgoDSA, Managed: "credential:9"},
+			{Account: "deploy", Fingerprint: "SHA256:ca", Type: ssh.KeyAlgoED25519, CertAuthority: true}}, Partial: true},
+	}
+	got := map[string][]string{}
+	for _, f := range Judge(targets) {
+		got[f.ID] = f.Subjects
+		if len(f.Remediation) == 0 || !strings.HasPrefix(f.Remediation[len(f.Remediation)-1], "Verify:") {
+			t.Fatalf("%s: its remediation does not end with how to verify", f.ID)
+		}
+	}
+	want := map[string][]string{
+		"ssh_key_unmanaged_privileged": {"root@db-01 SHA256:stranger"},
+		"ssh_key_on_many_targets":      {"SHA256:shared on db-01, web-01"},
+		"ssh_key_weak":                 {"old@web-01 SHA256:dsa (DSA (OpenSSH has refused it since 7.0))"},
+		"ssh_key_unrestricted":         {"root@db-01 SHA256:stranger"},
+		"ssh_key_scan_incomplete":      {"alice@db-01 /home/alice/.ssh/authorized_keys", "web-01 (the answer was cut short)"},
+	}
+	for id, w := range want {
+		if strings.Join(got[id], "|") != strings.Join(w, "|") {
+			t.Errorf("%s: %q, want %q", id, got[id], w)
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("findings %v", got)
+	}
+	if f := Judge(nil); len(f) != 0 {
+		t.Fatalf("nothing scanned: %v", f)
+	}
+}
+
+// TestTheCommandIsFixed: it reads and prints, and writes nothing.
+func TestTheCommandIsFixed(t *testing.T) {
+	for _, w := range []string{" > ", ">>", "rm ", "chmod", "mv ", "tee", "sed -i"} {
+		if strings.Contains(Command, w) {
+			t.Fatalf("the scan's command holds %q", w)
+		}
+	}
+}
+
+// TestTheCommandInARealShell runs Command in /bin/sh over a passwd file and
+// home directories of the test's own (the command's /etc/passwd swapped for
+// it), and parses what it printed: keys from both files, a .ssh that cannot be
+// entered reported as unreadable, an account with no home passed over.
+func TestTheCommandInARealShell(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("as root every file is readable, which is what this checks is not")
+	}
+	dir := t.TempDir()
+	ed, _, _ := ed25519.GenerateKey(rand.Reader)
+	l1, fp1 := line(t, ed, "", "first")
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	l2, fp2 := line(t, &ec.PublicKey, `from="10.1.2.3"`, "second")
+	mk := func(home string, files map[string]string, mode os.FileMode) {
+		t.Helper()
+		ssh := filepath.Join(dir, home, ".ssh")
+		if err := os.MkdirAll(ssh, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(ssh, name), []byte(body+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chmod(ssh, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(ssh, 0o700) })
+	}
+	mk("root", map[string]string{"authorized_keys": l1, "authorized_keys2": l2}, 0o700)
+	mk("locked", map[string]string{"authorized_keys": l1}, 0o000)
+	passwd := filepath.Join(dir, "passwd")
+	body := "root:x:0:0:root:" + filepath.Join(dir, "root") + ":/bin/sh\n" +
+		"locked:x:1001:1001::" + filepath.Join(dir, "locked") + ":/bin/sh\n" +
+		"nobody:x:65534:65534::" + filepath.Join(dir, "absent") + ":/usr/sbin/nologin\n" +
+		"homeless:x:1002:1002:::/bin/sh\n"
+	if err := os.WriteFile(passwd, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("/bin/sh", "-c", strings.Replace(Command, "/etc/passwd", passwd, 1)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the command in sh: %v\n%s", err, out)
+	}
+	r := Parse(string(out))
+	if len(r.Keys) != 2 || r.Keys[0].Fingerprint != fp1 || !r.Keys[0].Privileged || r.Keys[1].Fingerprint != fp2 || !r.Keys[1].From ||
+		!strings.HasSuffix(r.Keys[1].File, "authorized_keys2") {
+		t.Fatalf("keys: %+v\n%s", r.Keys, out)
+	}
+	if len(r.Unreadable) != 2 || r.Unreadable[0].Account != "locked" || r.Bad != 0 {
+		t.Fatalf("unreadable: %+v bad %d\n%s", r.Unreadable, r.Bad, out)
+	}
+}
+
+// weakRSA1024 is the public half of an RSA key of 1024 bits, made once with
+// ssh-keygen: a FIPS build refuses to generate one, and a weak key is what the
+// tests need. Public only; its private half was never kept.
+const weakRSA1024 = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDFRcy5KzXKcNnIEzGzcK+NXO+j9BrlQAyUJH8EYtW3p6o6PGCwMR2BNvTQWRjn5FLOH3zIZxjWGvCaEBVnCCrcb4Ep+ZMqpu96nm8aUv54DCL4dYN/TWTcOwl7ueB5Gu5/xERwv02YyThrBKPJKGDSFXJ0M+kWMirNwabmHtRSlQ=="
+
+// weakRSALine is weakRSA1024 as an authorized_keys line, and its fingerprint.
+func weakRSALine(t *testing.T, prefix, comment string) (string, string) {
+	t.Helper()
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(weakRSA1024))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := weakRSA1024
+	if comment != "" {
+		l += " " + comment
+	}
+	if prefix != "" {
+		l = prefix + " " + l
+	}
+	return l, ssh.FingerprintSHA256(pub)
+}

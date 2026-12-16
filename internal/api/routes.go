@@ -106,6 +106,10 @@ func (s *Server) routes() {
 	// with no matching PAMv1 credential. A management action, not a connect
 	// action — CapManageTargets, not CapConnect.
 	s.mux.Handle("POST /api/targets/{id}/discover-accounts", s.authz(auth.CapManageTargets, s.discoverAccounts))
+	// Standing SSH keys, found (PAMv2's Phase 28): read every account's
+	// authorized_keys on a target, and what the latest scans found.
+	s.mux.Handle("POST /api/targets/{id}/scan-ssh-keys", s.authz(auth.CapManageTargets, s.scanSSHKeysHandler))
+	s.mux.Handle("GET /api/standing-ssh-keys", s.authz(auth.CapReadAudit, s.listSSHKeys))
 
 	// Safes (Phase 17): named containers grouping targets with delegated members.
 	// Membership management is open to inventory readers so a delegated can_manage
