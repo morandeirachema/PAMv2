@@ -41,7 +41,7 @@ const clockSkew = 1 * time.Minute
 type CertAuthority struct {
 	signer ssh.Signer
 	serial atomic.Uint64
-	chOnce sync.Once
+	chMu   sync.Mutex
 	chKey  []byte // HMAC key for proof-of-possession challenges (derived from the CA key)
 }
 
@@ -180,19 +180,23 @@ func (ca *CertAuthority) IssueForKey(pub ssh.PublicKey, opts IssueOpts) (*ssh.Ce
 // reuse the CA key here because nothing else ever signs raw caller-chosen bytes
 // with it — the label is fixed and server-controlled.)
 func (ca *CertAuthority) challengeMACKey() []byte {
-	ca.chOnce.Do(func() {
-		sig, err := ca.signer.Sign(rand.Reader, []byte("pamv1-ssh-cert-challenge-key-v1"))
-		if err != nil {
-			// Fall back to a per-process random key (challenges then don't cross
-			// replicas — acceptable, they are short-lived).
-			k := make([]byte, 32)
-			_, _ = rand.Read(k)
-			ca.chKey = k
-			return
-		}
-		sum := sha256.Sum256(sig.Blob)
-		ca.chKey = sum[:]
-	})
+	ca.chMu.Lock()
+	defer ca.chMu.Unlock()
+	if ca.chKey != nil {
+		return ca.chKey
+	}
+	sig, err := ca.signer.Sign(rand.Reader, []byte("pamv1-ssh-cert-challenge-key-v1"))
+	if err != nil {
+		// The signer could not sign now (an HSM or Vault that did not answer):
+		// a key for this one challenge, kept for nothing after it, so the next
+		// one asks the signer again. Until the review of 2026-12-16 a blip here
+		// fixed a random key for the life of the process.
+		k := make([]byte, 32)
+		_, _ = rand.Read(k)
+		return k
+	}
+	sum := sha256.Sum256(sig.Blob)
+	ca.chKey = sum[:]
 	return ca.chKey
 }
 
