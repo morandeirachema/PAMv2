@@ -84,7 +84,8 @@ func (f *fakeMSSQL) serve(conn net.Conn, wantPass string) {
 	resp := tds.NewPreLogin()
 	resp.Set(tds.PreLoginVersion, []byte{16, 0, 0, 0, 0, 0})
 	resp.Set(tds.PreLoginEncryption, []byte{tds.EncryptOn})
-	if err := c.WriteMessage(tds.PacketPreLogin, 0, resp.Encode()); err != nil {
+	// In a tabular-result packet, as a server answers PRELOGIN (MS-TDS 2.2.4.1).
+	if err := c.WriteMessage(tds.PacketTabularResult, 0, resp.Encode()); err != nil {
 		return
 	}
 	// Whole-session TLS, like every real SQL Server: the proxy refuses to send
@@ -116,7 +117,15 @@ func (f *fakeMSSQL) serve(conn net.Conn, wantPass string) {
 			tds.Refusal(18456, 14, "Login failed for user.", tds.PacketLogin7, true))
 		return
 	}
-	ack := []byte{tds.TokenLoginAck, 0x04, 0x00, 1, 2, 3, 4}
+	// A LOGINACK a real driver can read (MS-TDS 2.2.7.14): the T-SQL
+	// interface, TDS 7.4, the server's name and its version. Until PAMv2's
+	// Phase 24 this was four bytes of filler, which only a client that did
+	// not parse it could accept.
+	name := ucs2("Microsoft SQL Server")
+	body := []byte{0x01, 0x74, 0x00, 0x00, 0x04, byte(len(name) / 2)}
+	body = append(body, name...)
+	body = append(body, 16, 0, 0x03, 0xe8)
+	ack := append([]byte{tds.TokenLoginAck, byte(len(body)), byte(len(body) >> 8)}, body...)
 	ack = append(ack, tds.DoneToken{Token: tds.TokenDone}.Encode(true)...)
 	if err := c.WriteMessage(tds.PacketTabularResult, 0, ack); err != nil {
 		return

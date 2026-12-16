@@ -470,6 +470,16 @@ jobs:
           PAM_TEST_MSSQL_TLS: require
         # -p 1: both packages build the same fixture in the same database.
         run: go test -race -count=1 -p 1 -v ./internal/agents/mssqlexec ./internal/agents/api -run 'TestMSSQLLive'
+      - name: the server's SQL Server gateway, a real driver in front and this server behind
+        # PAMv2's Phase 24: internal/tds was proven against a stand-in written
+        # beside it. Here go-mssqldb signs in at the gateway with a PAM key and
+        # the gateway logs in to this SQL Server with the vaulted password:
+        # batches, parameterised calls, a transaction, a result of many
+        # packets, each statement in the trail, and a refused statement that
+        # never arrives.
+        env:
+          PAM_TEST_MSSQL_URL: sqlserver://sa:Pam-Test-Pa55-2022@localhost:1433?database=master&encrypt=true&TrustServerCertificate=true
+        run: go test -race -count=1 -v ./internal/proxy -run 'TestMSSQLGatewayLive|TestARealDriverAtTheGateway'
       - name: PAM_MSSQL_TLS=verify against a SQL Server with a certificate of its own
         # PAMv2's Phase 15: the run docs/MAC-MINI.md asked for, as a job. A
         # second SQL Server, started by the script with a certificate a

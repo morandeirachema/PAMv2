@@ -476,7 +476,11 @@ func (m *MSSQLProxy) serverPreLogin(c *tds.Conn, conn net.Conn, client *tds.PreL
 	// blind. FEDAUTHREQUIRED is deliberately omitted — its presence is what
 	// tells a client federated auth is on offer.
 	resp.Set(tds.PreLoginMARS, []byte{0x00})
-	if err := c.WriteMessage(tds.PacketPreLogin, 0, resp.Encode()); err != nil {
+	// A server answers PRELOGIN in a tabular-result packet (0x04), not in a
+	// PRELOGIN one (MS-TDS 2.2.4.1). Until PAMv2's Phase 24 this sent 0x12,
+	// which the stand-in client of this package's tests never looked at and
+	// which a real driver refuses before it sends anything else.
+	if err := c.WriteMessage(tds.PacketTabularResult, 0, resp.Encode()); err != nil {
 		return nil, err
 	}
 	if enc != tds.EncryptOn {
