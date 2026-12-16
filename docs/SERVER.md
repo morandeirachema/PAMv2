@@ -873,8 +873,9 @@ Phases 14 to 22 of PAMv2's [roadmap](../ROADMAP.md#after-phase-13) have shipped:
 closed the five open findings of the self-audit ([SECURITY-GAPS.md](SECURITY-GAPS.md): DM, DN, EB,
 EE, EF), Phase 15 was a run on a real deployment, and Phases 16 to 22 took the seven unstruck
 rows of Tiers 8–10 above, one each (Tier 15 is struck whole), and Phase 23 the row of Tier
-16, and Phase 24 ran three proofs on real software in CI. What is open now is planned as
-[Phases 25 to 29](../ROADMAP.md#after-phase-22): checkpoints exported on a schedule, a
+16, Phase 24 ran three proofs on real software in CI, and Phase 25 exports the trail's
+signed head on a schedule. What is open now is planned as
+[Phases 26 to 29](../ROADMAP.md#after-phase-22): a
 notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on targets (Tier 4) and
 MySQL sessions (Tier 3's connector breadth). Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant

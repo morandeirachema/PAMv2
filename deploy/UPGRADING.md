@@ -832,6 +832,37 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 25: checkpoints that leave the building
+
+- **Nothing changes until you set a directory.** With `PAM_AUDIT_CHECKPOINT_DIR` unset
+  nothing is written, nothing is read, and `GET /api/audit/verify` answers as before. No
+  migration.
+- **Decided: the start does not refuse.** A trail that no longer reaches its newest
+  checkpoint is reported at start (a row, an alert, a metric, the log) and at every
+  verification (`409`), and the server runs. A restore from a backup leaves the trail
+  rightly behind the checkpoint directory, and a server that refused to start would make
+  every restore an outage. Alert on `pam_audit_checkpoint_unreached_total`.
+- **`GET /api/audit/verify` can now answer `409` for a second reason**: `reach: unreached`
+  under `checkpoint`, beside the existing `min_last_id` floor. A script that read `409` as
+  "the floor I passed is past the head" should read the body.
+- **If you already archive heads with a scheduled `curl`**, keep the archive: the files this
+  writes have the same first three fields, and both work as `-head` for `-verify-export`.
+- Put the directory on storage the database's administrators cannot write to.
+
+## Phase 24: proof on real software, second round
+
+- **The SQL Server gateway now works with real clients.** Before it, a real driver refused
+  the gateway's first reply. Nothing to change; if you had given up on `PAM_MSSQL_ADDR` with
+  SSMS, ODBC or a Go, .NET or Java driver, try again.
+- **External Secrets Operator**: the application key's Secret needs the label
+  `external-secrets.io/type: webhook` (`kubectl -n pamv2 label secret pamv2-app-key
+  external-secrets.io/type=webhook`), and `deploy/k8s/eso/secretstore.yaml` no longer holds a
+  placeholder Secret: create the Secret with the command its README gives. If your
+  `ExternalSecret` never synced, this is why.
+- **Revoking a grant does not remove the Kubernetes Secret** unless the `ExternalSecret` says
+  `deletionPolicy: Delete`. The README said it always did. If you rely on a revocation taking
+  the secret out of the cluster, add that line.
+
 ## Phase 23: groups from the provider
 
 - **Nothing changes until you ask for it.** Migration 0099 adds a table for the groups a

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–24 are shipped. Phases 25–29 are planned.**
+**Phases 0–25 are shipped. Phases 26–29 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1444,7 +1444,7 @@ software each needs is already in CI or one step from it.
 
   For agents nothing changed, as planned. Not a control at a door: nothing to decide there.
 
-## Phase 25 — Checkpoints that leave the building ⬜
+## Phase 25 — Checkpoints that leave the building ✅
 
 From the self-audit's deferred capabilities. The chain catches an edit, a reorder and a
 deletion in the middle. A deleted tail leaves a shorter chain that still verifies, and what
@@ -1470,6 +1470,36 @@ too late to have.
 - **Done when** a test deletes the newest rows of a trail and the loss is found from the
   exported file alone, the item is struck from the deferred list, and a deployment that sets
   no export directory behaves as before.
+- **Shipped (2026-12-16).** `PAM_AUDIT_CHECKPOINT_DIR` and `PAM_AUDIT_CHECKPOINT_INTERVAL_MIN`
+  (60); `internal/checkpoint` (the file, written once, and the offline check);
+  `auditchain.Chain.Reaches`; `api.RunCheckpointWorker`, under a leader lock;
+  `audit.checkpoint`, `audit.checkpoint_unreached`, `audit.checkpoint_failed`;
+  `pam_audit_checkpoints_total`, `pam_audit_checkpoint_unreached_total`,
+  `pam_audit_checkpoint_last_id`; `pam-server -verify-checkpoints FILE|DIR -trust KEY`.
+  Decided here:
+  - **The start does not refuse.** A trail that does not reach its newest checkpoint is
+    reported at start and at every verification (`409`), and the server runs: a restore
+    from a backup leaves the trail rightly behind the directory, and refusing would give
+    whoever can delete rows a way to take the PAM down. In the
+    [upgrade guide](deploy/UPGRADING.md).
+  - **The row is compared, not its id.** The floor `GET /api/audit/verify?min_last_id=`
+    already took passes again once rows written after a deletion reach the lost ids;
+    `Reaches` asks for the row the head names, with the HMAC it names.
+  - **The SIEM stream carries the head because the trail does**: each checkpoint is first
+    a row, `audit.checkpoint`, with the signed head in it.
+  - **An idle trail writes nothing.** The one row since a checkpoint is the row that
+    recorded it.
+  - **A head from before a retention anchor reads `cut`**, not lost; one at the anchor
+    must name the anchor's HMAC.
+  - **Only this server's signers are believed** when a file is read back, by the lineage
+    the server holds and not the file's own.
+
+  Not a control at a door, so nothing was decided at one; for agents nothing separate, the
+  agent broker's rows being the trail's. Held by `TestADeletedTailIsFoundFromTheCheckpoint`
+  (the done-when: the chain still verifies, and the loss is found by the verification, by
+  the next pass and offline), `TestRetentionStillCuts`,
+  `TestACheckpointThatCannotBeWritten`, `TestTheCheckpointWorkerRuns`,
+  `TestReachesAHeadKeptOutside` and `TestCheckpointsAreCheckedOffline`.
 
 ## Phase 26 — A rotation tells who depends on it ⬜
 

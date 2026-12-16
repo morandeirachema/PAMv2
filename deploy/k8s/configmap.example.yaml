@@ -197,6 +197,10 @@ data:
   # PAM_ESCROW_DIR: "/escrow"
   # PAM_ESCROW_INTERVAL_HOURS: "24"
   # PAM_ESCROW_EXCLUDE: ""
+  # Audit checkpoints (PAMv2's Phase 25): the trail's signed head on a
+  # schedule, on a volume the database's administrators cannot write to.
+  # PAM_AUDIT_CHECKPOINT_DIR: "/checkpoints"
+  # PAM_AUDIT_CHECKPOINT_INTERVAL_MIN: "60"
 
   # --- Audit → SIEM forwarding ---------------------------------------------
   # Leader-locked, so N replicas do not emit duplicate records.
