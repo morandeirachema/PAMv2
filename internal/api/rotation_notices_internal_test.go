@@ -35,6 +35,7 @@ type noticeReceiver struct {
 	verified []rotationnotice.Body
 	bodies   []string
 	forged   int
+	hits     int // every request, down or not
 }
 
 func newNoticeReceiver(t *testing.T) *noticeReceiver {
@@ -44,6 +45,7 @@ func newNoticeReceiver(t *testing.T) *noticeReceiver {
 		raw, _ := io.ReadAll(r.Body)
 		rc.mu.Lock()
 		defer rc.mu.Unlock()
+		rc.hits++
 		if rc.down {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -531,5 +533,36 @@ func TestWhoSubscribesAndWhatAnAddressMustPass(t *testing.T) {
 	}
 	if all, _ := plain.st.ListRotationNotices(ctx, 0); len(all) != 0 || len(plain.rc.take()) != 0 {
 		t.Fatalf("with no subscription a notice exists: %+v", all)
+	}
+}
+
+// TestADeadReceiverCostsOneTry (the review of 2026-12-16): a receiver that is
+// down is tried once a pass, however many of its notices are due; the others
+// are counted as failed with its error and wait as it waits.
+func TestADeadReceiverCostsOneTry(t *testing.T) {
+	f := newNoticeFixture(t, true)
+	ctx := systemContext(context.Background())
+	db := f.target("db-01", "")
+	cred := f.credential(db, "svc-db")
+	f.rc.secret = f.must(http.MethodPost, "/api/rotation-subscriptions", map[string]any{"name": "pipeline", "url": f.rc.srv.URL + "/rotated", "target_id": db}, http.StatusCreated)["secret"].(string)
+	f.rc.setDown(true)
+	for i := 0; i < 3; i++ {
+		f.must(http.MethodPost, fmt.Sprintf("/api/credentials/%d/rotate", cred), nil, http.StatusOK)
+	}
+	now := time.Now()
+	if d, failed := f.srv.sendRotationNotices(ctx, now); d != 0 || failed != 3 {
+		t.Fatalf("three notices to a dead receiver: delivered %d, failed %d", d, failed)
+	}
+	f.rc.mu.Lock()
+	hits := f.rc.hits
+	f.rc.mu.Unlock()
+	if hits != 1 {
+		t.Fatalf("the dead receiver was tried %d times in one pass, want 1", hits)
+	}
+	open, _ := f.st.DueRotationNotices(ctx, now.Add(24*time.Hour), 0)
+	for _, n := range open {
+		if n.Attempts != 1 || !strings.Contains(n.LastError, "503") {
+			t.Fatalf("a notice counted without a try: %+v", n)
+		}
 	}
 }

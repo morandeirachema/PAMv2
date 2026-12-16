@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -87,7 +88,16 @@ func (s *Server) setUserGroups(w http.ResponseWriter, r *http.Request) {
 	// administrator. A name already on the row stays as it is written: the
 	// server and a provider give names this console would not.
 	refusal, notHeld := "", ""
-	before, after, err := s.store.UpdateUserGroups(r.Context(), id, func(current []string) []string {
+	update := s.store.UpdateUserGroups
+	if s.opts.ServerGroups != nil {
+		// pam-server: the server's changeGroups, which records the change and
+		// ends what it takes out of reach (an administrator's reach depends
+		// on groups too: a deny rule, a personal safe).
+		update = func(ctx context.Context, id int64, change func([]string) []string) ([]string, []string, error) {
+			return s.opts.ServerGroups(ctx, p.Name, id, change)
+		}
+	}
+	before, after, err := update(r.Context(), id, func(current []string) []string {
 		for _, g := range want {
 			if slices.Contains(current, g) {
 				continue
@@ -134,7 +144,7 @@ func (s *Server) setUserGroups(w http.ResponseWriter, r *http.Request) {
 			removed = append(removed, g)
 		}
 	}
-	if len(added)+len(removed) > 0 {
+	if len(added)+len(removed) > 0 && s.opts.ServerGroups == nil { // the server records its own
 		// The same row the server writes for the same change.
 		detail := "user:" + u.Username
 		if len(added) > 0 {

@@ -1792,6 +1792,7 @@ func run() error {
 				RiskEngine:     analyticsEngine,
 				RiskEvents:     st.ExportAuditActor,
 				ServerInsights: handler.Insights(),
+				ServerGroups:   handler.ChangeUserGroups,
 			})
 		}, agentBrokerDone, errc, log)
 	}

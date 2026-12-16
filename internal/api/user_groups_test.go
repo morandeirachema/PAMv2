@@ -255,6 +255,12 @@ func TestADelegateGivesOnlyGroupsTheyHold(t *testing.T) {
 	if code := put(halTok, "dbas"); code != http.StatusOK {
 		t.Fatalf("a delegate giving a group they hold: %d, want 200", code)
 	}
+	// Never their own row (the review of 2026-12-16): a group the directory
+	// asserts at sign-in only, written onto it, would outlive the directory.
+	if code, _ := f.do(http.MethodPut, "/api/users/"+itoa(hal)+"/groups", halTok, map[string]any{"groups": []string{"dbas", "ops"}}); code != http.StatusForbidden {
+		t.Fatalf("a delegate changing their own groups: %d, want 403", code)
+	}
+	wantAudit(t, f.st, "authz.denied", "user:hal", "reason:own-groups")
 	// And only to someone they could have made: an administrator's row is
 	// not theirs to change.
 	code, ad := f.do(http.MethodPost, "/api/users", testAPIKey, map[string]any{"username": "root-admin", "role": "admin"})

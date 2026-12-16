@@ -141,12 +141,12 @@ func TestStandingKeysAreFound(t *testing.T) {
 		findings[m["id"].(string)] = fmt.Sprint(m["subjects"])
 	}
 	for id, needle := range map[string]string{
-		"ssh_key_unmanaged_privileged": "root@db-01 " + strangerFP,
-		"ssh_key_on_many_targets":      strangerFP + " on db-01, web-01",
-		"ssh_key_weak":                 "deploy@db-01 " + weakFP,
-		"ssh_key_unrestricted":         "root@web-01 " + strangerFP,
+		"ssh_key_unmanaged_privileged":  "root@db-01 " + strangerFP,
+		"ssh_key_on_many_targets":       strangerFP + " on db-01, web-01",
+		"ssh_key_weak":                  "deploy@db-01 " + weakFP,
+		"ssh_key_unrestricted":          "root@web-01 " + strangerFP,
 		"ssh_key_unmanaged_privileged ": "root@web-01 " + vaultedFP, // a vaulted key on another account than its own
-		"ssh_key_scan_incomplete":      "alice@db-01",
+		"ssh_key_scan_incomplete":       "alice@db-01",
 	} {
 		if !strings.Contains(findings[strings.TrimSpace(id)], needle) {
 			t.Fatalf("%s: %q, want it to name %q", id, findings[id], needle)

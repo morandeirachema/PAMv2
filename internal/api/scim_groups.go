@@ -460,15 +460,30 @@ func (s *Server) planScimGroupPatch(ctx context.Context, g *store.ScimGroup, ops
 					return nil, err
 				}
 			}
+		default:
+			// A path this does not read is refused, never skipped: a member
+			// removal it did not understand (members[value eq 9], a filter
+			// with "or", members[display eq …]) answered 204, and the
+			// provider believed the person was out of the group (the review
+			// of 2026-12-16).
+			return nil, errScimPath(fmt.Sprintf("the path %s is not one this server reads (members, members[value eq \"<id>\"], displayName, externalId)", auditField(path, 128)))
 		}
 	}
 	return plan, nil
 }
 
+// errScimPath is a PATCH path the server does not read: SCIM's invalidPath.
+type errScimPath string
+
+func (e errScimPath) Error() string { return string(e) }
+
 // scimPlanError answers a plan that could not be made.
 func scimPlanError(w http.ResponseWriter, err error) {
 	var m errScimMember
+	var p errScimPath
 	switch {
+	case errors.As(err, &p):
+		scimTypedError(w, http.StatusBadRequest, "invalidPath", err.Error())
 	case errors.As(err, &m):
 		scimTypedError(w, http.StatusBadRequest, "invalidValue", err.Error())
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrConflict):

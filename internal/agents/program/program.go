@@ -194,6 +194,8 @@ type Options struct {
 	// ServerInsights is the server's findings and privilege ranking, for the
 	// administration MCP (PAMv2's Phase 13).
 	ServerInsights api.ServerInsights
+	// ServerGroups is the server's one way to change a person's groups.
+	ServerGroups func(ctx context.Context, actor string, id int64, change func(current []string) []string) (before, after []string, err error)
 	// Mount, when set, takes this program's console and administration API
 	// (PAMv2's Phase 7): pam-server serves them under /agents/ on its own
 	// listener, and this program's listener serves the agents' door, /mcp,
@@ -290,7 +292,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	if err != nil {
 		return err
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, CertificateStill: o.CertificateStill, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, ClientCertHeader: cfg.ClientCertHeader, ClientCertProxies: certProxies, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, CertificateStill: o.CertificateStill, AllowGuard: o.CommandAllow, RiskEngine: o.RiskEngine, RiskEvents: o.RiskEvents, ServerInsights: o.ServerInsights, ServerGroups: o.ServerGroups, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, ClientCertHeader: cfg.ClientCertHeader, ClientCertProxies: certProxies, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin)
 	} else {
