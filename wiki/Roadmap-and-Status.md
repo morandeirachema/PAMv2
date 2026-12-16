@@ -7,7 +7,7 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 27 of 29 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
+**Phase 28 of 29 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, and Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
 jobs, Phase 16 made groups grant subjects, Phase 17 made the record searchable and retention
@@ -18,9 +18,9 @@ no protocol PAMv2 knows, and Phase 22 made a FIPS build and one cipher profile f
 lets an administrator change a person's groups (2026-12-15), and Phase 24 runs three more
 proofs on real software in CI, two of which found a defect, Phase 25 exports the
 trail's signed head on a schedule and checks the trail against it, Phase 26 sends a signed
-notice when a secret rotates, and Phase 27 keeps the SSH certificate authority's key in an HSM
-or in Vault (2026-12-16); none of the five is in a release yet. Phases 28 and 29 are planned
-(2026-12-15): SSH keys found on targets, and MySQL sessions.
+notice when a secret rotates, Phase 27 keeps the SSH certificate authority's key in an HSM
+or in Vault, and Phase 28 finds the SSH keys standing on targets (2026-12-16); none of the six
+is in a release yet. Phase 29 is planned (2026-12-15): MySQL sessions.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -31,7 +31,7 @@ or in Vault (2026-12-16); none of the five is in a release yet. Phases 28 and 29
 | One tag releases PAMv2, signed and attested: v0.3.1, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15), and a real SQL Server driver through the gateway, the browser extension in a real Chrome and External Secrets Operator on a real cluster (Phase 24) | |
-| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault | SSH keys found on targets, MySQL sessions (Phases 28 and 29) |
+| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets | MySQL sessions (Phase 29) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
@@ -81,7 +81,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 25 | **Checkpoints that leave the building.** The trail's signed head exported on a schedule, and the trail checked against it | ✅ Shipped |
 | 26 | **A rotation tells who depends on it.** A signed notice when a secret rotates, never the secret | ✅ Shipped |
 | 27 | **An SSH CA key that never leaves its HSM.** The certificate authority signs through PKCS#11 or Vault | ✅ Shipped |
-| 28 | **Standing SSH keys, found.** The keys on targets that the vault does not manage, as findings | Planned |
+| 28 | **Standing SSH keys, found.** The keys on targets that the vault does not manage, as findings | ✅ Shipped |
 | 29 | **MySQL sessions.** A MySQL gateway for people and `db_query` for agents | Planned |
 
 ```mermaid

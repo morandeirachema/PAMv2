@@ -197,6 +197,8 @@ data:
   # PAM_ESCROW_DIR: "/escrow"
   # PAM_ESCROW_INTERVAL_HOURS: "24"
   # PAM_ESCROW_EXCLUDE: ""
+  # Standing SSH keys (PAMv2's Phase 28): hours between scans; 0 is off.
+  # PAM_SSH_KEY_SCAN_INTERVAL_HOURS: "24"
   # Where the SSH certificate authority's key lives (PAMv2's Phase 27).
   # PAM_SSH_CA_PROVIDER: "vault-transit"   # local | pkcs11 | vault-transit
   # PAM_SSH_CA_TRANSIT_KEY: "pam-ssh-ca"

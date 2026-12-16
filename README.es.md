@@ -48,7 +48,7 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 27 de 29 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 28 de 29 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo, una sola vista
@@ -59,9 +59,9 @@ español.
   ningún protocolo que PAMv2 conozca, una compilación FIPS con un único perfil de cifrado para
   ambas compilaciones, los grupos que envía el proveedor de identidad por SCIM, tres pruebas
   más con software real en la CI, la cabecera firmada del registro exportada de forma
-  programada, un aviso firmado cuando rota un secreto y una clave de CA de SSH que no sale de
-  un HSM ni de Vault. Las fases 28 y 29 están planificadas: las claves SSH encontradas en los
-  objetivos y sesiones de MySQL. La última
+  programada, un aviso firmado cuando rota un secreto, una clave de CA de SSH que no sale de
+  un HSM ni de Vault y las claves SSH que hay en los objetivos, encontradas. La fase 29 está
+  planificada: sesiones de MySQL. La última
   versión es la v0.3.1, firmada y atestiguada ([changelog](CHANGELOG.md)): las correcciones de una
   revisión de las fases 17 a 22, sobre la v0.3.0, que lleva las fases 16 a 22 y es la primera con
   una imagen FIPS. `pam-server` es el único binario, y ejecuta el bróker de
@@ -305,7 +305,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 25 | **Puntos de control que salen del edificio.** La cabecera firmada del registro, exportada de forma programada, y el registro contrastado con ella | ✅ |
 | 26 | **Una rotación avisa a quien depende de ella.** Un aviso firmado cuando rota un secreto, nunca el secreto | ✅ |
 | 27 | **Una clave de CA de SSH que nunca sale de su HSM.** La autoridad de certificación firma mediante PKCS#11 o Vault | ✅ |
-| 28 | **Las claves SSH permanentes, encontradas.** Las claves de los objetivos que la bóveda no gestiona, como hallazgos | Planificada |
+| 28 | **Las claves SSH permanentes, encontradas.** Las claves de los objetivos que la bóveda no gestiona, como hallazgos | ✅ |
 | 29 | **Sesiones de MySQL.** Una pasarela de MySQL para las personas y `db_query` para los agentes | Planificada |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.

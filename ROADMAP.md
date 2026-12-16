@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–27 are shipped. Phases 28–29 are planned.**
+**Phases 0–28 are shipped. Phase 29 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1615,7 +1615,7 @@ authority's key cannot: it is sealed by the vault and opened into the process, w
   a deployment with no provider) and the configuration's tests. All of them pass in the FIPS
   build's enforcing mode too.
 
-## Phase 28 — Standing SSH keys, found ⬜
+## Phase 28 — Standing SSH keys, found ✅
 
 From Tier 4 of the comparison (SSH-key discovery). PAMv2 finds the accounts on a target
 (`internal/accountscan`) and rotates the keys it manages. A line somebody added to an
@@ -1638,6 +1638,34 @@ From Tier 4 of the comparison (SSH-key discovery). PAMv2 finds the accounts on a
 - **Done when** a key added by hand to a target appears as a finding after the next scan and a
   key PAMv2 rotated does not, the row is named as shipped in Tier 4, and a deployment that
   schedules no scan connects to no target for it.
+- **Shipped (2026-12-16).** `internal/keyscan`; `ssh_key_scans` and `discovered_ssh_keys`
+  (migration 0101), `store.SSHKeyStore`; `POST /api/targets/{id}/scan-ssh-keys`,
+  `GET /api/standing-ssh-keys`, menu 52; `PAM_SSH_KEY_SCAN_INTERVAL_HOURS` and
+  `api.RunSSHKeyScanWorker`; `target.ssh_keys_scanned`, `target.ssh_keys_scan_failed`.
+  Decided here:
+  - **One fixed command** reads both default files of every account in `/etc/passwd`, under
+    a header naming the account, its uid and the file, or saying the file is there and could
+    not be read. Nothing a person or an agent types reaches it, and it writes nothing.
+  - **Managed** is a key a vaulted `ssh_key` credential of that target holds, each opened on
+    record to read its public half, or a `cert-authority` line trusting PAMv2's own
+    authority. A key PAMv2 rotated is the vault's current one, so it reads as managed.
+  - **Privileged** is uid 0, whatever the account is called.
+  - **Five findings**, in the hygiene report (theme `ssh_keys`) and in `pam___findings`, the
+    one place findings are read by people and by an administrator's agent; they are not
+    signals of the risk engine, which scores what someone did, not how a host is set up
+    (the hygiene report's own rule).
+  - **A scan replaces the one before**: what stands now is what is kept; the trail keeps each
+    scan's counts.
+  - **The listing's route** is `/api/standing-ssh-keys`: `/api/ssh-keys` was already the
+    proxy sign-in keys' (Phase 12).
+
+  Held by `TestStandingKeysAreFound` (a key added by hand to root is a finding, the vaulted
+  key and the authority line are managed, one key on two targets, a weak key, an unreadable
+  file, the hygiene report, who may), `TestNoScheduleScansNothing`,
+  `TestTheAdministrationMCPReadsTheKeyFindings`, `TestTheCommandInARealShell` (the command in
+  `/bin/sh` over accounts of the test's own), `TestParseWhatTheCommandPrints`,
+  `TestJudgeTheEstate`, both stores' contract, and `ssh-key-discovery.sh` in
+  `real-software` (two real OpenSSH targets, every file the same after the scans).
 
 ## Phase 29 — MySQL sessions ⬜
 
