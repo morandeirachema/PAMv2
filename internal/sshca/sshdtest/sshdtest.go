@@ -86,8 +86,8 @@ UsePAM no
 LogLevel VERBOSE
 `, port, hostKey, filepath.Join(dir, "sshd.pid"), caFile)))
 	logf := filepath.Join(dir, "sshd.log")
-	cmd := exec.Command(bin, "-D", "-f", cfg, "-E", logf)                            // #nosec G204 -- the test's own sshd, named by PAM_TEST_SSHD
-	if out, err := exec.Command(bin, "-t", "-f", cfg).CombinedOutput(); err != nil { // #nosec G204 -- as above
+	cmd := exec.Command(bin, "-D", "-f", cfg, "-E", logf)                            // #nosec G204 G702 -- the test's own sshd, named by PAM_TEST_SSHD
+	if out, err := exec.Command(bin, "-t", "-f", cfg).CombinedOutput(); err != nil { // #nosec G204 G702 -- as above
 		t.Fatalf("sshd refuses its configuration: %v\n%s", err, out)
 	}
 	if err := cmd.Start(); err != nil {

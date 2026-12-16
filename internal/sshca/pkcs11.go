@@ -121,11 +121,13 @@ func (s *PKCS11Signer) Sign(_ io.Reader, data []byte) (*ssh.Signature, error) {
 	return &ssh.Signature{Format: ssh.KeyAlgoECDSA256, Blob: ssh.Marshal(rs)}, nil
 }
 
-// Close ends the session.
+// Close ends the session. It does not log out: a PKCS#11 login is the
+// application's, shared by every session it has open on the token, the
+// vault's wrapping key's among them when both use one token, and logging
+// out here would log them all out. Found by the first run against SoftHSM.
 func (s *PKCS11Signer) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_ = s.ctx.Logout(s.session)
 	_ = s.ctx.CloseSession(s.session)
 	s.ctx.Destroy()
 }
