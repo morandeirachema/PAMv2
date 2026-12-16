@@ -42,6 +42,9 @@ type Config struct {
 	// so an operator never has to reason about one being configured differently
 	// from the other.
 	MSSQLAddr string
+	// MySQLAddr is the MySQL session gateway's listen address (PAMv2's Phase
+	// 29); "off", the default, listens on none.
+	MySQLAddr string
 	// SSHHostKeyPath persists the proxy host key; empty = ephemeral key.
 	SSHHostKeyPath string
 	// SSHCAKeyPath persists the Zero Standing Privilege SSH certificate-authority
@@ -930,6 +933,7 @@ func Load() (*Config, error) {
 		SSHAddr:                    getenv("PAM_SSH_ADDR", ":2222"),
 		DBAddr:                     getenv("PAM_DB_ADDR", "off"),
 		MSSQLAddr:                  getenv("PAM_MSSQL_ADDR", "off"),
+		MySQLAddr:                  getenv("PAM_MYSQL_ADDR", "off"),
 		SSHHostKeyPath:             os.Getenv("PAM_SSH_HOST_KEY"),
 		SSHCAKeyPath:               os.Getenv("PAM_SSH_CA_KEY"),
 		SSHCertTTL:                 time.Duration(integer("PAM_SSH_CERT_TTL_MIN", 2)) * time.Minute,
@@ -1214,6 +1218,9 @@ func Load() (*Config, error) {
 	}
 	if strings.EqualFold(cfg.DBAddr, "off") {
 		cfg.DBAddr = "off"
+	}
+	if strings.EqualFold(cfg.MySQLAddr, "off") || cfg.MySQLAddr == "" {
+		cfg.MySQLAddr = "off"
 	}
 	if strings.EqualFold(cfg.MSSQLAddr, "off") {
 		cfg.MSSQLAddr = "off"

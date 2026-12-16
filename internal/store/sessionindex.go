@@ -131,6 +131,8 @@ func SessionChangeOf(ev AuditEvent) SessionChange {
 			c.Protocol = "rdp"
 		case ev.Action == "db.session.start" && strings.Contains(ev.Detail, "via:mssql"):
 			c.Protocol = "mssql"
+		case ev.Action == "db.session.start" && strings.Contains(ev.Detail, "via:mysql"):
+			c.Protocol = "mysql"
 		case ev.Action == "db.session.start":
 			c.Protocol = "postgres"
 		default:

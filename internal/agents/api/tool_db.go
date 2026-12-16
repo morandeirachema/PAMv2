@@ -9,12 +9,13 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/dbexec"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
+	"github.com/morandeirachema/pamv2/internal/agents/mysqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
-// dbQueryTool runs one SQL statement on a granted postgres or mssql target
+// dbQueryTool runs one SQL statement on a granted postgres, mssql or mysql target
 // with the vaulted credential injected just in time. Same order as ssh_exec:
 // grant → deny list → credential → decrypt → connect. `mode` defaults to
 // read_only, which the SERVER enforces (on postgres a READ ONLY transaction; on
@@ -28,7 +29,7 @@ type dbQueryTool struct{ s *Server }
 
 func (t *dbQueryTool) Name() string { return "db_query" }
 func (t *dbQueryTool) Description() string {
-	return "Run one SQL statement on a granted postgres or mssql target. mode is read_only (default; the server refuses writes) " +
+	return "Run one SQL statement on a granted postgres, mssql or mysql target. mode is read_only (default; the server refuses writes) " +
 		"or read_write. PAMv2 authenticates with the vaulted role or login, or runs it as a role created for this call and dropped after; " +
 		"on SQL Server a read_only statement runs as the credential's read-only user and must be one SELECT, a read_write one a single " +
 		"SELECT, SELECT INTO, INSERT, UPDATE, DELETE or MERGE, as the server's own parse counts them; " +
@@ -56,8 +57,8 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	if err != nil {
 		return broker.Result{}, err
 	}
-	if target.Kind != store.TargetKindPostgres && target.Kind != store.TargetKindMSSQL {
-		return broker.Result{}, fmt.Errorf("target %s is not a postgres or mssql target", target.Name)
+	if target.Kind != store.TargetKindPostgres && target.Kind != store.TargetKindMSSQL && target.Kind != store.TargetKindMySQL {
+		return broker.Result{}, fmt.Errorf("target %s is not a postgres, mssql or mysql target", target.Name)
 	}
 	// The same deny list that guards ssh commands guards SQL: one policy for
 	// every discrete command path.
@@ -79,8 +80,11 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	// What needs no connection is refused before anything is opened or, for an
 	// ephemeral credential, created on the server.
 	precheck := dbexec.Precheck
-	if target.Kind == store.TargetKindMSSQL {
+	switch target.Kind {
+	case store.TargetKindMSSQL:
 		precheck = mssqlexec.Precheck
+	case store.TargetKindMySQL:
+		precheck = mysqlexec.Precheck
 	}
 	if err := precheck(sql); err != nil {
 		return broker.Result{}, err
@@ -94,7 +98,11 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		App: dbexec.AppName(p.Name, broker.CallIDOf(ctx))}
 	data := map[string]any{"target": target.Name, "database": target.Database, "username": cred.Username, "mode": modeName(readOnly)}
 	var res dbexec.Result
-	if target.Kind == store.TargetKindMSSQL && cred.Kind == store.CredEphemeralRole {
+	if target.Kind == store.TargetKindMySQL {
+		// PAMv2's Phase 29: the server's read-only transaction holds read_only.
+		res, err = t.s.opts.MySQL.Query(ctx, mysqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
+			User: cred.Username, Secret: secret, CA: []byte(target.CA)}, sql, readOnly)
+	} else if target.Kind == store.TargetKindMSSQL && cred.Kind == store.CredEphemeralRole {
 		res, err = t.runMSSQLEphemeral(ctx, p.Name, target, cred, mssqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
 			User: cred.Username, Secret: secret, CA: []byte(target.CA), App: leg.App}, sql, readOnly, data)
 	} else if target.Kind == store.TargetKindMSSQL {

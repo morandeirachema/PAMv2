@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
@@ -427,6 +428,10 @@ type Options struct {
 	// connector (nil trusts any upstream key). Ignored if Rotators/Verifiers are
 	// supplied explicitly.
 	SSHHostKeyCallback ssh.HostKeyCallback
+	// DBUpstreamTLS verifies a database target's certificate where the API
+	// signs in to one itself: the MySQL rotation (PAMv2's Phase 29). nil
+	// trusts any, as the database gateways do without PAM_DB_UPSTREAM_CA.
+	DBUpstreamTLS *tls.Config
 	// AllowedProtocols, when non-empty, restricts which target protocols may be
 	// created and connected to (e.g. {"ssh","winrm"}); empty allows all.
 	AllowedProtocols []string
@@ -872,6 +877,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		rotators = map[string]rotate.Rotator{
 			"ssh":   sshConn,
 			"winrm": rotate.WinRMConnector{Runner: runner},
+			"mysql": rotate.MySQLConnector{TLS: opts.DBUpstreamTLS}, // PAMv2's Phase 29
 		}
 	}
 	verifiers := opts.Verifiers
@@ -879,6 +885,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		verifiers = map[string]rotate.Verifier{
 			"ssh":   sshConn,
 			"winrm": rotate.WinRMConnector{Runner: runner},
+			"mysql": rotate.MySQLConnector{TLS: opts.DBUpstreamTLS}, // PAMv2's Phase 29
 		}
 	}
 	s := &Server{

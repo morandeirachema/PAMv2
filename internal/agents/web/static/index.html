@@ -213,10 +213,10 @@ ${rows}
  Type choices, press Enter.
 
    Name . . . . . . . . <input id="f-name" size="30" autocomplete="off">   <span class="dim">lowercase, digits, hyphens</span>
-   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="postgres">postgres</option><option value="mssql">mssql</option><option value="mcp">mcp</option><option value="http">http</option><option value="k8s">k8s</option><option value="winrm">winrm</option></select>
-   Host (ssh/pg/mssql)  <input id="f-host" size="40" autocomplete="off">
-   Port (ssh/pg/mssql)  <input id="f-port" size="6" autocomplete="off">   <span class="dim">blank = 22 for ssh, 5432 for postgres, 1433 for mssql</span>
-   Database (pg/mssql)  <input id="f-db" size="30" autocomplete="off">
+   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="postgres">postgres</option><option value="mssql">mssql</option><option value="mysql">mysql</option><option value="mcp">mcp</option><option value="http">http</option><option value="k8s">k8s</option><option value="winrm">winrm</option></select>
+   Host (ssh/pg/my/ms)  <input id="f-host" size="40" autocomplete="off">
+   Port (ssh/pg/my/ms)  <input id="f-port" size="6" autocomplete="off">   <span class="dim">blank = 22 for ssh, 5432 for postgres, 1433 for mssql, 3306 for mysql</span>
+   Database (pg/my/ms)  <input id="f-db" size="30" autocomplete="off">
    URL (mcp/http/k8s/winrm) <input id="f-url" size="60" autocomplete="off">   <span class="dim">https://…/mcp, an http API's base, a k8s API server https://host:6443, or WinRM https://host:5986/wsman</span>
    Allow (http) . . . . <textarea id="f-allow" autocomplete="off"></textarea>
    <span class="dim">One METHOD /path/pattern per line, e.g. GET /v1/items/*   (* = one segment, a final ** = the subtree)</span>
@@ -229,7 +229,7 @@ ${rows}
       if (kind === 'mcp') { body.url = v('f-url'); }
       else if (kind === 'http') { body.url = v('f-url'); body.allow = document.getElementById('f-allow').value.split('\n').map(s => s.trim()).filter(Boolean); }
       else if (kind === 'k8s' || kind === 'winrm') { body.url = v('f-url'); const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; }
-      else { body.host = v('f-host'); if (v('f-port')) body.port = parseInt(v('f-port'), 10); if (kind === 'postgres' || kind === 'mssql') body.database = v('f-db'); if (kind === 'mssql') { const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; } }
+      else { body.host = v('f-host'); if (v('f-port')) body.port = parseInt(v('f-port'), 10); if (kind === 'postgres' || kind === 'mssql' || kind === 'mysql') body.database = v('f-db'); if (kind === 'mssql') { const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; } }
       try { const t = await api('POST', '/api/targets', body); back(); say(`Target ${t.name} created (id ${t.id})`); } catch (e) { say(e.message, true); }
     }
   },
@@ -265,7 +265,7 @@ ${rows}
       const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option><option value="ssh_ca">ssh_ca</option>'
         : t.kind === 'postgres' ? '<option value="password">password</option><option value="ephemeral_role">ephemeral_role</option>'
         : t.kind === 'k8s' ? '<option value="bearer">bearer</option>'
-        : t.kind === 'winrm' || t.kind === 'mssql' ? '<option value="password">password</option>'
+        : t.kind === 'winrm' || t.kind === 'mssql' || t.kind === 'mysql' ? '<option value="password">password</option>'
         : '<option value="bearer">bearer</option><option value="header">header</option>';
       return header(`Create Credential — ${esc(t.name)}`) + `
  Type choices, press Enter.

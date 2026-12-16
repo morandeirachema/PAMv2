@@ -1,0 +1,492 @@
+package proxy
+
+// mysqlproxy.go is the MySQL gateway (PAMv2's Phase 29), the sibling of the
+// PostgreSQL and SQL Server ones: a person signs in to PAMv2 as
+// <credential-user>@<target> with their PAM key as the password, the
+// admission is the one every session takes (gates.go), and PAMv2 signs in to
+// the real server with the vaulted password, which the person never holds.
+// Every statement is on record before it runs, prepared statements with
+// their text, and goes through the command rules and step-up; the session is
+// watched, recorded and ended as the others are.
+//
+// The operator's leg is TLS or nothing: the PAM key reaches the gateway as
+// caching_sha2_password's full authentication, which a client sends only
+// over TLS. The target's leg is TLS too, verified when PAM_DB_UPSTREAM_CA or
+// _TLS_VERIFY says so. A client's request to sign in again as somebody else
+// (COM_CHANGE_USER), replication and cloning are refused; LOCAL INFILE is
+// never offered.
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/mysqlwire"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
+	"github.com/morandeirachema/pamv2/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/restrict"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/vault"
+)
+
+// MySQL error numbers the gateway answers with.
+const (
+	mysqlErrAccessDenied uint16 = 1045 // ER_ACCESS_DENIED_ERROR, 28000
+	mysqlErrPolicy       uint16 = 1227 // ER_SPECIFIC_ACCESS_DENIED_ERROR, 42000
+)
+
+// MySQLConfig is the gateway's configuration: the same value as the other
+// database gateways' (a conversion of DBConfig), so a setting cannot reach
+// one listener and not the other.
+type MySQLConfig MSSQLConfig
+
+// MySQLProxy brokers MySQL sessions with just-in-time credential injection.
+type MySQLProxy struct {
+	listener
+	vault        *vault.Vault
+	recKey       recording.KeyWrapper
+	opaqueNames  bool
+	resolver     *auth.Resolver
+	recordingDir string
+	sessions     *session.Registry
+	requireRec   bool
+	dialTimeout  time.Duration
+	clientTLS    *tls.Config
+	chain        *recordChain
+	authLimiter  *ratelimit.Limiter
+	upstreamTLS  *tls.Config
+	maxRecBytes  int64
+	gate         *gates
+	pol          sqlPolicy
+	onBreakGlass func(ctx context.Context, actor, detail string)
+}
+
+// NewMySQL constructs the gateway.
+func NewMySQL(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg MySQLConfig) (*MySQLProxy, error) {
+	if resolver == nil {
+		return nil, errors.New("mysqlproxy: resolver is required")
+	}
+	if cfg.RecordingDir == "" {
+		cfg.RecordingDir = "recordings"
+	}
+	if cfg.DialTimeout == 0 {
+		cfg.DialTimeout = 10 * time.Second
+	}
+	m := &MySQLProxy{
+		listener: listener{
+			log:          logging.Component("mysqlproxy"),
+			store:        st,
+			component:    "mysqlproxy",
+			onSessionEnd: cfg.OnSessionEnd,
+			conns:        make(map[net.Conn]struct{}),
+		},
+		vault:        v,
+		recKey:       recKeyFor(cfg.EncryptRecordings, v),
+		opaqueNames:  cfg.OpaqueRecordingNames,
+		resolver:     resolver,
+		recordingDir: cfg.RecordingDir,
+		sessions:     cfg.Sessions,
+		requireRec:   cfg.RequireRecording,
+		dialTimeout:  cfg.DialTimeout,
+		clientTLS:    cfg.ClientTLS,
+		chain:        newRecordChain(cfg.RecordingDir),
+		authLimiter:  ratelimit.New(cfg.AuthRatePerMin),
+		upstreamTLS:  cfg.UpstreamTLS,
+		maxRecBytes:  cfg.MaxRecordingBytes,
+		onBreakGlass: cfg.OnBreakGlass,
+	}
+	stepupTTL := cfg.StepUpTTL
+	if stepupTTL <= 0 {
+		stepupTTL = 2 * time.Minute
+	}
+	m.gate = &gates{
+		store:         st,
+		vault:         v,
+		log:           m.log,
+		allowedProto:  protocolSet(cfg.AllowedProtocols),
+		requireApprv:  cfg.RequireApproval,
+		ungated:       ungatedDefault(cfg.RequireTargetGrant),
+		ticketCheck:   cfg.TicketCheck,
+		sessions:      cfg.Sessions,
+		posture:       cfg.PostureAttestor,
+		oncall:        cfg.OnCallAttestor,
+		sessionMFA:    cfg.SessionMFA,
+		requireReason: cfg.RequireReason,
+		sourceAllow:   cfg.SourceAllowlist,
+		alerter:       cfg.Alerter,
+	}
+	m.pol = sqlPolicy{
+		guard:       cfg.CommandGuard,
+		allowGuard:  cfg.CommandAllowGuard,
+		stepupGuard: cfg.StepUpGuard,
+		stepup:      cfg.StepUp,
+		stepupTTL:   stepupTTL,
+		live:        cfg.Live,
+		prompt:      "mysql> ",
+		via:         "mysql",
+		viaInQuery:  true,
+	}
+	if m.clientTLS == nil {
+		m.log.Warn("MySQL gateway has no certificate (set PAM_TLS_CERT/KEY): it takes TLS only, so every sign-in is refused")
+	}
+	if m.upstreamTLS == nil {
+		m.log.Warn("upstream MySQL TLS is NOT verified (set PAM_DB_UPSTREAM_CA or PAM_DB_UPSTREAM_TLS_VERIFY to pin it)")
+	}
+	return m, nil
+}
+
+// ListenAndServe binds addr and serves until ctx is cancelled.
+func (m *MySQLProxy) ListenAndServe(ctx context.Context, addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return m.Serve(ctx, ln)
+}
+
+// Serve accepts connections until ctx is cancelled.
+func (m *MySQLProxy) Serve(ctx context.Context, ln net.Listener) error {
+	m.log.Info("database proxy listening", "addr", ln.Addr().String(), "protocol", "mysql")
+	return m.serve(ctx, ln, m.handleConn, "mysql proxy accept error; retrying", "mysql-connection")
+}
+
+// nonce is 20 printable bytes, as a MySQL server's.
+func nonce() []byte {
+	b := make([]byte, 20)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = b[i]%94 + 33
+	}
+	return b
+}
+
+func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
+	defer recoverPanicLog(m.log, "mysql-session")
+	remote := nConn.RemoteAddr().String()
+	_ = nConn.SetDeadline(time.Now().Add(handshakeTimeout))
+	c := mysqlwire.NewConn(nConn)
+	c.Limit = maxHandshakeMessage
+	var conn net.Conn = nConn
+	defer func() { conn.Close() }()
+	fail := func(code uint16, state, msg string) { _ = c.WritePacket(mysqlwire.Err(code, state, msg)) }
+
+	caps := mysqlwire.GatewayCaps
+	if m.clientTLS != nil {
+		caps |= mysqlwire.ClientSSL
+	}
+	n := nonce()
+	hs := &mysqlwire.Handshake{ServerVersion: "8.4.0-PAMv2", ConnectionID: 1, Nonce: n, Capabilities: caps, Charset: 255, Status: 2, Plugin: mysqlwire.CachingSHA2}
+	if err := c.WritePacket(hs.Encode()); err != nil {
+		return
+	}
+	if !m.authLimiter.Allow(remoteHost(nConn.RemoteAddr())) {
+		m.log.Warn("mysql authentication rate limited", "remote", remote)
+		fail(mysqlErrAccessDenied, "28000", "PAMv2: too many sign-in attempts")
+		return
+	}
+	p, err := c.ReadPacket()
+	if err != nil {
+		return
+	}
+	rsp, err := mysqlwire.ParseResponse(p)
+	if err != nil {
+		return
+	}
+	if !rsp.SSLRequest || m.clientTLS == nil {
+		// The PAM key would have to cross in the clear: refuse before it does.
+		fail(mysqlErrAccessDenied, "28000", "PAMv2: the MySQL gateway takes TLS only (ssl-mode=REQUIRED)")
+		return
+	}
+	tconn := tls.Server(c.Stream(), m.clientTLS)
+	if err := tconn.Handshake(); err != nil {
+		return
+	}
+	conn = tconn
+	seq := c.Seq
+	c = mysqlwire.NewConn(tconn)
+	c.Limit = maxHandshakeMessage
+	c.Seq = seq
+	if p, err = c.ReadPacket(); err != nil {
+		return
+	}
+	if rsp, err = mysqlwire.ParseResponse(p); err != nil || rsp.SSLRequest {
+		return
+	}
+	// The PAM key: caching_sha2_password's full authentication, which the
+	// client sends as it is, over this TLS. A client that began with another
+	// plugin is switched to it first.
+	if rsp.Plugin != mysqlwire.CachingSHA2 {
+		if err := c.WritePacket(mysqlwire.AuthSwitch(mysqlwire.CachingSHA2, n)); err != nil {
+			return
+		}
+		if _, err := c.ReadPacket(); err != nil {
+			return
+		}
+	}
+	if err := c.WritePacket(mysqlwire.FullAuth()); err != nil {
+		return
+	}
+	pw, err := c.ReadPacket()
+	if err != nil {
+		return
+	}
+	key := strings.TrimRight(string(pw), "\x00")
+	loginName := rsp.User
+	principal, err := m.resolver.Resolve(ctx, key)
+	if err != nil {
+		m.log.Warn("mysql authentication failed", "login", auditField(loginName, 64), "remote", remote)
+		m.audit(ctx, auditField(loginName, 64), "proxy.auth_failed", "proto:mysql remote:"+remote)
+		fail(mysqlErrAccessDenied, "28000", "PAMv2: authentication failed")
+		return
+	}
+	actor := principal.Name
+	_ = nConn.SetDeadline(time.Time{})
+	noteBreakGlass(ctx, m.store, m.log, m.onBreakGlass, principal, "mysql login:"+auditField(loginName, 64))
+
+	database := rsp.Database
+	credUser, targetName := splitLogin(loginName)
+	ctx = session.WithID(ctx, session.NewID())
+	res := m.gate.admit(ctx, admitRequest{
+		principal:      principal,
+		targetName:     targetName,
+		credUser:       credUser,
+		remoteAddr:     remote,
+		expectProtocol: "mysql",
+		startAudit: func(t *store.Target, cr *store.Credential) (string, string) {
+			return "db.session.start", fmt.Sprintf("target:%s db:%s cred_user:%s via:mysql", t.Name, auditValueDB(database), cr.Username)
+		},
+	})
+	if res.outcome != admitOK {
+		sqlRefuse(ctx, &m.listener, res, actor, loginName, "mysql", "MySQL",
+			func(reason string) {
+				m.log.Warn("db session denied", "actor", actor, "login", auditField(loginName, 64), "reason", reason, "protocol", "mysql")
+				sqlDeny(ctx, &m.listener, &m.pol, actor, loginName, reason, func(msg string) { fail(mysqlErrAccessDenied, "28000", msg) })
+			},
+			func(_ sqlFailKind, msg string) { fail(mysqlErrAccessDenied, "28000", msg) })
+		return
+	}
+	target, cred, secret := res.target, res.cred, res.secret
+
+	up, err := m.dialUpstream(ctx, target, cred.Username, secret, rsp)
+	secret = ""
+	if err != nil {
+		m.log.Error("upstream database connection failed", "actor", actor, "target", target.Name, "err", err)
+		m.audit(ctx, actor, "db.session.error", fmt.Sprintf("target:%s db:%s via:mysql error:%s", target.Name, auditValueDB(database), auditField(err.Error(), 200)))
+		fail(mysqlErrAccessDenied, "28000", "PAMv2: upstream connection failed")
+		return
+	}
+	defer up.Net().Close()
+	if err := c.WritePacket(mysqlwire.OK()); err != nil {
+		return
+	}
+	m.log.Info("db session started", "actor", actor, "target", target.Name, "db", database, "cred_user", cred.Username, "remote", remote, "protocol", "mysql")
+
+	var rec *Recording
+	if r, rerr := newRecording(context.Background(), m.recordingDir,
+		recording.Title(m.opaqueNames, time.Now(), "mysql-"+target.Name, actor), time.Now(), m.maxRecBytes, m.recKey); rerr == nil {
+		rec = r
+	} else {
+		m.audit(ctx, actor, "session.record_failed", "proto:mysql target:"+target.Name+" err:"+rerr.Error())
+		if m.requireRec {
+			fail(mysqlErrAccessDenied, "28000", "PAMv2: session recording unavailable")
+			return
+		}
+	}
+	var sid string
+	if m.sessions != nil {
+		sid = m.sessions.Register(session.Info{
+			ID:    session.IDFrom(ctx),
+			Actor: actor, Target: target.Name, Protocol: "mysql", Remote: remote, Started: time.Now(),
+			Deadline: res.bounds.deadline, DeadlineReason: res.bounds.reason,
+		}, func() { conn.Close(); up.Net().Close() })
+		defer m.sessions.Remove(sid)
+		m.pol.live.Publish(sid, watermarkBanner(actor, target.Name))
+	}
+	defer func() {
+		if rec != nil {
+			path, sum, n := rec.Close()
+			chainHash := m.chain.append(sum)
+			m.auditClosing(ctx, actor, "session.record",
+				fmt.Sprintf("proto:mysql target:%s file:%s sha256:%s bytes:%d chain:%s", target.Name, filepath.Base(path), sum, n, chainHash))
+		}
+		m.log.Info("db session ended", "actor", actor, "target", target.Name, "protocol", "mysql")
+		m.auditClosing(ctx, actor, "db.session.end", "target:"+target.Name+" via:mysql")
+		m.fireSessionEnd(cred.ID)
+	}()
+	c.Limit = 0
+	m.relay(ctx, c, up, conn, actor, target, rec, sid, res.restrictions)
+}
+
+// dialUpstream signs in to the target as the vaulted account, over TLS, with
+// the client's capabilities, database, character set and attributes. The
+// capabilities that frame a server's answers must be the same on both legs,
+// since the answers are passed on unchanged.
+func (m *MySQLProxy) dialUpstream(ctx context.Context, target *store.Target, user, secret string, client *mysqlwire.Response) (*mysqlwire.Client, error) {
+	cfg := mysqlwire.DialConfig{
+		Addr: net.JoinHostPort(target.Host, strconv.Itoa(target.Port)), User: user, Password: secret,
+		Database: client.Database, TLS: m.upstreamTLS, Caps: client.Capabilities &^ mysqlwire.ClientSSL,
+		Charset: client.Charset, Attrs: client.Attrs, Timeout: m.dialTimeout,
+	}
+	up, err := mysqlwire.Dial(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if want, got := client.Capabilities&mysqlwire.Format, up.Caps&mysqlwire.Format; want != got {
+		up.Net().Close()
+		return nil, fmt.Errorf("the target does not frame its answers as the client asked (capabilities %#x, the target agreed %#x)", want, got)
+	}
+	return up, nil
+}
+
+// refusedCommands are what no brokered session may send: signing in again as
+// somebody else, replication, cloning, and killing other sessions by id.
+var refusedCommands = map[byte]string{
+	mysqlwire.ComChangeUser:     "com_change_user",
+	mysqlwire.ComBinlogDump:     "com_binlog_dump",
+	mysqlwire.ComBinlogDumpGTID: "com_binlog_dump_gtid",
+	mysqlwire.ComRegisterSlave:  "com_register_replica",
+	mysqlwire.ComClone:          "com_clone",
+	mysqlwire.ComProcessKill:    "com_process_kill",
+	mysqlwire.ComDebug:          "com_debug",
+}
+
+// mysqlSQLClient answers a refused statement with an ERR, which leaves the
+// session usable: a command and its answer are one exchange.
+type mysqlSQLClient struct{ send func([]byte) error }
+
+func (c mysqlSQLClient) refuse(msg string) {
+	_ = c.send(mysqlwire.Frame(1, mysqlwire.Err(mysqlErrPolicy, "42000", msg)))
+}
+
+func (c mysqlSQLClient) refuseFatal(msg string) { c.refuse(msg) }
+
+// relay brokers commands until either side closes. Each command from the
+// client is read whole; a statement (COM_QUERY, COM_STMT_PREPARE,
+// COM_INIT_DB) goes through the command rules, step-up and the record before
+// it is passed on; the server's answers are passed back packet by packet.
+func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysqlwire.Client, clientConn net.Conn, actor string, target *store.Target, rec *Recording, sid string, rs *restrict.Set) {
+	relayCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var once sync.Once
+	stop := func() { cancel(); clientConn.Close(); up.Net().Close() }
+	var cmu sync.Mutex
+	send := func(raw []byte) error {
+		cmu.Lock()
+		defer cmu.Unlock()
+		return client.WriteRaw(raw)
+	}
+	cl := mysqlSQLClient{send: send}
+	// The text of each prepared statement, by the id the server gave it, so
+	// an execution is on record with what it runs.
+	var smu sync.Mutex
+	stmts := map[uint32]string{}
+	pending := ""
+	touch := m.sessions.Activity(sid)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { // client -> upstream
+		defer wg.Done()
+		defer once.Do(stop)
+		defer recoverPanicLog(m.log, "mysql-c2u")
+		tell := func(msg string) { cl.refuse(msg) }
+		for {
+			p, err := client.ReadPacket()
+			if err != nil || len(p) == 0 {
+				return
+			}
+			touch()
+			cmd := p[0]
+			if name, refused := refusedCommands[cmd]; refused {
+				m.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:mysql pattern:%s sql:[%s]", target.Name, name, name))
+				cl.refuse("PAMv2: " + name + " is not brokered")
+				continue
+			}
+			var text, record string
+			switch cmd {
+			case mysqlwire.ComQuery:
+				text = string(p[1:])
+				record = text
+			case mysqlwire.ComStmtPrepare:
+				text = string(p[1:])
+				record = "PREPARE " + text
+			case mysqlwire.ComInitDB:
+				text = "USE `" + string(p[1:]) + "`"
+				record = text
+			case mysqlwire.ComStmtExecute:
+				if len(p) >= 5 {
+					id := binary.LittleEndian.Uint32(p[1:5])
+					smu.Lock()
+					st, ok := stmts[id]
+					smu.Unlock()
+					if !ok {
+						st = "[unknown statement]"
+					}
+					record = "EXECUTE " + strconv.FormatUint(uint64(id), 10) + ": " + st
+				}
+			case mysqlwire.ComQuit:
+				_ = up.WriteRaw(mysqlwire.Frame(0, p))
+				return
+			}
+			if text != "" {
+				if blocked, kill := sqlBlockedStatement(ctx, &m.listener, &m.pol, cl, actor, target, text, false, rs); blocked {
+					if kill {
+						return
+					}
+					continue
+				}
+				if sqlStepUpRefused(relayCtx, &m.listener, &m.pol, cl, actor, target, text, sid, false) {
+					continue
+				}
+			}
+			if record != "" && sqlRecordQuery(ctx, &m.listener, &m.pol, rec, actor, target, record, sid, tell) {
+				return
+			}
+			if cmd == mysqlwire.ComStmtPrepare {
+				smu.Lock()
+				pending = text
+				smu.Unlock()
+			}
+			if err := up.WriteRaw(mysqlwire.Frame(0, p)); err != nil {
+				return
+			}
+		}
+	}()
+	go func() { // upstream -> client
+		defer wg.Done()
+		defer once.Do(stop)
+		defer recoverPanicLog(m.log, "mysql-u2c")
+		for {
+			raw, payload, err := up.ReadRaw()
+			if err != nil {
+				return
+			}
+			if raw[3] == 1 { // the first packet of an answer
+				smu.Lock()
+				if pending != "" {
+					if len(payload) >= 5 && payload[0] == 0x00 {
+						stmts[binary.LittleEndian.Uint32(payload[1:5])] = pending
+					}
+					pending = ""
+				}
+				smu.Unlock()
+			}
+			if err := send(raw); err != nil {
+				return
+			}
+		}
+	}()
+	wg.Wait()
+}

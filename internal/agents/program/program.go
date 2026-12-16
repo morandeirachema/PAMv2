@@ -31,6 +31,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
+	"github.com/morandeirachema/pamv2/internal/agents/mysqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/netguard"
 	"github.com/morandeirachema/pamv2/internal/agents/policy"
 	"github.com/morandeirachema/pamv2/internal/agents/redact"
@@ -630,6 +631,9 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	}
 	// db_query's SQL Server leg (Phase 42) shares the postgres leg's bounds.
 	opts.MSSQL = mssqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, TLS: cfg.MSSQLTLS}
+	// And its MySQL leg (PAMv2's Phase 29): TLS always, verified by the
+	// target's CA when it has one.
+	opts.MySQL = mysqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows}
 	if cfg.MSSQLTLS == mssqlexec.TLSRequire {
 		log.Warn("PAM_MSSQL_TLS=require encrypts the SQL Server leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify with the target's CA.")
 	}

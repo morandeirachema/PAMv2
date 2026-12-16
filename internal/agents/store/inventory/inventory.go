@@ -48,7 +48,7 @@ func kindOf(protocol string) (string, bool) {
 	case "kubernetes":
 		return store.TargetKindK8s, true
 	case store.TargetKindSSH, store.TargetKindWinRM, store.TargetKindPostgres, store.TargetKindMSSQL,
-		store.TargetKindMCP, store.TargetKindHTTP:
+		store.TargetKindMySQL, store.TargetKindMCP, store.TargetKindHTTP:
 		return protocol, true
 	}
 	return "", false
