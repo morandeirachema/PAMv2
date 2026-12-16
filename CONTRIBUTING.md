@@ -180,8 +180,8 @@ The workflow reads nothing; a pass is a person's work:
 - CI must be green: gofmt, vet, staticcheck, govulncheck, gosec, build, the
   architecture-diagram drift gate, `go test -race` over the whole module (with
   the live-Postgres, live-SQL-Server, SoftHSM, image, manifest-validation,
-  Terraform and SOPS jobs alongside, and the real-software job, which upgrades the last
-  release's image and runs real clients against the one built: nine jobs in all).
+  Terraform, SOPS and MySQL jobs alongside, and the real-software job, which upgrades the last
+  release's image and runs real clients against the one built: ten jobs in all).
 - PRs are squash-merged; write the PR title as the commit subject you want in
   history.
 - Never include a real credential, hostname or key in code, tests, issues or

@@ -1168,6 +1168,7 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_SSH_ADDR` | `:2222`; `off` disables | proxy |
 | `PAM_DB_ADDR` | `off` | PostgreSQL session-proxy listen address |
 | `PAM_MSSQL_ADDR` | `off` | SQL Server (TDS) session-proxy listen address. Shares every policy knob with the PostgreSQL proxy — TLS, upstream verification, command control, step-up, recording |
+| `PAM_MYSQL_ADDR` | `off` | MySQL session-gateway listen address (PAMv2's Phase 29, `proxy.MySQLProxy` over `internal/mysqlwire`): TLS only on both legs; the same policy knobs as the other two database gateways, whose configuration it converts (`proxy.MySQLConfig`). Audit vocabulary is theirs, tagged `via:mysql` |
 | `PAM_COMMAND_DENY_FILE` | "" (off) | regex denylist file for command control |
 | `PAM_COMMAND_ALLOW_FILE` | "" (off) | regex allow-list file, same format; once set, narrows every command-control path to ONLY matching commands — deny still wins |
 | `PAM_DB_STEPUP_FILE` | "" (off) | regex file marking SQL statements that pause for a supervisor's live approval — in-session step-up |
@@ -1585,6 +1586,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Phase 29: `internal/mysqlwire` (both sides of the MySQL protocol; `mysqltest`, a server in process that checks the scramble, and `RealServer` for CI), `proxy.MySQLProxy` (`PAM_MYSQL_ADDR`), `rotate.MySQLConnector` (rotator and verifier for `mysql`), `api.Options.DBUpstreamTLS` and `databaseUpstreamTLS` in main; `mysql` as a target protocol and in the session index; the agent broker's `mysql` kind and `internal/agents/mysqlexec`; CI's `mysql` job. |
 | 2026-12-16 | Phase 28: `internal/keyscan` (`Command`, `Parse`, `Judge`, five checks), `store.SSHKeyStore` (3 methods; migration `0101`, `ssh_key_scans`, `discovered_ssh_keys`), `api/ssh_keys.go` (`POST /api/targets/{id}/scan-ssh-keys`, `GET /api/standing-ssh-keys`, `RunSSHKeyScanWorker`, `managedKeys`), the findings in the hygiene report and `Insights.Findings`; the console's menu 52 (`PAMSSHKEY`); `.github/scripts/real-software/ssh-key-discovery.sh`. |
 | 2026-12-16 | Phase 27: `sshca.TransitSigner` and `sshca.PKCS11Signer` (build tag `pkcs11`, a stub otherwise), each an `ssh.Signer` with no method a key could leave by (`TestAProviderHasNoWayToReadAKeyOut`); `sshca/sshdtest` (a real, unprivileged OpenSSH server, `PAM_TEST_SSHD`) and `sshca/transittest`; `config.SSHCAEnabled`; `PAM_SSH_CA_PROVIDER` and its settings; `.github/scripts/real-software/vault-ssh-ca.sh`. |
 | 2026-12-16 | Phase 26: `store.RotationNoticeStore` (8 methods), `RotationSubscription.Covers`, `store.WithRotationCause`; `RotateCredentialSecret` and `SwapCredentialSecret` write a rotation's notices in its transaction (`pgstore.inRotation`, `noteRotation`; migration `0100`, `rotation_subscriptions`, `rotation_notices`); `internal/rotationnotice` (`Body`, `CheckURL`, `Sender`, `Backoff`); `api/rotation_notices.go` (`/api/rotation-subscriptions`, `/api/rotation-notices`, `RunRotationNoticeWorker`, `sendRotationNotices`); the causes named at each rotation call site; the console's menu 51 (`PAMROTNTC`). |

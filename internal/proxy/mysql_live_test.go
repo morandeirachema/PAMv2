@@ -63,7 +63,9 @@ func TestMySQLGatewayLive(t *testing.T) {
 		t.Fatalf("a refused statement: %q %v", out, err)
 	}
 	live.Admin(t) // the server is still there
-	if out, _ := run("SELECT COUNT(*) FROM orders"); out != "1" {
+	// The client warns on stderr about a password on its command line: the
+	// count is the last line.
+	if out, _ := run("SELECT COUNT(*) FROM orders"); out[strings.LastIndex(out, "\n")+1:] != "1" {
 		t.Fatalf("the refused DELETE reached the server: %q rows", out)
 	}
 	if _, err := exec.Command(client, "--protocol=TCP", "-h", host, "-P", port, "-u", "pam_gw@my-01", "--password=not-the-key", // #nosec G204 -- as above

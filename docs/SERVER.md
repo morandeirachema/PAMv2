@@ -358,7 +358,7 @@ existing chokepoint architecture, and they map to candidate future phases.
 | Gap | What the leaders do | PAMv2 today | Fit |
 |---|---|---|---|
 | ~~**Safe / vault containers** with delegated ownership~~ **✅ shipped** | CyberArk's whole authorization model is [Safes](https://docs.cyberark.com/pam-self-hosted/latest/en/content/pasref/safes-and-safe-members.htm) — credential containers with their own members, workflows & delegated admin; Wallix uses target domains | **safes** group targets with delegated `can_manage` members; a member reaches every target in the safe (`EffectiveTargetGrants`) | done — per-safe approval workflows are a follow-on |
-| ~~**Database session proxy** with query-level audit~~ **✅ shipped (PostgreSQL, SQL Server)** | [Teleport](https://goteleport.com/docs/enroll-resources/database-access/), [StrongDM](https://www.strongdm.com/), CyberArk & Wallix broker native Postgres/MySQL/MSSQL/Oracle with per-query audit + JIT injection | **PostgreSQL and SQL Server brokered** (`PAM_DB_ADDR`, `PAM_MSSQL_ADDR`): JIT injection, `db.query` audit per statement, command control that sees through `sp_executesql`. MySQL/Oracle still to come | done for Postgres + SQL Server; the same listener pattern generalizes to the remaining wire protocols |
+| ~~**Database session proxy** with query-level audit~~ **✅ shipped (PostgreSQL, SQL Server, MySQL)** | [Teleport](https://goteleport.com/docs/enroll-resources/database-access/), [StrongDM](https://www.strongdm.com/), CyberArk & Wallix broker native Postgres/MySQL/MSSQL/Oracle with per-query audit + JIT injection | **PostgreSQL and SQL Server brokered** (`PAM_DB_ADDR`, `PAM_MSSQL_ADDR`): JIT injection, `db.query` audit per statement, command control that sees through `sp_executesql`. MySQL/Oracle still to come | done for Postgres + SQL Server; the same listener pattern generalizes to the remaining wire protocols |
 | ~~**Live monitoring + command control**~~ **✅ shipped** | [CyberArk PSM](https://www.cyberark.com/products/privileged-session-manager/) & Wallix let a supervisor watch a live session, block a dangerous command mid-stream (`rm -rf /`, `DROP TABLE`) and terminate it interactively | **live SSE stream** (`GET /api/sessions/{id}/stream`) + **command control** (regex denylist blocks exec/WinRM/SQL, `command.blocked`); interactive kill already existed. **SFTP file-transfer control** shipped: the proxy parses the SFTP subsystem to audit + optionally block file operations (`PAM_SSH_SFTP`) | done — interactive-shell (PTY) filtering is the remaining follow-on (SFTP and the in-portal RDP viewer have since shipped) |
 | ~~**Dependent-account propagation** on rotation~~ **✅ shipped** | CyberArk CPM updates every [consumer](https://docs.cyberark.com/pam-self-hosted/latest/en/content/pasimp/managing-service-accounts-service.htm) of a rotated service account (Windows Services, Scheduled Tasks, IIS App Pools, COM+) | rotation now updates declared **Windows Services / Scheduled Tasks / IIS App Pools** over WinRM with the new secret | done — COM+ and a per-consumer management credential are follow-ons |
 
@@ -382,7 +382,7 @@ existing chokepoint architecture, and they map to candidate future phases.
 
 Three of the five Tier-3 gaps are closed (Zero Standing Privilege, threat
 analytics, and the cloud-CIEM blast-radius **engine**); connector breadth (of which MySQL
-sessions are planned, PAMv2's Phase 29) and web/SaaS
+sessions shipped in PAMv2's Phase 29) and web/SaaS
 proxying — plus **live** CIEM ingestion and short-lived cloud-credential brokering —
 each still require external infrastructure or an account to build and verify honestly,
 catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)**.
@@ -875,10 +875,9 @@ EE, EF), Phase 15 was a run on a real deployment, and Phases 16 to 22 took the s
 rows of Tiers 8–10 above, one each (Tier 15 is struck whole), and Phase 23 the row of Tier
 16, Phase 24 ran three proofs on real software in CI, Phase 25 exports the trail's
 signed head on a schedule, Phase 26 sends a signed notice when a secret rotates, and Phase 27
-keeps the SSH authority's key in an HSM or in Vault, and Phase 28 finds the SSH keys standing
-on targets (Tier 4). What is open now is planned as
-[Phase 29](../ROADMAP.md#after-phase-22):
-MySQL sessions (Tier 3's connector breadth). Multi-tenancy stays a
+keeps the SSH authority's key in an HSM or in Vault, Phase 28 finds the SSH keys standing
+on targets (Tier 4), and [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sessions
+(Tier 3's connector breadth). No phase is planned. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.

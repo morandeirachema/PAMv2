@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–28 are shipped. Phase 29 is planned.**
+**Phases 0–29 are shipped.** No phase is planned.
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1667,7 +1667,7 @@ From Tier 4 of the comparison (SSH-key discovery). PAMv2 finds the accounts on a
   `TestJudgeTheEstate`, both stores' contract, and `ssh-key-discovery.sh` in
   `real-software` (two real OpenSSH targets, every file the same after the scans).
 
-## Phase 29 — MySQL sessions ⬜
+## Phase 29 — MySQL sessions ✅
 
 From Tier 3 of the comparison (connector breadth) and the self-audit's deferred capabilities.
 PostgreSQL and SQL Server sessions are brokered. MySQL, which is as common as either, is not.
@@ -1690,6 +1690,36 @@ PostgreSQL and SQL Server sessions are brokered. MySQL, which is as common as ei
 - **Done when** a person and an agent each run a statement on a real MySQL with a password
   neither held, a refused statement never reaches it, the row of Tier 3 names MySQL as shipped,
   and a deployment that sets no MySQL port listens on none.
+- **Shipped (2026-12-16).** `internal/mysqlwire` (both sides of the protocol, and `mysqltest`, a
+  server in process that checks the password by scramble); `proxy.MySQLProxy` and
+  `PAM_MYSQL_ADDR`; `rotate.MySQLConnector`; `internal/agents/mysqlexec` and the agent broker's
+  `mysql` kind; CI's `mysql` job. Decided here:
+  - **TLS only, both legs.** The PAM key reaches the gateway as `caching_sha2_password`'s full
+    authentication, the password itself, which a client sends only over TLS; a gateway
+    without a certificate refuses every sign-in, and a target that offers no TLS is refused.
+  - **No per-session account.** The vaulted account signs in, as for SQL Server; making and
+    dropping an account per session, as PostgreSQL's zero standing privilege does, is not
+    offered for MySQL.
+  - **What the gateway reads**: `COM_QUERY`, `COM_STMT_PREPARE` (its text, and each
+    `COM_STMT_EXECUTE` recorded with the text it runs) and `COM_INIT_DB`. What it refuses
+    outright: `COM_CHANGE_USER`, replication, cloning and killing by id. What it never offers:
+    LOCAL INFILE, compression and query attributes, which would put a statement where it does
+    not read it.
+  - **Rotation without an administrator**: the account changes its own password
+    (`ALTER USER CURRENT_USER() … REPLACE …`), verified by signing in.
+  - **For agents**: read only is the server's own read-only transaction, one statement is the
+    server's own refusal of a second (multi-statements never asked for), and the server's
+    files (`INTO OUTFILE`, `LOAD DATA`, `LOAD_FILE`) are refused before a connection.
+  - **FIPS**: `mysql_native_password` is SHA-1 and refused by name.
+
+  Held by `TestMySQLGatewayJITInjection` (both caching_sha2 paths, the statement on record
+  first), `TestMySQLGatewayRefusesBeforeTheTarget`, `TestMySQLGatewayCommandControl` (a refused
+  statement never arrives; `COM_CHANGE_USER`; prepared statements), `TestMySQLDBQuery` and
+  `TestOneStatementReadOnly` (agents), `TestMySQLRotation` and
+  `TestAMySQLAccountRotatesThroughTheAPI`, `TestNativePasswordAndFIPS`, and on the real thing,
+  in CI's `mysql` job in both builds: `TestMySQLGatewayLive` (the real `mysql` client through
+  the gateway to MySQL 8.4) and `TestMySQLLive` (`db_query` and the rotation). MariaDB and
+  managed services are not run.
 
 **Not a phase.** Multi-tenancy stays a scope decision: one deployment serves one organisation.
 Endpoint privilege management stays a non-goal. What needs infrastructure this repository
