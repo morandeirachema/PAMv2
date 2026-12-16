@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-16 · Reflects: PAMv2 v0.3.1.
 
 **On this page**
 
@@ -3166,6 +3166,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Phase 26: `store/inventory.Over`'s `RotateCredentialSecret` names the agent broker as what started the rotation (`serverstore.WithRotationCause`), for the notices the server's store writes with it; this program's store has no method that reaches a subscription or a notice (`TestTheAgentBrokersRotationIsToldToo`). |
 | 2026-12-15 | Phase 23: `api/user_groups.go` (`setUserGroups`, `roleNamed`; `createUser` refuses a role's name as a group); `UserStore.UpdateUserGroups` in both stores and the contract suite, a change under the row's lock, which on PostgreSQL takes what it removed from the server's `signin_groups` and `sessions.groups` as the server's own store does; the console's `9=Groups`. A provider's SCIM groups reach `approvers:` through the server's rows; nothing here speaks SCIM. |
 | 2026-12-13 | Phase 22: `sshexec` narrows SSH in the FIPS build (`fips.SSH`), the agents' door serves the cipher profile (`fips.TLS`), and `PAM_SIEM_SECRET` under 14 bytes is refused in that build. |
 | 2026-12-13 | Phase 19: `jwtid.SPIFFE.X509`, a bundle's `x509-svid` authorities (`x5c`) kept beside its JWT keys, `Verifier.VerifyX509SVID` and `AcceptsX509`; `agentid.JWTVerifier.VerifyX509` (`KindX509`, `ProofMTLS`), `Identity.ProofMethod` and `Proof()`; `api.Options.AgentCerts` and `ClientCertHeader`, `agentAuth`'s certificate path and `serveAgent`; the door's `GetConfigForClient` asks for a certificate only while an issuer takes X.509-SVIDs; `parked_calls.proof` (migration 0058); `proof:mtls` on rows, `caller.proof: mtls`; `Options.CertificateStill` holds a person's certificate sign-in at the console. |

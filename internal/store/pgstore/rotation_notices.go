@@ -92,6 +92,9 @@ func (s *PGStore) inRotation(ctx context.Context, id int64, at time.Time, write 
 // target that attaches it. A deployment with no subscription writes nothing
 // and reads one empty table.
 func noteRotation(ctx context.Context, tx pgx.Tx, id int64, acct *int64, at time.Time) error {
+	if store.RotationUntold(ctx) {
+		return nil
+	}
 	rows, err := tx.Query(ctx, `SELECT `+rotationSubCols+` FROM rotation_subscriptions ORDER BY id`)
 	if err != nil {
 		return err

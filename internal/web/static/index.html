@@ -3767,6 +3767,9 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
       rotnoticecreated() {
         back = "rotnotices";
         const s = newRotationSub || {};
+        // The list this screen goes back to is read again now, so that it
+        // shows the subscription just made.
+        api("GET", "/api/rotation-subscriptions").then((v) => { rotationSubs = v; }).catch(() => {});
         term.innerHTML = `${head("PAMRNTSEC", "Subscription Secret")}
 <span class="red blink">COPY THIS SECRET NOW — IT IS SHOWN ONLY ONCE.</span>
 

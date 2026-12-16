@@ -832,6 +832,19 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 26: a rotation tells who depends on it
+
+- **Nothing changes until you name a host.** Migration 0100 adds two tables. With
+  `PAM_ROTATION_NOTICE_HOSTS` unset the subscription routes are absent, no notice is written
+  and nobody is called.
+- **A rotation's write is now one transaction** with the notices it owes. With no
+  subscription that is one read of an empty table more than before.
+- **Receivers must verify the signature** (`X-PAMvMCP-Signature`, as on an alert) with the
+  secret the subscription answered once. Lose the secret and you remove the subscription and
+  make it again.
+- If you built your own "tell the pipeline" step on a post-rotation script, a notice replaces
+  the polling half of it: the pipeline is told, and fetches the secret itself.
+
 ## Phase 25: checkpoints that leave the building
 
 - **Nothing changes until you set a directory.** With `PAM_AUDIT_CHECKPOINT_DIR` unset

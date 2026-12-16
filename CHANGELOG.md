@@ -12,6 +12,26 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 26: a rotation tells who depends on it (2026-12-16)
+
+- **A signed notice when a credential rotates**, to each address an administrator
+  subscribed, by target or by label selector: which credential, on which target, which
+  account, when and what started it. Never the secret. `POST`/`GET`/`DELETE
+  /api/rotation-subscriptions`, `GET /api/rotation-notices`, console menu 51.
+- **Every rotation, whatever started it**: the schedule, a check-in, an administrator, the
+  end of a session, a reconciliation, a credential group (each member), a shared account
+  (each target that holds it) and the agent broker's rotations. The notice is written in the
+  same transaction as the rotation, so none is lost to a restart.
+- **What an address must pass**: a host the operator named (`PAM_ROTATION_NOTICE_HOSTS`),
+  https, a certificate that verifies (`PAM_ROTATION_NOTICE_CA` for a private authority), no
+  redirect. With no host named the feature is off.
+- **Delivery**: one replica sends; a receiver that is down is tried again after one minute,
+  doubling to an hour, for a day, and never delays the rotation.
+  `rotation.notice_delivered` and `rotation.notice_gave_up` (with an alert) are in the trail.
+- Signed as an alert is: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`, with a
+  secret made for the subscription and shown once.
+- An agent cannot subscribe and is told nothing.
+
 ### Phase 25: checkpoints that leave the building (2026-12-16)
 
 - **The trail's signed head, exported on a schedule**: with `PAM_AUDIT_CHECKPOINT_DIR`, one

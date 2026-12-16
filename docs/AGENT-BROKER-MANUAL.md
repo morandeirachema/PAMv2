@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-16 · Reflects: PAMv2 v0.3.1.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -3854,6 +3854,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |
 | 2026-12-13 | PAMv2's Phase 20: the credentials the agents' door opens are in the server's escrow export; this program's own sealed state is not. |
 | 2026-12-13 | PAMv2's Phase 19: an X.509-SVID at the door (`spiffe: {x509: true}`, `proof:mtls`, `caller.proof: mtls`, `caller.identity_kind: x509`), `PAM_CLIENT_CERT_HEADER`; a person's certificate sign-in holds at this console at every request. |
+| 2026-12-16 | PAMv2's Phase 26: a rotation the agent broker makes is told to the server's rotation subscribers, as `agent-broker`; an agent cannot subscribe and is told nothing (the server's admin guide, *Rotation notices*). |
 | 2026-12-15 | PAMv2's Phase 23: §5, a person's groups change after they are created (`PUT /api/users/{id}/groups`, `9=Groups`); a role's name is refused as a group, at creation too; a provider's SCIM groups can say who approves. |
 | 2026-12-13 | PAMv2's Phase 16: a rule's `approvers:` is read in one spelling (lower-case, no surrounding spaces), as a person's groups are. |
 | 2026-12-13 | PAMv2's Phase 15: `-carry-chain-key`, before a database moves beside a server's. |

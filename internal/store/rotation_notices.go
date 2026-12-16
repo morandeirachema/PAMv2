@@ -95,6 +95,22 @@ func RotationCause(ctx context.Context) string {
 	return RotationCauseUnsaid
 }
 
+type rotationUntoldKey struct{}
+
+// WithoutRotationNotice marks the rotation writes made under ctx as ones
+// nobody is told of: a write that swaps an envelope without the account's
+// secret changing for anybody who holds a copy. The one there is, is an OAuth
+// login's refresh token, which its server replaces at every use.
+func WithoutRotationNotice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, rotationUntoldKey{}, true)
+}
+
+// RotationUntold reports whether ctx carries WithoutRotationNotice.
+func RotationUntold(ctx context.Context) bool {
+	untold, _ := ctx.Value(rotationUntoldKey{}).(bool)
+	return untold
+}
+
 // RotationNoticeStore holds the subscriptions and the notices owed to them
 // (PAMv2's Phase 26). The notices themselves are written by
 // CredentialStore.RotateCredentialSecret and AgentInventoryStore's
