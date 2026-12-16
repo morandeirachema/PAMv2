@@ -29,8 +29,26 @@ func TestMySQLLive(t *testing.T) {
 		t.Fatalf("a read: %+v %v", res, err)
 	}
 	var se *mysqlwire.ServerError
-	if _, err := c.Query(ctx, leg, "DELETE FROM notes", true); !errors.As(err, &se) || se.Code != 1792 {
-		t.Fatalf("a write in read_only: %v", err)
+	for _, sql := range []string{"DELETE FROM notes", "DROP TABLE notes"} {
+		if _, err := c.Query(ctx, leg, sql, true); err == nil {
+			t.Fatalf("%q ran in read_only", sql)
+		}
+	}
+	// The session's own access mode, under the transaction's: a read-only
+	// session refuses a write itself (the review of 2026-12-16).
+	cl0, err := mysqlwire.Dial(ctx, mysqlwire.DialConfig{Addr: live.Addr, User: "pam_agent", Password: "Agent-Pa55-1", Database: "pamtest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cl0.Exec("SET SESSION TRANSACTION READ ONLY"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl0.Exec("DELETE FROM notes"); !errors.As(err, &se) || se.Code != 1792 {
+		t.Fatalf("a write in a read-only session: %v", err)
+	}
+	cl0.Close()
+	if res, err := c.Query(ctx, leg, "SELECT COUNT(*) FROM notes", true); err != nil || res.Rows[0][0] != "1" {
+		t.Fatalf("the table after the refusals: %+v %v", res, err)
 	}
 	cl, err := mysqlwire.Dial(ctx, mysqlwire.DialConfig{Addr: live.Addr, User: "pam_agent", Password: "Agent-Pa55-1", Database: "pamtest"})
 	if err != nil {

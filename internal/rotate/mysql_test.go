@@ -2,6 +2,7 @@ package rotate
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/mysqlwire/mysqltest"
@@ -31,7 +32,30 @@ func TestMySQLRotation(t *testing.T) {
 	if err := c.Rotate(ctx, tg, "app", "wrong", "x"); err == nil {
 		t.Fatal("a rotation signed in with the wrong password")
 	}
-	if got := mysqlQuote(`a'b\c`); got != `'a\'b\\c'` {
+	if got := mysqlQuote(`a'b\c`, false); got != `'a''b\\c'` {
 		t.Fatalf("quoting: %s", got)
+	}
+	if got := mysqlQuote(`a'b\c`, true); got != `'a''b\c'` {
+		t.Fatalf("quoting under NO_BACKSLASH_ESCAPES: %s", got)
+	}
+}
+
+// TestAMySQLRotationSaysNoPassword (the review of 2026-12-16): a server
+// without REPLACE (MariaDB, MySQL before 8.0.13) is asked again without it
+// and the rotation holds; a refusal is reported without the server's echo of
+// the statement, which holds both passwords; a password with a quote rotates.
+func TestAMySQLRotationSaysNoPassword(t *testing.T) {
+	srv := mysqltest.Start(t, "app", "Old-Pa55")
+	tg := store.Target{Name: "my-01", Host: srv.Host, Port: srv.Port, Protocol: "mysql"}
+	c := MySQLConnector{}
+	ctx := context.Background()
+	srv.SetRefuseAlter("replace")
+	if err := c.Rotate(ctx, tg, "app", "Old-Pa55", "New'Pa55"); err != nil || srv.Password() != "New'Pa55" {
+		t.Fatalf("without REPLACE: %v, the server holds %q", err, srv.Password())
+	}
+	srv.SetRefuseAlter("all")
+	err := c.Rotate(ctx, tg, "app", "New'Pa55", "Third-Pa55")
+	if err == nil || strings.Contains(err.Error(), "Pa55") || !strings.Contains(err.Error(), "1064") {
+		t.Fatalf("a refusal must say its code and no password: %v", err)
 	}
 }

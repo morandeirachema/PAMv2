@@ -2,11 +2,9 @@ package mysqlexec
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv2/internal/mysqlwire"
 	"github.com/morandeirachema/pamv2/internal/mysqlwire/mysqltest"
 )
 
@@ -24,18 +22,32 @@ func TestOneStatementReadOnly(t *testing.T) {
 		t.Fatalf("a read: %+v %v", res, err)
 	}
 	q := srv.Queries()
-	if len(q) != 3 || q[0] != "START TRANSACTION READ ONLY" || q[2] != "ROLLBACK" {
+	if len(q) != 4 || q[0] != "SET SESSION TRANSACTION READ ONLY" || q[1] != "START TRANSACTION READ ONLY" || q[3] != "ROLLBACK" {
 		t.Fatalf("the server saw %q", q)
 	}
-	var se *mysqlwire.ServerError
-	if _, err := c.Query(ctx, leg, "DELETE FROM orders", true); !errors.As(err, &se) || se.Code != 1792 {
-		t.Fatalf("a write in read_only: %v", err)
+	// read_only runs what reads, and nothing else reaches the server: DDL
+	// would commit the read-only transaction and run (the review of
+	// 2026-12-16), and the server's own administration is no read.
+	before0 := len(srv.Queries())
+	for _, sql := range []string{"DELETE FROM orders", "DROP TABLE orders", "  /* x */ TRUNCATE orders", "GRANT ALL ON *.* TO x", "SHUTDOWN", "KILL 7", "SET GLOBAL read_only = 0", "CALL p()"} {
+		if _, err := c.Query(ctx, leg, sql, true); err == nil || !strings.Contains(err.Error(), "ask for read_write") {
+			t.Fatalf("%q in read_only: %v", sql, err)
+		}
+	}
+	if len(srv.Queries()) != before0 {
+		t.Fatal("a statement read_only refuses reached the server")
+	}
+	for _, sql := range []string{"SHOW TABLES", "  (SELECT 1)", "/* why */ select 1", "WITH x AS (SELECT 1) SELECT * FROM x", "EXPLAIN SELECT 1"} {
+		if !ReadsOnly(sql) {
+			t.Fatalf("%q reads", sql)
+		}
 	}
 	if res, err := c.Query(ctx, leg, "DELETE FROM orders WHERE id = 1", false); err != nil || res.Command != "OK 1" {
 		t.Fatalf("read_write: %+v %v", res, err)
 	}
 	before := len(srv.Queries())
-	for _, sql := range []string{"SELECT 1; DROP TABLE orders", "SELECT * FROM t INTO OUTFILE '/tmp/x'", "LOAD DATA INFILE '/etc/passwd' INTO TABLE t", "SELECT LOAD_FILE('/etc/shadow')"} {
+	for _, sql := range []string{"SELECT 1; DROP TABLE orders", "SELECT * FROM t INTO OUTFILE '/tmp/x'", "LOAD DATA INFILE '/etc/passwd' INTO TABLE t", "SELECT LOAD_FILE('/etc/shadow')",
+		"SELECT LOAD_FILE/**/('/etc/passwd')", "SELECT * FROM t INTO/**/OUTFILE '/tmp/y'", "SELECT 1 /*! , LOAD_FILE('/etc/passwd') */", "SELECT 1 -- x\n INTO OUTFILE '/tmp/z'"} {
 		if _, err := c.Query(ctx, leg, sql, true); err == nil {
 			t.Fatalf("%q ran", sql)
 		}

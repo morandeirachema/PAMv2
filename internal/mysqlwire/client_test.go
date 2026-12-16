@@ -93,3 +93,14 @@ func TestPacketsAndIntegers(t *testing.T) {
 		t.Fatal("0xfb is NULL")
 	}
 }
+
+// TestAnEmptyPacketIsNoAnswer (the review of 2026-12-16): a server, or a
+// machine in the middle, that answers a sign-in with an empty packet gets an
+// error, not a panic.
+func TestAnEmptyPacketIsNoAnswer(t *testing.T) {
+	srv := mysqltest.Start(t, "app", "pw")
+	srv.SetEmptyAfterTLS(true)
+	if _, err := mysqlwire.Dial(context.Background(), mysqlwire.DialConfig{Addr: srv.Addr, User: "app", Password: "pw"}); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("an empty packet: %v", err)
+	}
+}

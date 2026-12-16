@@ -144,6 +144,11 @@ func Handshake41(nc net.Conn, cfg DialConfig) (*Client, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(p) == 0 {
+			// An empty packet is no answer, and must not be read as one (the
+			// review of 2026-12-16: p[0] below panicked on it).
+			return nil, errors.New("mysqlwire: an empty packet during sign-in")
+		}
 		switch {
 		case IsOK(p):
 			return &Client{Conn: c, Caps: caps, Server: hs, Plugin: plugin}, nil

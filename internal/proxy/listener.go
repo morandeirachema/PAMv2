@@ -154,6 +154,10 @@ func (l *listener) fireSessionEnd(credID int64) {
 	l.bg.Add(1)
 	go func() {
 		defer l.bg.Done()
+		// A panic in a rotation must not take the process down with it: the
+		// gateway, the handlers and the scheduler recover theirs, and this ran
+		// bare until the review of 2026-12-16.
+		defer recoverPanicLog(l.log, "session-end-rotation")
 		l.onSessionEnd(credID)
 	}()
 }

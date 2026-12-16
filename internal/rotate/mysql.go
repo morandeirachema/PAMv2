@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -37,26 +38,54 @@ func (c MySQLConnector) Verify(ctx context.Context, target store.Target, usernam
 	return cl.Close()
 }
 
-// Rotate sets newSecret as the account's password, then signs in with it.
+// Rotate sets newSecret as the account's password. Once the server has
+// taken the change it returns nil whatever happens next: the caller vaults
+// newSecret, and a rotation that reported failure after the change would
+// leave the account with a password nobody holds (the review of 2026-12-16).
+// The check that the new password signs in is reconciliation's.
+//
+// The server's own error text is never returned: it echoes the statement
+// near its error, and the statement holds both passwords.
 func (c MySQLConnector) Rotate(ctx context.Context, target store.Target, username, oldSecret, newSecret string) error {
 	if newSecret == "" {
 		return errors.New("mysql rotation: an empty password")
 	}
 	cl, err := c.dial(ctx, target, username, oldSecret)
 	if err != nil {
-		return err
+		return quiet(err)
 	}
-	err = cl.Exec("ALTER USER CURRENT_USER() IDENTIFIED BY " + mysqlQuote(newSecret) + " REPLACE " + mysqlQuote(oldSecret))
-	cl.Close()
-	if err != nil {
-		return err
+	defer cl.Close()
+	noBackslash := false
+	if res, err := cl.Query("SELECT @@SESSION.sql_mode", 1); err == nil && len(res.Rows) == 1 && res.Rows[0][0] != nil {
+		noBackslash = strings.Contains(strings.ToUpper(*res.Rows[0][0]), "NO_BACKSLASH_ESCAPES")
 	}
-	return c.Verify(ctx, target, username, newSecret)
+	quote := func(v string) string { return mysqlQuote(v, noBackslash) }
+	// REPLACE names the current password, for a server that requires it
+	// (password_require_current); MariaDB and MySQL before 8.0.13 have no
+	// REPLACE, and are asked again without it.
+	err = cl.Exec("ALTER USER CURRENT_USER() IDENTIFIED BY " + quote(newSecret) + " REPLACE " + quote(oldSecret))
+	var se *mysqlwire.ServerError
+	if errors.As(err, &se) && se.Code == 1064 {
+		err = cl.Exec("ALTER USER CURRENT_USER() IDENTIFIED BY " + quote(newSecret))
+	}
+	return quiet(err)
 }
 
-// mysqlQuote is a string literal under the server's default SQL mode, where
-// a backslash escapes: both it and the quote are doubled up.
-func mysqlQuote(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	return "'" + strings.ReplaceAll(s, "'", `\'`) + "'"
+// quiet is err without the server's message, which may quote the statement.
+func quiet(err error) error {
+	var se *mysqlwire.ServerError
+	if errors.As(err, &se) {
+		return fmt.Errorf("mysql rotation: the server refused it: error %d (%s)", se.Code, se.SQLState)
+	}
+	return err
+}
+
+// mysqlQuote is a string literal under the session's SQL mode: a quote is
+// doubled, which both modes read as one quote, and a backslash is doubled
+// only where it escapes (not under NO_BACKSLASH_ESCAPES).
+func mysqlQuote(s string, noBackslash bool) string {
+	if !noBackslash {
+		s = strings.ReplaceAll(s, `\`, `\\`)
+	}
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
