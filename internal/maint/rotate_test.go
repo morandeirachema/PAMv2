@@ -516,3 +516,35 @@ func TestRotateVaultKEKSharedAccountVersions(t *testing.T) {
 		t.Fatalf("second run rotated %d (%v), want 0", n, err)
 	}
 }
+
+// TestRotateVaultKEKRotationSubscriptions (the review of 2026-12-16): a
+// rotation subscription's signing secret, sealed under
+// store.RotationSubscriptionAAD, is the seventh kind; Phase 26 added the
+// table without the step, and after a -rotate-kek no notice could have been
+// signed.
+func TestRotateVaultKEKRotationSubscriptions(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	from, to := newVault(t), newVault(t)
+	sub := &store.RotationSubscription{Name: "pipeline", URL: "https://hooks.example/x", Selector: "env=prod", CreatedBy: "admin"}
+	if err := st.CreateRotationSubscription(ctx, sub); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := from.Encrypt(ctx, "the-signing-secret", store.RotationSubscriptionAAD(sub.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetRotationSubscriptionSecret(ctx, sub.ID, enc); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 1 {
+		t.Fatalf("rotated %d (%v), want 1", n, err)
+	}
+	got, _ := st.GetRotationSubscription(ctx, sub.ID)
+	if pt, err := to.Decrypt(ctx, got.SecretEnc, store.RotationSubscriptionAAD(sub.ID)); err != nil || pt != "the-signing-secret" {
+		t.Fatalf("the secret under the new key: %q %v", pt, err)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
+		t.Fatalf("second run rotated %d (%v), want 0", n, err)
+	}
+}

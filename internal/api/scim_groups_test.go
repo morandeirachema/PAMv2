@@ -630,3 +630,22 @@ func TestLeavingAGroupClosesEveryDoorOfTheAPI(t *testing.T) {
 	}
 	closed("taken out by the provider")
 }
+
+// TestAPatchPathNotReadIsRefused (the review of 2026-12-16): a member
+// removal this server does not read answered 204, and the person stayed in
+// the group while the provider believed them out. Each such path is a 400
+// invalidPath, and the group is as it was.
+func TestAPatchPathNotReadIsRefused(t *testing.T) {
+	f := newGroupsFixture(t, api.Options{ScimEnabled: true})
+	tok := f.scimKey("idp", true)
+	gid := f.scimGroup(tok, "dbas", f.dana)
+	for _, path := range []string{"members[value eq " + itoa(f.dana) + "]", `members[value eq "` + itoa(f.dana) + `" or value eq "999"]`, `members[display eq "dana"]`, "displayName", "nickName"} {
+		code, body := f.scim(http.MethodPatch, "/scim/v2/Groups/"+gid, tok, patchOps(map[string]any{"op": "remove", "path": path}))
+		if code != http.StatusBadRequest || body["scimType"] != "invalidPath" {
+			t.Fatalf("remove %s: %d %v", path, code, body)
+		}
+	}
+	if got := f.members(tok, gid); len(got) != 1 || got[0] != "dana" {
+		t.Fatalf("the group after the refused removals: %v", got)
+	}
+}

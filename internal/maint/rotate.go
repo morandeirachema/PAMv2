@@ -72,6 +72,14 @@ type VaultRotationStore interface {
 	ListSharedAccounts(ctx context.Context) ([]store.SharedAccount, error)
 	GetSharedAccount(ctx context.Context, id int64) (*store.SharedAccount, error)
 	SetSharedAccountSecret(ctx context.Context, id int64, secretEnc string) error
+	// Rotation subscriptions (PAMv2's Phase 26) — the seventh kind: each
+	// subscription's signing secret. Phase 26 added the table without this
+	// step, the omission the fourth kind taught; the review of 2026-12-16
+	// found it, after which every notice would have failed to open its
+	// secret, been retried for a day, and been given up on.
+	ListRotationSubscriptions(ctx context.Context) ([]store.RotationSubscription, error)
+	GetRotationSubscription(ctx context.Context, id int64) (*store.RotationSubscription, error)
+	SetRotationSubscriptionSecret(ctx context.Context, id int64, secretEnc string) error
 }
 
 // RotateVaultKEK re-encrypts every KEK-wrapped secret in the store — vaulted
@@ -148,6 +156,36 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		}
 		if err := st.SetSharedAccountSecret(ctx, a.ID, enc); err != nil {
 			return n, fmt.Errorf("shared account %d update: %w", a.ID, err)
+		}
+		n++
+	}
+
+	subs, err := st.ListRotationSubscriptions(ctx)
+	if err != nil {
+		return n, fmt.Errorf("list rotation subscriptions: %w", err)
+	}
+	for _, listed := range subs {
+		sub, err := st.GetRotationSubscription(ctx, listed.ID)
+		if err != nil {
+			return n, fmt.Errorf("rotation subscription %d: %w", listed.ID, err)
+		}
+		if sub.SecretEnc == "" {
+			continue
+		}
+		aad := store.RotationSubscriptionAAD(sub.ID)
+		if _, err := to.Decrypt(ctx, sub.SecretEnc, aad); err == nil {
+			continue
+		}
+		plain, err := from.Decrypt(ctx, sub.SecretEnc, aad)
+		if err != nil {
+			return n, fmt.Errorf("rotation subscription %d decrypt: %w", sub.ID, err)
+		}
+		enc, err := to.Encrypt(ctx, plain, aad)
+		if err != nil {
+			return n, fmt.Errorf("rotation subscription %d encrypt: %w", sub.ID, err)
+		}
+		if err := st.SetRotationSubscriptionSecret(ctx, sub.ID, enc); err != nil {
+			return n, fmt.Errorf("rotation subscription %d update: %w", sub.ID, err)
 		}
 		n++
 	}

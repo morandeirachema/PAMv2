@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -117,4 +118,37 @@ func TestAGroupGivenLaterApproves(t *testing.T) {
 	h.want(h.do("PUT", fmt.Sprintf("/api/users/%d/groups", bob.User.ID), bob.Token, map[string]any{"groups": []string{"sre-oncall"}}, nil), 403)
 	// Nor a role's name when a person is made.
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "dan", "role": "approver", "groups": []string{"admin"}}, nil), 400)
+}
+
+// TestInPamServerTheServerChangesTheGroups (the review of 2026-12-16): with
+// the server's way given (Options.ServerGroups, as pam-server gives it), a
+// change of groups here goes through it, under the caller's name, and this
+// program writes no row of its own: the server records the change once and
+// ends what it takes out of reach, which an administrator's reach can be.
+func TestInPamServerTheServerChangesTheGroups(t *testing.T) {
+	var calls []string
+	h := newMCPHarnessWith(t, approvalPolicy, func(o *api.Options) {
+		o.ServerGroups = func(ctx context.Context, actor string, id int64, change func([]string) []string) ([]string, []string, error) {
+			after := change(nil)
+			calls = append(calls, fmt.Sprintf("%s:%d:%v", actor, id, after))
+			return nil, after, nil
+		}
+	})
+	var bob struct {
+		User struct {
+			ID int `json:"id"`
+		} `json:"user"`
+	}
+	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "bob", "role": "approver"}, &bob), 201)
+	h.want(h.do("PUT", fmt.Sprintf("/api/users/%d/groups", bob.User.ID), adminKey, map[string]any{"groups": []string{"dbas"}}, nil), 200)
+	if len(calls) != 1 || !strings.HasSuffix(calls[0], fmt.Sprintf(":%d:[dbas]", bob.User.ID)) {
+		t.Fatalf("the server's way was not taken: %v", calls)
+	}
+	var evs []map[string]any
+	h.want(h.do("GET", "/api/audit?limit=500", adminKey, nil, &evs), 200)
+	for _, e := range evs {
+		if e["action"] == "user.groups_changed" {
+			t.Fatalf("this program wrote the server's row: %v", e)
+		}
+	}
 }

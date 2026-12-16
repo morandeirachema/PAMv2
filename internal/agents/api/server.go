@@ -112,6 +112,11 @@ type Options struct {
 	// privilege, read-only. pam-server gives it; nil, the two tools answer
 	// that they are pam-server's.
 	ServerInsights ServerInsights
+	// ServerGroups changes a person's groups through the server's one way
+	// (PAMv2's Phase 23, the review of 2026-12-16): in pam-server it ends a
+	// session through a target the change takes out of reach, which this
+	// program cannot see, and records the change. nil writes the row here.
+	ServerGroups func(ctx context.Context, actor string, id int64, change func(current []string) []string) (before, after []string, err error)
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
 	// DB configures the db_query connector (timeout, row cap, sslmode).

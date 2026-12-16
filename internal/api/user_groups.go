@@ -82,6 +82,9 @@ func (s *Server) changeGroups(ctx context.Context, actor string, u *store.User, 
 	if err != nil {
 		return nil, nil, err
 	}
+	// The change is made: its record and the sessions it ends must not
+	// depend on the caller staying connected (the review of 2026-12-16).
+	ctx = context.WithoutCancel(ctx)
 	var added, removed []string
 	for _, g := range after {
 		if !slices.Contains(before, g) {
@@ -114,6 +117,21 @@ func (s *Server) changeGroups(ctx context.Context, actor string, u *store.User, 
 	u.Groups = after
 	s.endSessionsOutOfReach(ctx, actor, u, reachBefore)
 	return before, after, nil
+}
+
+// ChangeUserGroups is changeGroups for the agent broker pam-server runs
+// (the review of 2026-12-16): its console changes an administrator's,
+// approver's or auditor's groups through here, so the change is recorded
+// once and what it takes out of reach is ended, as on the server's console.
+func (s *Server) ChangeUserGroups(ctx context.Context, actor string, id int64, change func(current []string) []string) (before, after []string, err error) {
+	u, err := s.store.GetUser(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !groupsHolder(u) {
+		return nil, nil, fmt.Errorf("a group is of people: an agent holds none")
+	}
+	return s.changeGroups(ctx, actor, u, change)
 }
 
 // sessionTargets is the names of the targets u reaches now, as the connect
@@ -224,6 +242,15 @@ func (s *Server) setUserGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
+	// A delegate does not change their own groups. The groups they may give
+	// are the ones they are in now, sign-in included, and a group the
+	// directory asserts only at sign-in, written onto their own row, would
+	// outlive the directory's word (the review of 2026-12-16).
+	if !p.IsAdmin() && strings.EqualFold(p.Name, u.Username) {
+		s.audit(r.Context(), "authz.denied", "user:"+u.Username+" reason:own-groups")
+		writeError(w, http.StatusForbidden, "you cannot change your own groups: an administrator can")
+		return
+	}
 	notHeld := ""
 	_, after, err := s.changeGroups(r.Context(), "", u, func(current []string) []string {
 		if !p.IsAdmin() {

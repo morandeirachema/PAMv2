@@ -32,8 +32,11 @@ const rotationNoticeActor = "system-rotation-notice"
 
 const rotationNoticeLockKey = int64(0x70616d5f726e74) // "pam_rnt"
 
-// rotationNoticeTimeout bounds one delivery. A receiver that is slow delays
-// its own notice and nothing else.
+// rotationNoticeTimeout bounds one delivery. A receiver that fails is tried
+// once a pass: its other notices due in the same pass are counted as failed
+// with its error, without a wait, so a dead receiver costs one timeout and
+// not one for each of its notices ahead of everybody else's (the review of
+// 2026-12-16).
 const rotationNoticeTimeout = 10 * time.Second
 
 type rotationSubscriptionIn struct {
@@ -198,6 +201,7 @@ func (s *Server) sendRotationNotices(ctx context.Context, now time.Time) (delive
 		return 0, 0
 	}
 	subs := map[int64]*store.RotationSubscription{}
+	down := map[int64]error{} // subscriptions whose receiver failed in this pass
 	for i := range due {
 		n := due[i]
 		sub, ok := subs[n.SubscriptionID]
@@ -211,7 +215,12 @@ func (s *Server) sendRotationNotices(ctx context.Context, now time.Time) (delive
 			subs[n.SubscriptionID] = sub
 		}
 		n.Attempts++
-		err := s.sendRotationNotice(ctx, sub, n)
+		err, wasDown := down[sub.ID]
+		if !wasDown {
+			if err = s.sendRotationNotice(ctx, sub, n); err != nil {
+				down[sub.ID] = err
+			}
+		}
 		at := now.UTC()
 		where := fmt.Sprintf("subscription:%s notice:%d credential:%d target:%s attempts:%d", sub.Name, n.ID, n.CredentialID, n.Target, n.Attempts)
 		switch {
