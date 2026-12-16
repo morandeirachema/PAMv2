@@ -547,7 +547,7 @@ jobs:
         # PAMv2's Phase 27: PAM_SSH_CA_PROVIDER=vault-transit against a Vault
         # dev server, for an ecdsa-p256 key and an ed25519 one.
         run: |
-          command -v sshd >/dev/null || { sudo apt-get update && sudo apt-get install -y openssh-server; }
+          [ -x /usr/sbin/sshd ] || { sudo apt-get update && sudo apt-get install -y openssh-server; }
           sudo mkdir -p /run/sshd
           ./.github/scripts/real-software/vault-ssh-ca.sh
       - name: External Secrets Operator on a real cluster
