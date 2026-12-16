@@ -73,9 +73,13 @@ func Name(now time.Time, lastID int64) string {
 	return fmt.Sprintf("checkpoint-%s-%d.json", now.UTC().Format("20060102T150405Z"), lastID)
 }
 
-// Write writes f into dir as name and returns the file's SHA-256. It goes
-// through a temporary file in the same directory, readable by the owner
-// alone, and never over an existing file: a checkpoint is written once.
+// Write writes f into dir as name and returns the file's SHA-256. The file
+// is created where it will stay, readable by the owner alone, and never over
+// an existing one (O_EXCL: a checkpoint is written once, and nothing can
+// appear between a check and the write). No temporary file and no rename:
+// both fail on the append-only or write-once storage a checkpoint directory
+// should be. A write cut short leaves a file that does not parse, which a
+// reader passes over and says so.
 func Write(dir, name string, f File) (sum string, err error) {
 	if !nameRE.MatchString(name) {
 		return "", fmt.Errorf("checkpoint: %q is not a checkpoint's name", name)
@@ -86,32 +90,24 @@ func Write(dir, name string, f File) (sum string, err error) {
 		return "", err
 	}
 	data = append(data, '\n')
-	path := filepath.Join(dir, name)
-	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("checkpoint: %s exists", name)
-	}
-	tmp, err := os.CreateTemp(dir, ".checkpoint-*")
+	out, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the operator's checkpoint directory and a name nameRE matched
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
+	if _, err := out.Write(data); err != nil {
+		out.Close()
 		return "", err
 	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+	if err := out.Sync(); err != nil {
+		out.Close()
 		return "", err
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
+	if err := out.Close(); err != nil {
 		return "", err
 	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return "", err
+	if d, err := os.Open(dir); err == nil { // the directory entry too, where the platform allows it
+		_ = d.Sync()
+		d.Close()
 	}
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:]), nil
@@ -124,10 +120,16 @@ type Entry struct {
 	Err  error
 }
 
-// List reads every checkpoint in dir, in the order they were written (their
-// names sort so). A file with a checkpoint's name that does not parse is an
-// entry with its error, not a failure of the listing; any other file is not
-// the directory's business and is passed over.
+// List reads every checkpoint in dir, ordered by the row its signed head
+// names, then by name. Not by the name's time: the time is in no signature,
+// and a genuine older checkpoint copied under a later name would otherwise
+// be taken for the newest, and the trail checked against a head it still
+// reaches (the review of 2026-12-16). A file whose name names another row
+// than its head is an entry with that error. A file with a checkpoint's name
+// that does not parse is an entry with its error, not a failure of the
+// listing; any other file is not the directory's business and is passed
+// over, and so is anything with a checkpoint's name that is not a regular
+// file (a FIFO would hang the read, a link to a device would fill memory).
 func List(dir string) ([]Entry, error) {
 	des, err := os.ReadDir(dir)
 	if err != nil {
@@ -135,34 +137,78 @@ func List(dir string) ([]Entry, error) {
 	}
 	var out []Entry
 	for _, de := range des {
-		if de.IsDir() || !nameRE.MatchString(de.Name()) {
+		if !nameRE.MatchString(de.Name()) {
 			continue
 		}
 		e := Entry{Name: de.Name()}
-		e.File, e.Err = Read(filepath.Join(dir, de.Name()))
+		if !de.Type().IsRegular() {
+			e.Err = fmt.Errorf("not a regular file (%s)", de.Type())
+		} else {
+			e.File, e.Err = Read(filepath.Join(dir, de.Name()))
+		}
+		if e.Err == nil {
+			if row := nameRow(de.Name()); row != e.File.Head.LastID {
+				e.Err = fmt.Errorf("its name says row %d, and its head row %d: the file was renamed or altered", row, e.File.Head.LastID)
+			}
+		}
 		out = append(out, e)
 	}
-	sort.Slice(out, func(i, j int) bool { return before(out[i].Name, out[j].Name) })
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := entryRow(out[i]), entryRow(out[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Name < out[j].Name
+	})
 	return out, nil
 }
 
-// before orders two checkpoint names by when they were written, then by the
-// row they name (as a number: two written in one second are still in order).
-func before(a, b string) bool {
-	ma, mb := nameRE.FindStringSubmatch(a), nameRE.FindStringSubmatch(b)
-	if ma[1] != mb[1] {
-		return ma[1] < mb[1]
+// nameRow is the row a checkpoint's name names.
+func nameRow(name string) int64 {
+	m := nameRE.FindStringSubmatch(name)
+	if m == nil {
+		return 0
 	}
-	na, _ := strconv.ParseInt(ma[2], 10, 64)
-	nb, _ := strconv.ParseInt(mb[2], 10, 64)
-	return na < nb
+	n, _ := strconv.ParseInt(m[2], 10, 64)
+	return n
 }
 
-// Read reads one checkpoint.
+// entryRow is the row an entry is ordered by: its signed head's, or for one
+// that did not read, its name's.
+func entryRow(e Entry) int64 {
+	if e.Err == nil {
+		return e.File.Head.LastID
+	}
+	return nameRow(e.Name)
+}
+
+// MaxSize is the largest checkpoint read: a head and a lineage of keys are a
+// few kilobytes.
+const MaxSize = 1 << 20
+
+// Read reads one checkpoint: a regular file of at most MaxSize bytes.
 func Read(path string) (File, error) {
-	raw, err := os.ReadFile(path) // #nosec G304 -- the operator's checkpoint directory, or a file they name
+	info, err := os.Stat(path)
 	if err != nil {
 		return File{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return File{}, fmt.Errorf("not a regular file (%s)", info.Mode().Type())
+	}
+	if info.Size() > MaxSize {
+		return File{}, fmt.Errorf("not a checkpoint: %d bytes, more than %d", info.Size(), MaxSize)
+	}
+	fh, err := os.Open(path) // #nosec G304 -- the operator's checkpoint directory, or a file they name
+	if err != nil {
+		return File{}, err
+	}
+	defer fh.Close()
+	raw, err := io.ReadAll(io.LimitReader(fh, MaxSize+1))
+	if err != nil {
+		return File{}, err
+	}
+	if len(raw) > MaxSize {
+		return File{}, fmt.Errorf("not a checkpoint: more than %d bytes", MaxSize)
 	}
 	var f File
 	if err := json.Unmarshal(raw, &f); err != nil {
@@ -222,15 +268,28 @@ func Newest(dir string, keys map[string]ed25519.PublicKey) (newest Entry, ok boo
 }
 
 // Trusted names the entry of f's lineage that one of trust matches (a hex
-// ed25519 public key, or a kid), or "" when none does: every later signer was
-// endorsed by the one before it, so one trusted key anchors the rest.
+// ed25519 public key, or a kid) and that anchors the key the head is signed
+// by, or "" when none does. Every signer after an entry was endorsed by the
+// one before it, so a trusted entry anchors itself and those after it, and
+// nothing before it: a lineage whose root is somebody's own key, with the
+// trusted key endorsed beneath it, anchors nothing that root signed (the
+// review of 2026-12-16 forged a checkpoint so, which this passed).
 func Trusted(f File, trust []string) string {
+	signer := -1
+	for i, e := range f.Lineage {
+		if e.KID == f.Head.KID {
+			signer = i
+		}
+	}
+	if signer < 0 {
+		return ""
+	}
 	for _, t := range trust {
 		t = strings.ToLower(strings.TrimSpace(t))
 		if t == "" {
 			continue
 		}
-		for _, e := range f.Lineage {
+		for _, e := range f.Lineage[:signer+1] {
 			if t == e.KID || t == strings.ToLower(e.PublicKey) {
 				return e.KID
 			}

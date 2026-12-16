@@ -402,7 +402,8 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 		} else {
 			out["checkpoint"] = state
 			if state.Reach == auditchain.Unreached {
-				out["ok"], out["broke_at_id"] = false, int64(0)
+				// Where the chain itself broke, if it did, is still the answer's.
+				out["ok"], out["broke_at_id"] = false, brokeAtID
 				writeJSON(w, http.StatusConflict, out)
 				return
 			}

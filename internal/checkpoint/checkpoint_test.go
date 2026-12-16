@@ -184,7 +184,7 @@ func TestCheckpointsAreCheckedOffline(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, second), altered, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if ok, out := check(dir, root); ok || !strings.Contains(out, "the file was altered") {
+	if ok, out := check(dir, root); ok || !strings.Contains(out, "altered") {
 		t.Fatalf("with one altered:\n%s", out)
 	}
 	if e, ok, passed, _ := Newest(dir, keys); !ok || e.Name != third || len(passed) != 0 {

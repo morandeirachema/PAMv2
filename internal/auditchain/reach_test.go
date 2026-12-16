@@ -3,6 +3,7 @@ package auditchain
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -91,7 +92,24 @@ func TestReachesAHeadKeptOutside(t *testing.T) {
 	// the anchor's HMAC.
 	rows, _ := ms.ListChain(ctx, 0)
 	at8 := c.SignAt(rows[7].ID, rows[7].HMAC)
-	cut := &anchoredStore{memStore: &memStore{rows: append([]Event(nil), rows[8:]...)}, through: rows[7].ID, head: rows[7].HMAC}
+	// An anchor no verified row names is not believed (the review of
+	// 2026-12-16): whoever can write the database could otherwise delete the
+	// tail and set the anchor past it.
+	forged := &anchoredStore{memStore: &memStore{rows: append([]Event(nil), rows[8:]...)}, through: rows[7].ID, head: rows[7].HMAC}
+	cf, err := New(c.key, c.signer(), forged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, detail, err := cf.Reaches(ctx, kept); err != nil || got != Unreached || !strings.Contains(detail, "not believed") {
+		t.Fatalf("an anchor no cut row names: %s %q %v", got, detail, err)
+	}
+	// A real cut: the row that records it is chained, then the rows behind
+	// the anchor are gone.
+	if _, err := c.Append(ctx, Event{Actor: "system-retention", Action: ActionTrailCut, Detail: CutDetail(rows[7].ID, rows[7].HMAC, "")}); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := ms.ListChain(ctx, 0)
+	cut := &anchoredStore{memStore: &memStore{rows: append([]Event(nil), after[8:]...)}, through: rows[7].ID, head: rows[7].HMAC}
 	c2, err := New(c.key, c.signer(), cut)
 	if err != nil {
 		t.Fatal(err)
