@@ -73,6 +73,26 @@ func (m *Memstore) GetChainHead(_ context.Context) (*auditchain.Event, error) {
 	return nil, nil
 }
 
+// DeleteTrailAfter deletes every row of the trail after id and says how many:
+// what somebody with the database's password can do to a chain, which then
+// still verifies (PAMv2's Phase 25). It is not part of store.Store; it is here
+// for the tests that prove an exported checkpoint notices.
+func (m *Memstore) DeleteTrailAfter(id int64) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := m.audit[:0]
+	n := 0
+	for _, e := range m.audit {
+		if e.Chain == store.ChainTrail && e.ID > id {
+			n++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	m.audit = kept
+	return n
+}
+
 // ChainAnchor is the anchor the trail was last cut behind (PAMv2's Phase 17).
 func (m *Memstore) ChainAnchor(_ context.Context) (int64, []byte, bool, error) {
 	m.mu.Lock()
