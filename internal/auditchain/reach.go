@@ -31,9 +31,11 @@ const (
 // deletion pass again; this compares the row itself.
 //
 // It does not check the head's signature (VerifyHead does, against a key the
-// caller trusts) nor walk the chain (Verify does): a caller that accepts
-// ReachedCut is trusting the anchor, which Verify believes only when a
-// verified row names it.
+// caller trusts). It walks the chain only to answer ReachedCut: the anchor is
+// believed only when Verify believes it, which is when a verified row of the
+// chain names it. Until the review of 2026-12-16 it took the anchor's word,
+// and whoever could write the database could delete the tail, set the anchor
+// past it, and have every check say "cut".
 func (c *Chain) Reaches(ctx context.Context, sh SignedHead) (Reach, string, error) {
 	want, err := hex.DecodeString(sh.Head)
 	if err != nil {
@@ -48,14 +50,24 @@ func (c *Chain) Reaches(ctx context.Context, sh SignedHead) (Reach, string, erro
 		if err != nil {
 			return Unreached, "", err
 		}
+		cut := func(detail string) (Reach, string, error) {
+			res, err := c.Verify(ctx, 0)
+			if err != nil {
+				return Unreached, "", err
+			}
+			if !res.OK {
+				return Unreached, fmt.Sprintf("row %d would be behind the retention anchor at row %d, and the chain does not verify from it (it breaks at row %d): the anchor is not believed", sh.LastID, through, res.BrokeAtID), nil
+			}
+			return ReachedCut, detail, nil
+		}
 		switch {
 		case anchored && through == sh.LastID:
 			if hmac.Equal(anchorHead, want) {
-				return ReachedCut, fmt.Sprintf("row %d is the retention anchor, with the HMAC the head names", sh.LastID), nil
+				return cut(fmt.Sprintf("row %d is the retention anchor, with the HMAC the head names", sh.LastID))
 			}
 			return Unreached, fmt.Sprintf("row %d is the retention anchor, with another HMAC than the head names", sh.LastID), nil
 		case anchored && through > sh.LastID:
-			return ReachedCut, fmt.Sprintf("row %d was cut by retention, behind the anchor at row %d", sh.LastID, through), nil
+			return cut(fmt.Sprintf("row %d was cut by retention, behind the anchor at row %d", sh.LastID, through))
 		}
 	}
 	rows, err := c.st.ListChainAfter(ctx, sh.LastID-1, 1)

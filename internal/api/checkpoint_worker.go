@@ -43,8 +43,9 @@ const checkpointActor = "system-checkpoint"
 //
 // A trail that does not reach its checkpoint does not stop the server from
 // starting. It is said in a row, an alert, a metric and the log, at every
-// start until a checkpoint is written past it, and in every answer of
-// GET /api/audit/verify. A server that refused to start would turn a restore
+// pass, and in every answer of GET /api/audit/verify, until the checkpoint
+// it does not reach is moved out of the directory: the newest checkpoint is
+// the one of the highest row, which a later, shorter trail never passes. A server that refused to start would turn a restore
 // from a backup, whose trail is rightly shorter than the newest checkpoint,
 // into an outage of every session, and would give whoever can delete rows a
 // way to take the PAM down.
