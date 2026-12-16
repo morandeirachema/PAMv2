@@ -11,8 +11,9 @@
 
 VAULT_IMAGE=${VAULT_IMAGE:-hashicorp/vault:1.21}
 VAULT=$RUN_ID-vault TOKEN=pamv2-real-software-root
-# sshd is in /usr/sbin, which is not on every PATH a CI step runs with.
-SSHD=${PAM_TEST_SSHD:-$(PATH="$PATH:/usr/sbin:/sbin" command -v sshd || echo /usr/sbin/sshd)}
+# sshd is in /usr/sbin, which is not on every PATH a CI step runs with; and
+# lib.sh has a function of that name, which command -v would answer with.
+SSHD=${PAM_TEST_SSHD:-$(PATH="$PATH:/usr/sbin:/sbin" type -P sshd || echo /usr/sbin/sshd)}
 [ -x "$SSHD" ] || fail "no sshd: install openssh-server, or set PAM_TEST_SSHD"
 
 say "a Vault dev server ($VAULT_IMAGE)"

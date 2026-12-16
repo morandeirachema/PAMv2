@@ -294,6 +294,7 @@ flowchart LR
   n_session --> n_aesgcm
   n_session --> n_logging
   n_slack --> n_fips
+  n_sshdtest --> n_fips
   n_storetest --> n_auditchain
   n_storetest --> n_session
   n_storetest --> n_store
