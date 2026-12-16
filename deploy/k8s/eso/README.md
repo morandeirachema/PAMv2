@@ -81,6 +81,7 @@ named explicitly. That is a property of the provider, not a gap here.
 
    ```bash
    kubectl -n pamv2 create secret generic pamv2-app-key --from-literal=token='<token>'
+   kubectl -n pamv2 label secret pamv2-app-key external-secrets.io/type=webhook
    kubectl -n pamv2 create secret generic pamv2-ca --from-file=ca.crt=/path/to/pam-ca.crt
    kubectl -n pamv2 apply -f secretstore.yaml -f externalsecret.yaml
    ```

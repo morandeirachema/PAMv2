@@ -25,14 +25,14 @@ NEW_IMAGE=${1:-pamv2:ci}
 ESO_CHART=${ESO_CHART:-2.15.0}
 NET=$RUN_ID-net PG=$RUN_ID-pg SRV=$RUN_ID-server SSHD=$RUN_ID-sshd CLUSTER=$RUN_ID
 API=https://127.0.0.1:18150 ADMIN_KEY=eso-admin-key-0123456789
-ES=app-db-credentials
+ES=app-db-credentials NS=pamv2
 WORK=$(mktemp -d)
 export KUBECONFIG=$WORK/kubeconfig
 
 # why prints what the operator and the cluster say, then fails.
 why() {
 	echo "--- the ExternalSecret"
-	kubectl -n pamv2 get externalsecret "$ES" -o yaml 2>&1 | sed -n '/^status:/,$p' || true
+	kubectl -n "$NS" get externalsecret "$ES" -o yaml 2>&1 | sed -n '/^status:/,$p' || true
 	echo "--- the operator's last lines"
 	kubectl -n external-secrets logs deploy/external-secrets --tail=25 2>&1 || true
 	echo "--- the trail's last rows"
@@ -116,7 +116,7 @@ pass "an application, its grant and the alias prod-db-password"
 
 say "the manifests of deploy/k8s/eso, as written"
 SRV_IP=$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' "$SRV")
-kubectl create namespace pamv2 >/dev/null
+kubectl create namespace "$NS" >/dev/null
 # pamv2.pamv2.svc:8080, the address the SecretStore is written for, is this
 # server: a Service with no selector and the one endpoint it stands for.
 kubectl apply -f - >/dev/null <<EOF
@@ -124,7 +124,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: pamv2
-  namespace: pamv2
+  namespace: $NS
 spec:
   ports:
     - name: https
@@ -135,7 +135,7 @@ apiVersion: discovery.k8s.io/v1
 kind: EndpointSlice
 metadata:
   name: pamv2-1
-  namespace: pamv2
+  namespace: $NS
   labels:
     kubernetes.io/service-name: pamv2
 addressType: IPv4
@@ -146,18 +146,19 @@ ports:
 endpoints:
   - addresses: ["$SRV_IP"]
 EOF
-kubectl -n pamv2 create secret generic pamv2-ca --from-file=ca.crt="$WORK/tls/ca.crt" >/dev/null
-kubectl -n pamv2 apply -f deploy/k8s/eso/secretstore.yaml -f deploy/k8s/eso/externalsecret.yaml >/dev/null || fail "the manifests did not apply"
-# The file carries no key, as it says; the real one replaces its placeholder.
-kubectl -n pamv2 create secret generic pamv2-app-key --from-literal=token="$APP_TOKEN" --dry-run=client -o yaml | kubectl apply -f - >/dev/null 2>&1
+# The three commands of deploy/k8s/eso/README.md, step 3, as it gives them.
+kubectl -n "$NS" create secret generic pamv2-app-key --from-literal=token="$APP_TOKEN" >/dev/null
+kubectl -n "$NS" label secret pamv2-app-key external-secrets.io/type=webhook >/dev/null
+kubectl -n "$NS" create secret generic pamv2-ca --from-file=ca.crt="$WORK/tls/ca.crt" >/dev/null
+kubectl -n "$NS" apply -f deploy/k8s/eso/secretstore.yaml -f deploy/k8s/eso/externalsecret.yaml >/dev/null || fail "the manifests did not apply"
 
 # ready prints the ExternalSecret's Ready condition as STATUS/REASON.
 ready() {
-	kubectl -n pamv2 get externalsecret "$ES" \
+	kubectl -n "$NS" get externalsecret "$ES" \
 		-o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || true
 }
 # resync asks the operator to look again now.
-resync() { kubectl -n pamv2 annotate externalsecret "$ES" force-sync="$(date +%s%N)" --overwrite >/dev/null; }
+resync() { kubectl -n "$NS" annotate externalsecret "$ES" force-sync="$(date +%s%N)" --overwrite >/dev/null; }
 # wait_ready STATUS waits for the Ready condition to be True or False.
 wait_ready() {
 	for _ in $(seq 1 90); do
@@ -168,7 +169,7 @@ wait_ready() {
 }
 # in_secret prints the password the Kubernetes Secret holds, or nothing.
 in_secret() {
-	kubectl -n pamv2 get secret "$ES" -o jsonpath='{.data.password}' 2>/dev/null | base64 --decode 2>/dev/null || true
+	kubectl -n "$NS" get secret "$ES" -o jsonpath='{.data.password}' 2>/dev/null | base64 --decode 2>/dev/null || true
 }
 # vaulted prints the credential's secret as the vault holds it now.
 vaulted() { api -X POST "$API/api/credentials/$CID/reveal" | jq -r .secret; }
@@ -185,7 +186,7 @@ grep -q 'Root-Pa55-word-1' <<<"$TRAIL" && fail "the secret is in the trail"
 pass "each retrieval is in the trail as the application's, with its alias and without the secret"
 
 say "a rotation arrives after the refresh interval"
-kubectl -n pamv2 patch externalsecret "$ES" --type merge -p '{"spec":{"refreshInterval":"10s"}}' >/dev/null
+kubectl -n "$NS" patch externalsecret "$ES" --type merge -p '{"spec":{"refreshInterval":"10s"}}' >/dev/null
 CODE=$(api -o "$WORK/rotate.json" -w '%{http_code}' -X POST "$API/api/credentials/$CID/rotate")
 [ "$CODE" = 200 ] || fail "the rotation answered $CODE: $(cat "$WORK/rotate.json")"
 ROTATED=$(vaulted)
@@ -225,14 +226,14 @@ say "revoking the grant with deletionPolicy: Delete"
 GID=$(grant)
 resync
 wait_ready True
-kubectl -n pamv2 patch externalsecret "$ES" --type merge -p '{"spec":{"target":{"deletionPolicy":"Delete"}}}' >/dev/null || fail "the deletion policy was not set"
+kubectl -n "$NS" patch externalsecret "$ES" --type merge -p '{"spec":{"target":{"deletionPolicy":"Delete"}}}' >/dev/null || fail "the deletion policy was not set"
 [ "$(api -o /dev/null -w '%{http_code}' -X DELETE "$API/v1/apps/$APP_ID/grants/$GID")" = 204 ] || fail "the grant was not revoked"
 resync
 for _ in $(seq 1 45); do
-	kubectl -n pamv2 get secret "$ES" >/dev/null 2>&1 || break
+	kubectl -n "$NS" get secret "$ES" >/dev/null 2>&1 || break
 	sleep 2
 done
-kubectl -n pamv2 get secret "$ES" >/dev/null 2>&1 && why "with deletionPolicy: Delete, revoking the grant left the Secret"
+kubectl -n "$NS" get secret "$ES" >/dev/null 2>&1 && why "with deletionPolicy: Delete, revoking the grant left the Secret"
 pass "the Secret is removed, and the ExternalSecret is $(ready)"
 
 say "External Secrets Operator on a real cluster: every check passed"
