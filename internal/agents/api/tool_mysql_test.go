@@ -77,11 +77,13 @@ func TestMySQLDBQuery(t *testing.T) {
 		t.Fatalf("the read's result: %v", r)
 	}
 	q := srv.Queries()
-	if len(q) != 3 || q[0] != "START TRANSACTION READ ONLY" || q[1] != "SELECT id FROM orders" || q[2] != "ROLLBACK" {
+	if len(q) != 4 || q[0] != "SET SESSION TRANSACTION READ ONLY" || q[2] != "SELECT id FROM orders" || q[3] != "ROLLBACK" {
 		t.Fatalf("the server saw %q", q)
 	}
-	if res := call(map[string]any{"sql": "DELETE FROM orders"}); res["status"] == "executed" || !strings.Contains(fmt.Sprint(res), "READ ONLY") {
-		t.Fatalf("a write in read_only: %v", res)
+	for _, sql := range []string{"DELETE FROM orders", "DROP TABLE orders"} {
+		if res := call(map[string]any{"sql": sql}); res["status"] == "executed" || !strings.Contains(fmt.Sprint(res), "read_write") {
+			t.Fatalf("%q in read_only: %v", sql, res)
+		}
 	}
 	if res := call(map[string]any{"sql": "DELETE FROM orders", "mode": "read_write"}); res["status"] == "executed" {
 		t.Fatalf("a denied write ran: %v", res)
@@ -95,7 +97,7 @@ func TestMySQLDBQuery(t *testing.T) {
 	if len(srv.Queries()) != before {
 		t.Fatalf("a refused statement reached the server: %q", srv.Queries()[before:])
 	}
-	if ok, refused := srv.SignIns(); ok < 2 || refused != 0 {
+	if ok, refused := srv.SignIns(); ok != 1 || refused != 0 { // the reads; nothing refused signed in
 		t.Fatalf("sign-ins %d, refusals %d", ok, refused)
 	}
 	var evs []map[string]any

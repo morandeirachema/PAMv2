@@ -37,11 +37,17 @@ type Server struct {
 	// fullAuth makes caching_sha2_password ask for the password itself, as a
 	// real server does when its cache is cold.
 	fullAuth bool
-	password string
-	queries  []string
-	signIns  int
-	refused  int
-	nextStmt uint32
+	// refuseAlter is "replace" (ALTER USER … REPLACE is a syntax error, as
+	// on MariaDB) or "all" (every ALTER USER is), each answered with the
+	// statement echoed, as a real server's 1064 does.
+	refuseAlter string
+	// emptyAfterTLS sends an empty packet where the sign-in's answer goes.
+	emptyAfterTLS bool
+	password      string
+	queries       []string
+	signIns       int
+	refused       int
+	nextStmt      uint32
 }
 
 // Start runs the fake until the test ends, for one account.
@@ -80,6 +86,21 @@ func (s *Server) SetFullAuth(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fullAuth = on
+}
+
+// SetRefuseAlter makes ALTER USER a syntax error: "replace" only with a
+// REPLACE clause, "all" always, "" never.
+func (s *Server) SetRefuseAlter(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuseAlter = mode
+}
+
+// SetEmptyAfterTLS makes the server answer a sign-in with an empty packet.
+func (s *Server) SetEmptyAfterTLS(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emptyAfterTLS = on
 }
 
 // Password is the account's password now (a rotation changes it).
@@ -148,6 +169,13 @@ func (s *Server) serve(nc net.Conn, cert tls.Certificate) {
 	if rsp, err = mysqlwire.ParseResponse(p); err != nil {
 		return
 	}
+	s.mu.Lock()
+	empty := s.emptyAfterTLS
+	s.mu.Unlock()
+	if empty {
+		_ = c.WritePacket(nil)
+		return
+	}
 	auth := rsp.AuthData
 	if rsp.Plugin != plugin {
 		if err := c.WritePacket(mysqlwire.AuthSwitch(plugin, nonce)); err != nil {
@@ -199,7 +227,7 @@ func (s *Server) serve(nc net.Conn, cert tls.Certificate) {
 	s.commands(c, rsp.Capabilities)
 }
 
-var alterUser = regexp.MustCompile(`(?i)^ALTER USER .* IDENTIFIED BY '([^']*)'`)
+var alterUser = regexp.MustCompile(`(?i)^ALTER USER .* IDENTIFIED BY '((?:[^']|'')*)'`)
 
 func (s *Server) commands(c *mysqlwire.Conn, caps uint32) {
 	readOnly := false
@@ -236,10 +264,12 @@ func (s *Server) commands(c *mysqlwire.Conn, caps uint32) {
 			switch {
 			case strings.Contains(strings.TrimRight(sql, "; "), ";") && caps&mysqlwire.ClientMultiStatements == 0:
 				_ = c.WritePacket(mysqlwire.Err(1064, "42000", "You have an error in your SQL syntax"))
+			case alterUser.MatchString(sql) && s.alterRefused(sql):
+				_ = c.WritePacket(mysqlwire.Err(1064, "42000", "You have an error in your SQL syntax; check the manual near '"+sql[strings.Index(sql, "IDENTIFIED"):]+"' at line 1"))
 			case alterUser.MatchString(sql):
 				m := alterUser.FindStringSubmatch(sql)
 				s.mu.Lock()
-				s.password = m[1]
+				s.password = strings.ReplaceAll(m[1], "''", "'")
 				s.mu.Unlock()
 				_ = c.WritePacket(mysqlwire.OK())
 			case strings.HasPrefix(upper, "START TRANSACTION READ ONLY"):
@@ -281,6 +311,12 @@ func (s *Server) rows(c *mysqlwire.Conn, caps uint32, sql string) {
 	} else {
 		_ = c.WritePacket([]byte{0xfe, 0, 0, 2, 0})
 	}
+}
+
+func (s *Server) alterRefused(sql string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refuseAlter == "all" || (s.refuseAlter == "replace" && strings.Contains(sql, " REPLACE "))
 }
 
 func (s *Server) record(q string) {

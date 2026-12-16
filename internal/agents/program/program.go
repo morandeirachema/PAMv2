@@ -633,7 +633,11 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	opts.MSSQL = mssqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, TLS: cfg.MSSQLTLS}
 	// And its MySQL leg (PAMv2's Phase 29): TLS always, verified by the
 	// target's CA when it has one.
-	opts.MySQL = mysqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows}
+	opts.MySQL = mysqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows,
+		Verify: cfg.DBSSLMode == "verify-full" || cfg.DBSSLMode == "verify-ca"}
+	if !opts.MySQL.Verify {
+		log.Warn("db_query's MySQL leg trusts a target's certificate unchecked unless the target names its CA; set PAM_DB_SSLMODE=verify-full to check it against the system's roots")
+	}
 	if cfg.MSSQLTLS == mssqlexec.TLSRequire {
 		log.Warn("PAM_MSSQL_TLS=require encrypts the SQL Server leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify with the target's CA.")
 	}

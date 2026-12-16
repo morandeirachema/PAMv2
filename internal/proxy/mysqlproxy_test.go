@@ -205,6 +205,28 @@ func TestMySQLGatewayCommandControl(t *testing.T) {
 	if p, err := cl.ReadPacket(); err != nil || !mysqlwire.IsErr(p) || !strings.Contains(mysqlwire.ParseErr(p).Message, "com_change_user") {
 		t.Fatalf("COM_CHANGE_USER: %q %v", p, err)
 	}
+	// Commands nobody listed are refused (the review of 2026-12-16 found
+	// COM_REFRESH passed on), and so is SQL's KILL.
+	for _, c := range []struct {
+		payload []byte
+		says    string
+	}{
+		{[]byte{0x07, 0x01}, "com_refresh"},
+		{[]byte{0x08}, "com_shutdown"},
+		{[]byte{0x2a, 0x00}, "command_0x2a"},
+		{append([]byte{mysqlwire.ComQuery}, " /* x */ KILL QUERY 7"...), "KILL"},
+	} {
+		cl.Seq = 0
+		if err := cl.WritePacket(c.payload); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := cl.ReadPacket(); err != nil || !mysqlwire.IsErr(p) || !strings.Contains(mysqlwire.ParseErr(p).Message, c.says) {
+			t.Fatalf("%q: %q %v", c.payload, p, err)
+		}
+	}
+	if _, err := cl.Query("SELECT 2", 0); err != nil {
+		t.Fatalf("the session after the refusals: %v", err)
+	}
 	// A prepared statement, and one refused.
 	prepare := func(sql string) []byte {
 		cl.Seq = 0
@@ -235,9 +257,17 @@ func TestMySQLGatewayCommandControl(t *testing.T) {
 		t.Fatalf("EXECUTE: %q %v", p, err)
 	}
 	for _, q := range fake.Queries() {
-		if strings.Contains(strings.ToUpper(q), "DROP") {
+		if strings.Contains(strings.ToUpper(q), "DROP") || strings.Contains(strings.ToUpper(q), "KILL") {
 			t.Fatalf("a refused statement reached the server: %q", q)
 		}
+	}
+	// A database the rules refuse, named at sign-in, never reaches the server.
+	before := len(fake.Queries())
+	if _, err := mysqlwire.Dial(context.Background(), mysqlwire.DialConfig{Addr: addr, User: "app@my-01", Password: proxyAPIKey, Database: "drop table x"}); err == nil {
+		t.Fatal("a sign-in naming a refused database went through")
+	}
+	if ok, _ := fake.SignIns(); ok != 1 || len(fake.Queries()) != before {
+		t.Fatalf("the refused sign-in reached the server: %d sign-ins", ok)
 	}
 	for _, want := range [][]string{
 		{"command.blocked", "via:mysql", "DROP TABLE accounts"},

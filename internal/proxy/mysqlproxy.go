@@ -25,12 +25,14 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/mysqlwire"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
@@ -187,7 +189,9 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		caps |= mysqlwire.ClientSSL
 	}
 	n := nonce()
-	hs := &mysqlwire.Handshake{ServerVersion: "8.4.0-PAMv2", ConnectionID: 1, Nonce: n, Capabilities: caps, Charset: 255, Status: 2, Plugin: mysqlwire.CachingSHA2}
+	var cid [4]byte
+	_, _ = rand.Read(cid[:])
+	hs := &mysqlwire.Handshake{ServerVersion: "8.4.0-PAMv2", ConnectionID: binary.LittleEndian.Uint32(cid[:]) &^ (1 << 31), Nonce: n, Capabilities: caps, Charset: 255, Status: 2, Plugin: mysqlwire.CachingSHA2}
 	if err := c.WritePacket(hs.Encode()); err != nil {
 		return
 	}
@@ -278,6 +282,16 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		return
 	}
 	target, cred, secret := res.target, res.cred, res.secret
+	// The database the client named at sign-in is a USE the target runs
+	// before anything else: the rules see it as they see COM_INIT_DB.
+	if database != "" {
+		use := "USE `" + database + "`"
+		if pat, blocked := cmdguard.Check(m.pol.guard, m.pol.allowGuard, use); blocked {
+			m.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:mysql pattern:%s sql:%s", target.Name, pat, auditCmd(use)))
+			fail(mysqlErrPolicy, "42000", "PAMv2: command blocked by policy")
+			return
+		}
+	}
 
 	up, err := m.dialUpstream(ctx, target, cred.Username, secret, rsp)
 	secret = ""
@@ -350,8 +364,23 @@ func (m *MySQLProxy) dialUpstream(ctx context.Context, target *store.Target, use
 	return up, nil
 }
 
-// refusedCommands are what no brokered session may send: signing in again as
-// somebody else, replication, cloning, and killing other sessions by id.
+// passedCommands are the commands a brokered session may send, beside the
+// statements the relay reads (COM_QUERY, COM_STMT_PREPARE, COM_INIT_DB) and
+// COM_STMT_EXECUTE, which it records: none of these does anything a
+// statement did not already pass. Every other command is refused, by name
+// where it has one (refusedCommands): an allow list, because a command byte
+// nobody listed is one nobody read (the review of 2026-12-16 found
+// COM_REFRESH, which flushes privileges and deletes binary logs, passed on
+// unread).
+var passedCommands = map[byte]bool{
+	mysqlwire.ComPing: true, mysqlwire.ComStatistics: true, mysqlwire.ComStmtSendLongData: true,
+	mysqlwire.ComStmtClose: true, mysqlwire.ComStmtReset: true, mysqlwire.ComSetOption: true,
+	mysqlwire.ComStmtFetch: true, mysqlwire.ComResetConnection: true,
+}
+
+// refusedCommands names the commands no brokered session may send: signing
+// in again as somebody else, replication, cloning, killing other sessions by
+// id, and the server's own administration.
 var refusedCommands = map[byte]string{
 	mysqlwire.ComChangeUser:     "com_change_user",
 	mysqlwire.ComBinlogDump:     "com_binlog_dump",
@@ -360,7 +389,14 @@ var refusedCommands = map[byte]string{
 	mysqlwire.ComClone:          "com_clone",
 	mysqlwire.ComProcessKill:    "com_process_kill",
 	mysqlwire.ComDebug:          "com_debug",
+	0x07:                        "com_refresh",
+	0x08:                        "com_shutdown",
 }
+
+// killStatement is SQL's KILL [CONNECTION|QUERY] <id>: a session's id names
+// the target's threads, not this person's, and the mysql client sends one on
+// Ctrl-C over a connection of its own. Refused, as COM_PROCESS_KILL is.
+var killStatement = regexp.MustCompile(`(?is)^\s*(/\*.*?\*/\s*)*KILL\b`)
 
 // mysqlSQLClient answers a refused statement with an ERR, which leaves the
 // session usable: a command and its answer are one exchange.
@@ -392,7 +428,7 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 	// an execution is on record with what it runs.
 	var smu sync.Mutex
 	stmts := map[uint32]string{}
-	pending := ""
+	var pending []string // prepares sent, oldest first, not yet answered
 	touch := m.sessions.Activity(sid)
 
 	var wg sync.WaitGroup
@@ -409,10 +445,18 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 			}
 			touch()
 			cmd := p[0]
-			if name, refused := refusedCommands[cmd]; refused {
-				m.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:mysql pattern:%s sql:[%s]", target.Name, name, name))
-				cl.refuse("PAMv2: " + name + " is not brokered")
-				continue
+			switch cmd {
+			case mysqlwire.ComQuery, mysqlwire.ComStmtPrepare, mysqlwire.ComInitDB, mysqlwire.ComStmtExecute, mysqlwire.ComQuit:
+			default:
+				if !passedCommands[cmd] {
+					name, known := refusedCommands[cmd]
+					if !known {
+						name = fmt.Sprintf("command_0x%02x", cmd)
+					}
+					m.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:mysql pattern:%s sql:[%s]", target.Name, name, name))
+					cl.refuse("PAMv2: " + name + " is not brokered")
+					continue
+				}
 			}
 			var text, record string
 			switch cmd {
@@ -440,6 +484,11 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 				_ = up.WriteRaw(mysqlwire.Frame(0, p))
 				return
 			}
+			if text != "" && killStatement.MatchString(text) {
+				m.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:mysql pattern:kill sql:%s", target.Name, auditCmd(text)))
+				cl.refuse("PAMv2: KILL names the target's threads, not yours, and is not brokered")
+				continue
+			}
 			if text != "" {
 				if blocked, kill := sqlBlockedStatement(ctx, &m.listener, &m.pol, cl, actor, target, text, false, rs); blocked {
 					if kill {
@@ -456,7 +505,7 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 			}
 			if cmd == mysqlwire.ComStmtPrepare {
 				smu.Lock()
-				pending = text
+				pending = append(pending, text)
 				smu.Unlock()
 			}
 			if err := up.WriteRaw(mysqlwire.Frame(0, p)); err != nil {
@@ -473,13 +522,19 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 			if err != nil {
 				return
 			}
-			if raw[3] == 1 { // the first packet of an answer
+			// The first packet of an answer to a prepare is a PREPARE_OK of
+			// exactly twelve bytes, or an ERR: matched to the prepares in the
+			// order they were sent.
+			if raw[3] == 1 && len(payload) > 0 {
 				smu.Lock()
-				if pending != "" {
-					if len(payload) >= 5 && payload[0] == 0x00 {
-						stmts[binary.LittleEndian.Uint32(payload[1:5])] = pending
+				if len(pending) > 0 {
+					switch {
+					case payload[0] == 0x00 && len(payload) == 12:
+						stmts[binary.LittleEndian.Uint32(payload[1:5])] = pending[0]
+						pending = pending[1:]
+					case payload[0] == 0xff:
+						pending = pending[1:]
 					}
-					pending = ""
 				}
 				smu.Unlock()
 			}

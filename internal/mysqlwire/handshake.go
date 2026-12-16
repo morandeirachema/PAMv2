@@ -43,6 +43,9 @@ func (h *Handshake) Encode() []byte {
 
 // ParseHandshake reads a HandshakeV10 (or the ERR a server sends instead).
 func ParseHandshake(p []byte) (*Handshake, error) {
+	if len(p) == 0 {
+		return nil, errors.New("mysqlwire: an empty handshake")
+	}
 	if IsErr(p) {
 		return nil, ParseErr(p)
 	}
