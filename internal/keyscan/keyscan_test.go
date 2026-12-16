@@ -79,7 +79,7 @@ func TestJudgeTheEstate(t *testing.T) {
 	targets := []Target{
 		{Name: "db-01", Keys: []Key{k("root", true, "SHA256:stranger", "", false), k("root", true, "SHA256:vaulted", "credential:7", false), k("deploy", false, "SHA256:shared", "", true)},
 			Unreadable: []Unreadable{{Account: "alice", File: "/home/alice/.ssh/authorized_keys"}}},
-		{Name: "web-01", Keys: []Key{k("deploy", false, "SHA256:shared", "", true), {Account: "old", Fingerprint: "SHA256:dsa", Type: ssh.KeyAlgoDSA, Managed: "credential:9"},
+		{Name: "web-01", Keys: []Key{k("deploy", false, "SHA256:shared", "", true), {Account: "old", Fingerprint: "SHA256:dsa", Type: KeyTypeDSA, Managed: "credential:9"},
 			{Account: "deploy", Fingerprint: "SHA256:ca", Type: ssh.KeyAlgoED25519, CertAuthority: true}}, Partial: true},
 	}
 	got := map[string][]string{}

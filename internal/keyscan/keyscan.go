@@ -163,10 +163,15 @@ func bits(pub ssh.PublicKey) int {
 	return 0
 }
 
+// KeyTypeDSA is a DSA key's type on the wire. x/crypto/ssh deprecates its own
+// name for it, since it no longer speaks DSA; a file can still hold one, and
+// it is exactly what a scan must report.
+const KeyTypeDSA = "ssh-dss"
+
 // Weak says why a key is too weak to stand, or "".
 func Weak(k Key) string {
 	switch {
-	case k.Type == ssh.KeyAlgoDSA:
+	case k.Type == KeyTypeDSA:
 		return "DSA (OpenSSH has refused it since 7.0)"
 	case k.Type == ssh.KeyAlgoRSA && k.Bits > 0 && k.Bits < 2048:
 		return fmt.Sprintf("RSA of %d bits (under 2048)", k.Bits)
