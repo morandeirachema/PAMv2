@@ -105,8 +105,11 @@ host to build and verify honestly; where an item overlaps, that list owns the de
   roadmap's Phase 29. Oracle is not.
 - **An SSH certificate authority whose key lives in an HSM or a KMS.** The vault's wrapping key
   can; the SSH CA's key is sealed by the vault instead. Planned: the roadmap's Phase 27.
-- **Rotation webhooks** that tell a third party a secret changed. Dependent accounts are updated
-  directly. Planned: the roadmap's Phase 26.
+- ~~**Rotation webhooks** that tell a third party a secret changed.~~ **Shipped** (PAMv2's
+  Phase 26): a signed notice, never the secret, to each address an administrator subscribed,
+  on a host the operator named (`PAM_ROTATION_NOTICE_HOSTS`), for every way a rotation
+  starts; written with the rotation and retried for a day. Dependent accounts are still
+  updated directly.
 - **Cloud IAM brokering.** The blast-radius engine analyses AWS IAM; it does not issue cloud
   credentials.
 
@@ -544,6 +547,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Deferred capabilities: rotation notices shipped (PAMv2's Phase 26). No finding opened. |
 | 2026-12-16 | Deferred capabilities: the automatic export of audit checkpoints shipped (PAMv2's Phase 25). No finding opened. |
 | 2026-12-15 | Deferred capabilities: four are planned in the roadmap (checkpoints exported on a schedule, Phase 25; rotation webhooks, Phase 26; an SSH CA key in an HSM, Phase 27; MySQL sessions, Phase 29). No finding opened. |
 | 2026-12-13 | PAMv2's Phase 17: retention of the chained trail leaves the deferred capabilities (it is cut behind a signed anchor). |

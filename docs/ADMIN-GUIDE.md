@@ -36,7 +36,7 @@ look for it, once.
 |---|---|
 | **Install it and keep it running** | [1. Concepts](#1-concepts) · [2. Prerequisites](#2-prerequisites) · [Generate the secrets first](#31-generate-the-secrets-first) · [Local demo (no database)](#32-local-demo-no-database) · [docker-compose (recommended for pre-production)](#33-docker-compose-recommended-for-pre-production) · [Kubernetes](#34-kubernetes) · [Terraform (IaC)](#35-terraform-iac) · [Put it behind TLS](#36-put-it-behind-tls) · [4. Configuration reference](#4-configuration-reference) · [Runtime configuration console](#41-runtime-configuration-console) · [Operational logs (stdout)](#91-operational-logs-stdout) · [Metrics & probes](#95-metrics--probes) |
 | **Add what people connect to** | [5. Managing targets](#5-managing-targets) · [Bulk import and export as CSV](#51-bulk-import-and-export-as-csv) · [Windows targets (WinRM)](#windows-targets-winrm) · [RDP (via Apache Guacamole)](#rdp-via-apache-guacamole) · [Database targets (PostgreSQL)](#database-targets-postgresql) · [Database targets (SQL Server)](#database-targets-sql-server) · [Kubernetes clusters](#kubernetes-clusters) · [Telnet targets and startup scenarios](#telnet-targets-and-startup-scenarios) · [Outbound-only endpoint agents — reaching targets PAMv2 cannot dial](#outbound-only-endpoint-agents--reaching-targets-pamv2-cannot-dial) · [In-portal SSH terminal](#in-portal-ssh-terminal) · [Host keys pinned on first contact](#host-keys-pinned-on-first-contact) · [Target labels and label rules](#target-labels-and-label-rules) · [Windows session probes — telemetry and blocking inside an RDP session](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session) |
-| **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets) · [One-time-code secrets](#one-time-code-secrets) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups) · [One account, many targets: shared accounts](#one-account-many-targets-shared-accounts) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles) · [Browser-extension password autofill](#browser-extension-password-autofill) · [Application-secrets API](#application-secrets-api-tier-4) |
+| **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets) · [One-time-code secrets](#one-time-code-secrets) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups) · [One account, many targets: shared accounts](#one-account-many-targets-shared-accounts) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation) · [Rotation notices](#rotation-notices-telling-what-else-depends-on-a-secret) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles) · [Browser-extension password autofill](#browser-extension-password-autofill) · [Application-secrets API](#application-secrets-api-tier-4) |
 | **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning) · [SCIM groups](#scim-groups) · [Changing a person's groups by hand](#changing-a-persons-groups-by-hand) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn)](#multi-factor-authentication-webauthn) · [Per-session MFA](#per-session-mfa) |
 | **Decide who may reach what** | [Safes: delegated-access containers](#safes-delegated-access-containers) · [Safe permission sets](#safe-permission-sets) · [Personal/private safes](#personalprivate-safes) · [Credential-level grants](#credential-level-grants) · [Grant lifetime: expiry and time frames](#grant-lifetime-expiry-and-time-frames) · [Sub-protocol rights — what a session may do inside its protocol](#sub-protocol-rights--what-a-session-may-do-inside-its-protocol) · [Per-user and per-role restriction rules](#94a-per-user-and-per-role-restriction-rules) · [CIDR/network source-address allowlist](#cidrnetwork-source-address-allowlist) · [Device-aware access control](#device-aware-access-control) · [On-call / schedule-aware access gating](#on-call--schedule-aware-access-gating) · [Third-party vendor access](#third-party-vendor-access) |
 | **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval) · [Magic-link approval](#96d-magic-link-approval) · [Recurring access requests](#96c-recurring-access-requests) · [A justification before connecting](#a-justification-before-connecting) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used) |
@@ -477,6 +477,8 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ESCROW_RECIPIENT_FILE` | | (off) | PEM public key (RSA, 3072 bits or more) every escrow export is sealed to (PAMv2's Phase 20); set, every current secret is exported on a schedule; unset, nothing is written. See [BACKUP-AND-RESTORE](BACKUP-AND-RESTORE.md#secrets-that-survive-the-pam-the-escrow-export) |
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
 | `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
+| `PAM_ROTATION_NOTICE_HOSTS` | | (off) | Hosts (`host`, or `host:port`) a rotation notice may be sent to (PAMv2's Phase 26); set, an administrator may subscribe an https address on one of them to the rotations of a target or of a label. See [Rotation notices](#rotation-notices-telling-what-else-depends-on-a-secret) |
+| `PAM_ROTATION_NOTICE_CA` | | (system roots) | PEM bundle a receiver's certificate must chain to; needs the hosts |
 | `PAM_AUDIT_CHECKPOINT_DIR` | | (off) | Where the trail's signed head is written on a schedule (PAMv2's Phase 25), its own volume, out of reach of the database's administrators; set, the trail is also checked against the newest one at start, before each export and at `GET /api/audit/verify`. See [Audit trail](#92-audit-trail-database) |
 | `PAM_AUDIT_CHECKPOINT_INTERVAL_MIN` | | `60` | How often a checkpoint is written (1 to 1440), the first at start; nothing is written while nothing has happened in the trail |
 | `PAM_ESCROW_EXCLUDE` | | (none) | Targets whose secrets never leave, comma-separated, in any capitals; the export lists what it left out, and a name that matches no target is logged and recorded. DoubleLocked credentials are always left out |
@@ -2256,6 +2258,96 @@ rotating *because* the account is broken.
   than quietly reverting to logging in as the rotated account.
 - *Work with Dependent Accounts* in the console shows a **Managed via** column;
   anything reading `this account` in amber is still on the old path.
+
+### Rotation notices: telling what else depends on a secret
+
+(PAMv2's Phase 26.) When a secret rotates PAMv2 updates the consumers you
+[declared](#dependent-accounts-safe-service-account-rotation), itself. Anything else that
+holds a copy, a pipeline, a configuration system, a job on another team's machine, learns
+at its next read, or at its next failure. A **rotation notice** tells it at once: a signed
+message to an address you subscribed, saying which credential rotated, when, and what
+started it. **Never the secret**, and never any sealed form of it: the receiver comes and
+fetches what it is allowed to, by the door it already uses (the
+[application-secrets API](#application-secrets-api-tier-4), a checkout).
+
+**Turn it on** by naming the hosts a notice may be sent to. With the list unset the feature
+is off: its routes are absent, and nothing is written or sent.
+
+```bash
+export PAM_ROTATION_NOTICE_HOSTS=hooks.corp.example,ci.corp.example:8443   # "host" is any port; "host:port" is that port
+export PAM_ROTATION_NOTICE_CA=/etc/pam/notice-ca.pem                       # optional: receivers under a private authority
+```
+
+**Subscribe an address**, as an administrator (console: menu **51**), to one target or to
+every target a [label selector](#target-labels-and-label-rules) matches:
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/rotation-subscriptions \
+  -d '{"name":"deploy-pipeline","url":"https://hooks.corp.example/pam/rotated","selector":"env=prod"}'
+# → {"id":1,"name":"deploy-pipeline","url":"…","selector":"env=prod","secret":"<64 hex, shown once>"}
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/rotation-subscriptions \
+  -d '{"name":"db-config","url":"https://hooks.corp.example/pam/db","target_id":7}'
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/rotation-subscriptions      # never the secret
+curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/rotation-subscriptions/1
+```
+
+**What the receiver gets.** A `POST` with a JSON body:
+
+```json
+{"type":"credential.rotated","notice_id":41,"credential_id":7,"target_id":3,"target":"db-01",
+ "account":"svc-db","rotated_at":"2026-12-16T11:02:07Z","cause":"schedule","attempt":1}
+```
+
+and the header `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`, the same
+scheme an alert webhook carries (`PAM_ALERT_WEBHOOK_SECRET`). **Verify it**, over the body exactly as
+received, with the secret the subscription answered once: a receiver that does not can be
+told anything by anyone who can reach it. Answer `2xx` when you have the notice. `notice_id`
+is the same on every attempt of one notice, so an attempt you answered and PAMv2 did not
+hear is recognised when it comes again. A shared account's notice also names it
+(`"shared_account":"cluster-admin"`), and there is one for each target that holds the
+account and that a subscription covers.
+
+`cause` is what started the rotation:
+
+| `cause` | The rotation was started by |
+|---|---|
+| `schedule` | the lifecycle worker: the secret was older than `PAM_ROTATE_MAX_AGE_HOURS` |
+| `check-in` | a checkout returned, or its lease expired |
+| `session-end` | the end of a session, with `PAM_ROTATE_AFTER_SESSION` |
+| `administrator` | `POST /api/credentials/{id}/rotate`, or a shared account's rotation |
+| `reconcile` | a reconciliation that found the target out of step and put it right |
+| `credential-group` | its [credential group](#accounts-that-share-a-secret-credential-groups) rotating, whoever asked: every member tells |
+| `agent-broker` | the agent broker (its own `POST /agents/api/credentials/{id}/rotate`) |
+
+**What an address must pass before PAMv2 will call it.** The host is one of
+`PAM_ROTATION_NOTICE_HOSTS`; the scheme is `https`; the address holds no credentials; the
+receiver's certificate verifies (the system's authorities, or `PAM_ROTATION_NOTICE_CA`;
+there is no switch that turns verification off); and a redirect is not followed. It is
+asked when the subscription is made and again before every notice, so taking a host off
+the list stops notices to it. An administrator who can subscribe therefore cannot make
+PAMv2 call anything you did not name, and a name you listed cannot be answered by a
+server that does not hold its certificate.
+
+**Delivery.**
+
+- **A notice is written with the rotation**, in the same database transaction as the new
+  secret. If the vault holds the new secret, the notice exists and will be sent, whatever
+  happens to the process in between; a restart loses none.
+- **One replica sends**, every fifteen seconds, what is due.
+- **A receiver that is down delays its notice and never the rotation.** A failed attempt is
+  tried again after one minute, then two, four, doubling to an hour at most, for a day.
+- **In the trail**: `rotation.notice_delivered` (which subscription, notice, credential,
+  target, and how many attempts it took) and, a day after the rotation with no delivery,
+  `rotation.notice_gave_up`, with an alert of the same name. The attempts in between are
+  the notice's own record, not rows: `GET /api/rotation-notices` (and menu 51) lists each
+  notice with its attempts, its next attempt, its last error and what became of it.
+- Removing a subscription removes the notices still owed to it.
+
+**What it does not do.** It does not tell of a secret put back from a kept version
+(`POST /api/credentials/{id}/versions/{vid}/restore`): the account's password did not
+change then, the vault's copy did. It does not tell of an OAuth login's refresh token,
+which changes at every use. And an agent cannot subscribe, and is told nothing: these are
+a person's routes, and no tool of the agent broker reads them.
 
 ## 7. Managing users & roles
 
@@ -6643,6 +6735,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | PAMv2's Phase 26: *Rotation notices*, a signed message to a subscribed address when a credential rotates (`PAM_ROTATION_NOTICE_HOSTS`, `/api/rotation-subscriptions`, menu 51): what it says, what an address must pass, and how delivery is retried and recorded. |
 | 2026-12-16 | PAMv2's Phase 25: *Audit trail*, checkpoints written on a schedule (`PAM_AUDIT_CHECKPOINT_DIR`), read back at start and at every verification, and checked offline with `pam-server -verify-checkpoints`; the start does not refuse. |
 | 2026-12-16 | PAMv2's Phase 24: *Database targets (SQL Server)* says what the gateway has been run against, a real driver and a real SQL Server in CI, and what that found. |
 | 2026-12-16 | *Zero Standing Privilege: ephemeral database roles*: the four audit actions are what the database answered; a refused `CREATE ROLE` or `DROP ROLE` is recorded as failed (fixed that day). |

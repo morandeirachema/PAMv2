@@ -25,6 +25,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/oauthlogin"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )
 
 // Phase 48 — upstreams that need a login. The gateway could inject a bearer,
@@ -1006,6 +1007,10 @@ func (s *Server) loginToken(ctx context.Context, t *store.Target, c *store.Crede
 		// the swap must not be cut short by a caller that hangs up.
 		sctx, done := broker.Settled(ctx)
 		defer done()
+		// A refresh token changes at every use: nobody holds a copy to be
+		// told of, and a subscriber to this target's rotations is not sent a
+		// notice a call (PAMv2's Phase 26).
+		sctx = serverstore.WithoutRotationNotice(sctx)
 		enc, err := s.sealLogin(sctx, cur.TargetID, cur.ID, sec)
 		if err == nil {
 			err = s.store.RotateCredentialSecret(sctx, cur.ID, cur.SecretEnc, enc, time.Now().UTC())

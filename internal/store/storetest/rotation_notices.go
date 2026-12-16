@@ -156,6 +156,17 @@ func rotationNoticeContract(t *testing.T, st store.Store) {
 	if len(due) != 4 || due[3].Cause != store.RotationCauseAgentBroker || due[3].CredentialID != cWeb.ID {
 		t.Fatalf("after a swap: %+v", due)
 	}
+	// A write marked as one nobody is told of writes no notice, by either way.
+	untold := store.WithoutRotationNotice(swapCtx)
+	if err := st.SwapCredentialSecret(untold, cWeb.ID, "v2:w3", "v2:w4", at); err != nil {
+		t.Fatalf("SwapCredentialSecret: %v", err)
+	}
+	if err := st.RotateCredentialSecret(untold, cWeb.ID, "v2:w5", at); err != nil {
+		t.Fatalf("RotateCredentialSecret: %v", err)
+	}
+	if n := open(); len(n) != 4 {
+		t.Fatalf("a write nobody is told of wrote a notice: %d open", len(n))
+	}
 
 	// Attempts: a failure waits, a delivery ends it, a giving up ends it.
 	first := due[0]

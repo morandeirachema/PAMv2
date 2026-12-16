@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–25 are shipped. Phases 26–29 are planned.**
+**Phases 0–26 are shipped. Phases 27–29 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1501,7 +1501,7 @@ too late to have.
   `TestACheckpointThatCannotBeWritten`, `TestTheCheckpointWorkerRuns`,
   `TestReachesAHeadKeptOutside` and `TestCheckpointsAreCheckedOffline`.
 
-## Phase 26 — A rotation tells who depends on it ⬜
+## Phase 26 — A rotation tells who depends on it ✅
 
 From the self-audit's deferred capabilities. When a secret rotates PAMv2 updates the
 dependents it was told about, itself. Anything else that holds a copy, a pipeline or a
@@ -1523,6 +1523,39 @@ configuration system, learns at its next read, or at its next failure.
 - **Done when** an in-process receiver gets one verified notice for each path a rotation can
   take, a receiver that is down gets its notice after it returns, the item is struck from the
   deferred list, and a deployment with no subscription sends nothing.
+- **Shipped (2026-12-16).** `rotation_subscriptions` and `rotation_notices` (migration 0100);
+  `store.RotationNoticeStore` and `store.WithRotationCause`; `internal/rotationnotice`;
+  `POST`/`GET`/`DELETE /api/rotation-subscriptions`, `GET /api/rotation-notices`, menu 51;
+  `api.RunRotationNoticeWorker`; `rotation.subscription_create`,
+  `rotation.subscription_delete`, `rotation.notice_delivered`, `rotation.notice_gave_up`.
+  Decided here:
+  - **What an address must pass** is the operator's word: the host is one of
+    `PAM_ROTATION_NOTICE_HOSTS`, the scheme is https, the address holds no credentials, the
+    certificate verifies (`PAM_ROTATION_NOTICE_CA` for a private authority, and no switch to
+    turn verification off), and a redirect is not followed. Asked at the subscription and
+    again before every notice. With the list unset the feature is off.
+  - **Who subscribes** is an administrator, not whoever manages credentials: an address is
+    told which accounts exist on which targets and when they change.
+  - **The notice is written by the store, in the rotation's transaction**, at the two
+    methods every rotation's write goes through. That is also why every path is covered:
+    there is no path that does not write there.
+  - **A credential group's members say `credential-group`** whoever asked, and a shared
+    account's rotation tells of each target that holds it.
+  - **Tried again** after one minute, doubling to an hour, **for a day**; then given up on,
+    on record and with an alert. The attempts in between are the notice's own record and
+    not rows of the trail, which a receiver that is down could otherwise fill.
+  - **Not told**: a secret put back from a kept version (the account's password did not
+    change) and an OAuth login's refresh token (it changes at every use).
+
+  For agents: no route and no tool reaches a subscription or a notice, and the agent
+  broker's store has no method for either (held by the test below); its own rotations are
+  told, as `agent-broker`. Held by `TestEveryRotationTellsWhoDependsOnIt` (an in-process
+  receiver, one verified notice for each of an administrator, the schedule, a check-in, the
+  end of a session, a reconciliation, a credential group and a shared account),
+  `TestTheAgentBrokersRotationIsToldToo`, `TestAReceiverThatIsDown` (the rotation is not
+  held up; the notice waits, survives a restart and arrives; a day later it is given up
+  on), `TestWhoSubscribesAndWhatAnAddressMustPass` (and a deployment with no subscription),
+  `TestANoticeIsSignedAndSent`, `TestWhatAnAddressMustPass` and both stores' contract.
 
 ## Phase 27 — An SSH CA key that never leaves its HSM ⬜
 

@@ -13,7 +13,7 @@ import (
 // covers the credential's target, and, for a shared account, the same for
 // every target that attaches it.
 func (m *Memstore) noteRotationLocked(ctx context.Context, c store.Credential, at time.Time) {
-	if len(m.rotationSubs) == 0 {
+	if len(m.rotationSubs) == 0 || store.RotationUntold(ctx) {
 		return
 	}
 	rotated := []store.Credential{c}

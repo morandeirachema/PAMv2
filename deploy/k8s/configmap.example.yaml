@@ -197,6 +197,10 @@ data:
   # PAM_ESCROW_DIR: "/escrow"
   # PAM_ESCROW_INTERVAL_HOURS: "24"
   # PAM_ESCROW_EXCLUDE: ""
+  # Rotation notices (PAMv2's Phase 26): the hosts a signed notice may be
+  # sent to when a credential rotates; unset, the feature is off.
+  # PAM_ROTATION_NOTICE_HOSTS: "hooks.corp.example,ci.corp.example:8443"
+  # PAM_ROTATION_NOTICE_CA: "/etc/pam/notice-ca.pem"
   # Audit checkpoints (PAMv2's Phase 25): the trail's signed head on a
   # schedule, on a volume the database's administrators cannot write to.
   # PAM_AUDIT_CHECKPOINT_DIR: "/checkpoints"
