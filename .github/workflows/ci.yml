@@ -530,4 +530,11 @@ jobs:
         run: |
           go install sigs.k8s.io/kind@v0.33.0
           PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/k8s-token-request.sh pamv2:ci
+      - name: External Secrets Operator on a real cluster
+        # PAMv2's Phase 24: the operator installed from its own chart on a
+        # kind cluster, and deploy/k8s/eso applied as it is written. The
+        # ExternalSecret syncs, a rotation arrives after the refresh interval,
+        # a refusal (403) leaves the Secret alone, and a revoked grant (404)
+        # leaves it too unless the ExternalSecret says deletionPolicy: Delete.
+        run: PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/external-secrets.sh pamv2:ci
 
