@@ -953,21 +953,33 @@ mysql --protocol=TCP -h pam.example -P 3306 -u 'app@my-01' --password="$PAM_TOKE
   or `_TLS_VERIFY` makes it verify the server's certificate, as for the other gateways.
 - **Every statement is on record before it runs**, `db.query … via:mysql`: a query, a
   prepared statement with its text (`PREPARE …`) and each execution of it with the same text
-  (`EXECUTE <id>: …`), and a change of database (`USE …`). The command rules and step-up apply
-  to each; a refused statement is answered with error 1227 and the session goes on.
-- **Refused outright**: signing in again as somebody else in the same connection
-  (`COM_CHANGE_USER`), replication (`COM_BINLOG_DUMP`, `COM_REGISTER_SLAVE`), cloning and
-  killing a session by id. `LOAD DATA LOCAL INFILE` is never offered, so the server can never
-  ask the operator's machine for a file through PAMv2.
+  (`EXECUTE <id>: …`), and a change of database (`USE …`, and the database named at sign-in).
+  The command rules and step-up apply to each; a refused statement is answered with error
+  1227 and the session goes on.
+- **Only listed commands pass.** Besides statements, a session may ping, ask for statistics,
+  and send, close, reset and fetch from prepared statements, set an option and reset its
+  connection; every other command is refused by name. Among them: signing in again as
+  somebody else in the same connection (`COM_CHANGE_USER`), replication (`COM_BINLOG_DUMP`,
+  `COM_REGISTER_SLAVE`), cloning, flushing privileges and logs (`COM_REFRESH`), shutting the
+  server down, and killing a session by id, as a command or as SQL `KILL` (an id names the
+  target's threads, not yours). `LOAD DATA LOCAL INFILE` is never offered, so the server can
+  never ask the operator's machine for a file through PAMv2.
 - **The target signs in with either plugin**: `caching_sha2_password` (MySQL 8's default,
   scramble or full authentication over the TLS leg) or `mysql_native_password`, which is SHA-1
   and **refused by name in the FIPS build**.
 - **Rotation and verification.** A `mysql` credential rotates like an SSH password: PAMv2 signs
-  in as the account and runs `ALTER USER CURRENT_USER() IDENTIFIED BY … REPLACE …`, then signs
-  in with the new password; no administrator account is needed. It verifies the same way.
+  in as the account and runs `ALTER USER CURRENT_USER() IDENTIFIED BY … REPLACE …` (without
+  `REPLACE` on a server that has none: MariaDB, MySQL before 8.0.13), quoting by the session's
+  `sql_mode`; no administrator account is needed. Once the server has taken the change the new
+  password is vaulted; whether it signs in is reconciliation's check. A refusal is reported by
+  its error code alone, never the server's text, which quotes the statement. It verifies by
+  signing in.
 - **Agents** reach a `mysql` target through `db_query` (the agent broker's manual): one
-  statement, read only inside the server's own read-only transaction unless a rule allows
-  `read_write`.
+  statement. `read_only`, unless a rule allows `read_write`, runs only a statement that reads
+  (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, `WITH`, `TABLE`, `VALUES`) in a session whose own
+  access mode is read only, inside a read-only transaction: DDL commits a transaction before
+  it runs, which a read-only transaction alone does not survive. `PAM_DB_SSLMODE=verify-full`
+  makes that leg verify a target with no CA of its own against the system's roots.
 - **What it has been run against**: CI's `mysql` job runs MySQL 8.4 behind the gateway with
   the real `mysql` client in front, and `db_query` and the rotation on it, in the standard and
   the FIPS build. MariaDB, Percona, MySQL 5.7 and managed services (RDS, Cloud SQL, Azure) have
@@ -1917,9 +1929,17 @@ through the target's vaulted login, with one fixed command that only reads, and 
 key's fingerprint, type and size, options, comment, account, and whether PAMv2 manages it:
 
 - **managed** `credential:<id>`: the public half of an `ssh_key` credential vaulted on that
-  target (each one opened on record, `credential.use op:keyscan-managed`, to read it);
+  target, **on the account it is vaulted for** (each one opened on record,
+  `credential.use op:keyscan-managed`, to read it); the same key on another account is
+  unmanaged there;
 - **managed** `ssh-ca`: a `cert-authority` line trusting PAMv2's own certificate authority;
-- anything else is **unmanaged**.
+- anything else is **unmanaged**, a `cert-authority` line trusting another authority
+  included: it lets in whatever that authority signs.
+
+The scan signs in with a password or key credential of the target (an `ssh_ca` credential
+holds no secret and is passed over). Each line of a file is read as content only, so a line
+in a file cannot pass for the scan's own markers. DSA keys, which OpenSSH no longer accepts
+and Go no longer parses, are still read and reported as weak.
 
 ```bash
 curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/1/scan-ssh-keys   # manage_targets
@@ -1939,8 +1959,8 @@ in the administration MCP's `pam___findings` as `ssh_key_findings`):
 | `ssh_key_unmanaged_privileged` | high | a key PAMv2 does not manage opens a root (uid 0) account |
 | `ssh_key_on_many_targets` | medium | one unmanaged key opens more than one target |
 | `ssh_key_weak` | high | a DSA key, or RSA under 2048 bits |
-| `ssh_key_unrestricted` | medium | an unmanaged key with neither `from=` nor `command=` |
-| `ssh_key_scan_incomplete` | medium | a file the scanning login could not read, or an answer cut short |
+| `ssh_key_unrestricted` | medium | an unmanaged key with neither `from=` nor `command=` (for a foreign authority's line, nor `principals=`) |
+| `ssh_key_scan_incomplete` | medium | a file or a home the scanning login could not read or enter, or an answer cut short |
 
 What it does not do:
 
@@ -1949,8 +1969,11 @@ What it does not do:
   failure (`target.ssh_keys_scan_failed`). A scan replaces the one before: the keys standing
   now are what it keeps.
 - **It reads what the login can read.** Scanning as an unprivileged account leaves other
-  accounts' files unknown, and says so: scan with root or an account that can read every
-  `~/.ssh`.
+  accounts' files and closed homes (a `/root` of mode 0700) unknown, and says so: scan with
+  root or an account that can read every `~/.ssh`.
+- **It follows a link in a home as sshd does.** An `authorized_keys` that is a link to a
+  device or a `/proc` file is read like any file, and can hold the scan until its timeout
+  (open: FK in `docs/SECURITY-GAPS.md`).
 - **It reads the default files only.** An sshd that takes keys from elsewhere
   (`AuthorizedKeysFile`, an `AuthorizedKeysCommand`) is not read there.
 - **A fleet's scale is unproven.** It is proven against real OpenSSH targets in CI, not
@@ -2104,7 +2127,9 @@ PAM_SSH_CA_TRANSIT_KEY=pam-ssh-ca              # a Transit key of type ecdsa-p25
   signature is asked of that version and checked against its public key before it is
   used. Rotating the key in Vault therefore does not change, behind the targets' back,
   what they trust; move the authority as below. Vault's token needs `read` on
-  `transit/keys/<key>` and `update` on `transit/sign/<key>`, nothing else. *Why Transit
+  `transit/keys/<key>` and `update` on `transit/sign/<key>`, nothing else. A key that is
+  `exportable`, allows a plaintext backup, or was imported is refused at start: none never
+  left Vault. *Why Transit
   and not Vault's SSH engine:* the SSH engine builds the certificate itself, from its
   own role, serials and extensions; PAMv2's certificates carry its key id (who, and
   where), its serials (the revocation list names them) and the scope a grant gives, so
@@ -2496,8 +2521,10 @@ server that does not hold its certificate.
   secret. If the vault holds the new secret, the notice exists and will be sent, whatever
   happens to the process in between; a restart loses none.
 - **One replica sends**, every fifteen seconds, what is due.
-- **A receiver that is down delays its notice and never the rotation.** A failed attempt is
-  tried again after one minute, then two, four, doubling to an hour at most, for a day.
+- **A receiver that is down delays its notices and never the rotation**, nor another
+  receiver's notices: it is tried once a pass, and its other notices due then wait with it.
+  A failed attempt is tried again after one minute, then two, four, doubling to an hour at
+  most, for a day.
 - **In the trail**: `rotation.notice_delivered` (which subscription, notice, credential,
   target, and how many attempts it took) and, a day after the rotation with no delivery,
   `rotation.notice_gave_up`, with an alert of the same name. The attempts in between are
@@ -2881,6 +2908,12 @@ A member's `value` is the `id` PAMv2 gave that person on `/scim/v2/Users`.
 - **Two updates at once both hold.** A person's groups change while their row is held, so
   changes sent together are all there afterwards.
 
+**A path it does not read is refused.** A PATCH operation whose path is not `members`,
+`members[value eq "<id>"]`, `displayName` or `externalId` (an unquoted id, a filter with
+`or`, `members[display eq …]`) is answered `400`, `invalidPath`, and changes nothing: a
+removal skipped in silence would leave the person in the group while the provider believes
+them out.
+
 **What is on record.** `scim.group_create`, `scim.group_update` and `scim.group_delete` for the
 group, and one `user.groups_changed` for each person a request added or removed, with the key
 as its actor (`scim:<name>`): `user:dana added:"dbas" groups:"dbas;staff"`.
@@ -2905,12 +2938,16 @@ so a client that does not know the field cannot clear it). Names follow the rule
 group (512 bytes at most, no colon, stored lower-case) and may not be a role's or a profile's.
 Somebody who holds `manage_users` without being an administrator may give and take only the
 groups they are in themselves, and only for a person whose capabilities they hold, as when
-they create one. A row in the non-human role holds no group. Every change is
+they create one, and never on their own row: a group the directory gives them only at
+sign-in, written there, would outlive the directory's word. A row in the non-human role
+holds no group. Every change is
 `user.groups_changed`, with what was added, what was removed and what is left.
 
 The agents' console has the same route for the people it provisions (administrators,
-approvers and auditors): `PUT /agents/api/users/{id}/groups`. Somebody who connects to
-targets is changed in the server's console, because there a group is reach.
+approvers and auditors): `PUT /agents/api/users/{id}/groups`. In `pam-server` it goes through
+the server's own change, so it is recorded once and ends what it takes out of reach (an
+administrator's reach depends on groups too: a deny rule, a personal safe). Somebody who
+connects to targets is changed in the server's console, because there a group is reach.
 
 **When somebody leaves a group**, by a provider's request or an administrator's:
 
@@ -4851,9 +4888,13 @@ export PAM_AUDIT_CHECKPOINT_INTERVAL_MIN=60      # 1 to 1440; the first at start
   against nobody.
 - **What reads it back.** Before each new checkpoint, which makes the first pass the
   check at start, and at every `GET /api/audit/verify`, the trail is asked whether it
-  still holds the row the newest checkpoint names, with the HMAC it names. Only
-  checkpoints this server's own signers signed are believed; any other file with a
-  checkpoint's name is listed as `passed_over` and ignored.
+  still holds the row the newest checkpoint names, with the HMAC it names. The newest is
+  the one of the **highest row** its signed head names, not of the latest file name (a
+  name's time is in no signature). Only checkpoints this server's own signers signed are
+  believed; a file whose name names another row than its head, anything that is not a
+  regular file, and any other file with a checkpoint's name are listed as `passed_over`
+  and ignored. A file is written once, created where it stays (it works on append-only
+  storage), and never over another.
 
   ```bash
   curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/verify
@@ -4862,7 +4903,9 @@ export PAM_AUDIT_CHECKPOINT_INTERVAL_MIN=60      # 1 to 1440; the first at start
   ```
 
   `reach` is `reached`, `cut` (the row was removed by retention behind a signed anchor,
-  which is not a loss) or `unreached`.
+  which is not a loss) or `unreached`. A `cut` is believed only when the chain verifies
+  from the anchor, which needs the retention's own row naming it: an anchor somebody set
+  in the database is not a cut.
 - **When the trail does not reach its checkpoint**: a row, `audit.checkpoint_unreached`
   (a detection finding in the SIEM stream), an alert of the same name, the counter
   `pam_audit_checkpoint_unreached_total`, an error in the log, `409` from the
@@ -4871,7 +4914,9 @@ export PAM_AUDIT_CHECKPOINT_INTERVAL_MIN=60      # 1 to 1440; the first at start
   the trail is rightly shorter than the newest checkpoint, and a server that refused to
   start would turn a restore into an outage, and would give whoever can delete rows a way
   to take the PAM down. It cannot tell a restore from a deletion, and says what it found;
-  you know which you did. Alert on the counter.
+  you know which you did. Alert on the counter. It goes on saying so, at every pass and
+  every verification, until the checkpoints the trail no longer reaches are moved out of
+  the directory: after a restore you meant, move them to an archive of their own.
 - **Checked without the server.** With the files and a key you trust (the `public_key` of
   `GET /api/audit/head`, or its `kid`, archived when the deployment was made):
 
@@ -4882,8 +4927,9 @@ export PAM_AUDIT_CHECKPOINT_INTERVAL_MIN=60      # 1 to 1440; the first at start
   # exit status 1 unless every file verifies
   ```
 
-  It also fails when a file was altered, when nothing you trust signed it, and when a
-  file was taken out of the middle. A checkpoint is an archived head too: pass one to
+  It also fails when a file was altered, when nothing you trust signed it (a key you trust
+  anchors the keys it endorsed after it, never one above it in a file's lineage), and when
+  a file was taken out of the middle. A checkpoint is an archived head too: pass one to
   `pam-server -verify-export PACK -head checkpoint-….json`.
 - **Retention still cuts.** A checkpoint that names a row retention has since removed
   behind its anchor (`PAM_AUDIT_RETENTION_DAYS` with `PAM_RETENTION_ARCHIVE_DIR`) reads as
@@ -6897,6 +6943,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | The review of Phases 23 to 29: checkpoints (the newest is the highest row, a cut needs a verified anchor, the restore procedure, the trust anchor), the key scan (a vaulted key is managed on its own account, a foreign authority's line is reported, closed homes), MySQL (the commands that pass, `KILL`, the rotation's quoting and errors, the agents' read-only), SCIM PATCH paths, a delegate's own groups, the agents' console in `pam-server`, a Transit key that can leave Vault, a dead receiver. |
 | 2026-12-16 | PAMv2's Phase 29: *Database targets (MySQL)*, the gateway (`PAM_MYSQL_ADDR`), what it records and refuses, rotation and verification of a MySQL account, and what it has been run against; `mysql` in the table of protocols. |
 | 2026-12-16 | PAMv2's Phase 28: *Standing SSH keys*, a scan of each target's `authorized_keys` (`POST /api/targets/{id}/scan-ssh-keys`, `GET /api/standing-ssh-keys`, menu 52, `PAM_SSH_KEY_SCAN_INTERVAL_HOURS`) and its five findings. |
 | 2026-12-16 | PAMv2's Phase 27: *Zero Standing Privilege: ephemeral SSH certificates*, where the authority's key lives (`PAM_SSH_CA_PROVIDER`: a PKCS#11 token, or Vault Transit), and how to move an existing authority. |

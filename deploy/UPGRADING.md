@@ -832,6 +832,23 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## The review of 2026-12-16
+
+What it changes that a deployment sees:
+
+- **Checkpoints**: the newest is the one of the highest row. After a restore you meant, move
+  the checkpoints the restored trail does not reach out of the directory, or the server goes
+  on saying rows were lost. A retention anchor is believed only when the chain verifies from it.
+- **An agent's MySQL `read_only`** runs only a statement that reads; anything else needs a rule
+  that allows `read_write`. `PAM_DB_SSLMODE=verify-full` now makes that leg verify certificates.
+- **The MySQL gateway** refuses every command it does not list, and SQL `KILL`.
+- **A Transit key** that is exportable, backed up in plaintext or imported is refused at start:
+  make the SSH authority's key in Vault, not exportable.
+- **A delegate** (manage_users, not an administrator) can no longer change their own groups.
+- **SCIM PATCH** answers `400 invalidPath` to a path it does not read, where it answered 204.
+- **The key scan** reports foreign certificate authorities and DSA keys it did not see before,
+  and a vaulted key only on its own account: expect new findings after the first scan.
+
 ## Phase 29: MySQL sessions
 
 - **Nothing listens until you set `PAM_MYSQL_ADDR`**, and then only with `PAM_TLS_CERT/KEY`:

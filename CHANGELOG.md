@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: the review of Phases 23 to 29 (2026-12-16)
+
+Four reviewers read the code of Phases 23 to 29 before a release; thirty findings are fixed,
+each held by a test that fails without its fix (`docs/SECURITY-GAPS.md`, EG to FJ), and four
+low ones stay open (FK, FL, FM, FO). The ones that matter most:
+
+- **Checkpoints** could be forged by a lineage rooted in another key, replayed under a later
+  file name, hidden behind a retention anchor nobody checked, and hung by a FIFO. Each is closed.
+- **An agent's MySQL `read_only` ran DDL**, which commits the read-only transaction before it
+  runs; the gateway passed on commands it did not read, `COM_REFRESH` among them; a failed MySQL
+  rotation put the old password into the trail. Each is closed.
+- **The key scan** could be fooled by a line of the file it read, never reported a foreign
+  certificate authority or a DSA key, and counted a vaulted key as managed on any account.
+- **`-rotate-kek`** left the rotation subscriptions' secrets under the old key.
+- **A delegate** could make a sign-in-only group permanent on their own row; **SCIM PATCH**
+  answered 204 to removals it did not read.
+
 ### Phase 29: MySQL sessions (2026-12-16)
 
 - **A MySQL gateway** (`PAM_MYSQL_ADDR`, off by default): sign in as `<account>@<target>` with
