@@ -479,6 +479,10 @@
   let dlockAsk = null;   // Phase 309: {cred, op} waiting for a DoubleLock password
   let scimKeys = [];     // Phase 187: SCIM client keys (menu 29)
   let newScimKey = null; // shown once, like an agent key
+  let rotationSubs = [];      // PAMv2's Phase 26: rotation notices (menu 51)
+  let rotationNotices = [];
+  let rotationOff = false;    // the routes answer 404 until the operator names a host
+  let newRotationSub = null;  // its secret is shown once
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
   let kubeTarget = null, kubeResult = null, kubeErr = ""; // Phase 155: brokered kubectl operations
   let smfaTicket = null; // Phase 244: a session-MFA ticket shown once
@@ -1084,6 +1088,17 @@
     go("scimkeys");
   }
   async function openExtToken() { extToken = null; go("exttoken"); }
+  // PAMv2's Phase 26: the addresses told when a credential rotates, and what
+  // became of each notice. The routes are absent (404) until the operator
+  // names the hosts a notice may go to.
+  async function openRotationNotices() {
+    rotationSubs = []; rotationNotices = []; rotationOff = false;
+    try { rotationSubs = await api("GET", "/api/rotation-subscriptions"); }
+    catch (e) { if (e.status === 404) rotationOff = true; }
+    if (!rotationOff && can("read_audit")) { try { rotationNotices = await api("GET", "/api/rotation-notices?limit=30"); } catch (e) { rotationNotices = []; } }
+    try { targets = await apiAll("/api/targets"); } catch (e) { /* targets fall back to ids */ }
+    go("rotnotices");
+  }
   // Phase 189: the subject-indexed grant query. Every other grant screen is
   // target-side ("who may reach this target"); this one asks the reviewer's
   // question — what does this user or agent stand to reach, and WHY — which
@@ -2058,6 +2073,7 @@ ${fkeys("")}
           line(48, can("read_audit"), "Who holds the most privilege (people and agents)") +
           line(49, true, "Work with what happened (sessions and agents' runs; your own without audit)") +
           line(50, can("read_inventory"), "Work with shared accounts (one account on many targets)") +
+          line(51, can("manage_credentials"), "Work with rotation notices (who is told when a secret rotates)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2099,6 +2115,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "48": openRanking,
             "49": () => openHistory({}, 0),
             "50": openSharedAccounts,
+            "51": openRotationNotices,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3686,6 +3703,82 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Mint SCIM key   F12=Cancel")}`;
             await openScimKeys();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
+      },
+
+      // Rotation notices (PAMv2's Phase 26, menu 51).
+      rotnotices() {
+        back = "main";
+        const targetName = (id) => { const t = (targets || []).find((x) => x.id === id); return t ? t.name : "#" + id; };
+        const became = (n) => n.delivered_at ? "delivered " + fmtTs(n.delivered_at) : n.gave_up_at ? "GAVE UP " + fmtTs(n.gave_up_at) : "next try " + fmtTs(n.next_attempt);
+        term.innerHTML = `${head("PAMROTNTC", "Work with Rotation Notices")}
+An address here is told, in a signed message, that a credential of its target (or of every
+target its label selector matches) rotated: which, when, and what started it. Never the
+secret. Only an administrator subscribes one, and only on a host the operator named.
+${rotationOff ? `<div class="amber indent">ROTATION NOTICES ARE OFF: PAM_ROTATION_NOTICE_HOSTS names no host.</div>` : `Type options, press Enter.  <span class="cyan">4=Remove (its unsent notices go with it)</span>`}
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Tells of</th><th>Address</th><th>Created by</th></tr>
+${rotationSubs.map((s) => `<tr><td>${opt(s.id)}</td><td>${esc(s.id)}</td><td class="white">${cell(s.name, 20)}</td><td>${cell(s.target_id ? "target " + targetName(s.target_id) : "label " + s.selector, 24)}</td><td>${cell(s.url, 44)}</td><td>${cell(s.created_by || "-", 14)}</td></tr>`).join("")}
+</table>${rotationSubs.length || rotationOff ? "" : `<div class="cyan indent">(No subscription: no notice is written or sent. F6 adds one.)</div>`}
+<input type="submit" hidden></form>
+${rotationNotices.length ? `
+<div class="white">The newest notices</div><table>
+<tr><th>ID</th><th>Subscription</th><th>Target</th><th>Account</th><th>Rotated</th><th>Cause</th><th>Tries</th><th>What became of it</th></tr>
+${rotationNotices.map((n) => { const s = rotationSubs.find((x) => x.id === n.subscription_id); return `<tr><td>${esc(n.id)}</td><td>${cell(s ? s.name : "#" + n.subscription_id, 18)}</td><td>${cell(n.target, 16)}</td><td>${cell(n.shared_account ? n.username + " (" + n.shared_account + ")" : n.username, 20)}</td><td class="cyan">${fmtTs(n.rotated_at)}</td><td>${cell(n.cause, 16)}</td><td>${esc(n.attempts)}</td><td class="${n.gave_up_at ? "red" : n.delivered_at ? "" : "amber"}">${cell(became(n) + (n.last_error && !n.delivered_at ? " — " + n.last_error : ""), 60)}</td></tr>`; }).join("")}
+</table>` : ""}
+${fkeys("F3=Exit   F5=Refresh   F6=Subscribe an address   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const s of rotationSubs) {
+              const o = optVal(ev.target, s.id);
+              if (o === "4") { await api("DELETE", `/api/rotation-subscriptions/${s.id}`); say(`SUBSCRIPTION ${String(s.name).toUpperCase()} REMOVED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openRotationNotices();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      rotnoticeadd() {
+        back = "rotnotices";
+        term.innerHTML = `${head("PAMADDRNT", "Subscribe an Address to Rotations")}
+The address must be https, on a host the operator named (PAM_ROTATION_NOTICE_HOSTS). Name a
+target, or a label selector (env=prod), one of the two.
+
+<form id="f-add" class="indent">
+<label>Name  . . . . . . . :  <input name="name" size="24" required autofocus></label>
+<label>Address . . . . . . :  <input name="url" size="60" required placeholder="https://hooks.example.com/pam/rotated"></label>
+<label>Target  . . . . . . :  <select name="target_id"><option value="">(by label instead)</option>${(targets || []).map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></label>
+<label>Label selector  . . :  <input name="selector" size="30" placeholder="env=prod"></label>
+<input type="submit" hidden>
+</form>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-add").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          const body = { name: String(f.name || "").trim(), url: String(f.url || "").trim() };
+          if (f.target_id) body.target_id = Number(f.target_id); else body.selector = String(f.selector || "").trim();
+          try { newRotationSub = await api("POST", "/api/rotation-subscriptions", body); go("rotnoticecreated"); }
+          catch (e) { say("CPF9898: " + (e.status === 404 ? "ROTATION NOTICES ARE OFF." : e.message), true); render(); }
+        };
+      },
+
+      rotnoticecreated() {
+        back = "rotnotices";
+        const s = newRotationSub || {};
+        term.innerHTML = `${head("PAMRNTSEC", "Subscription Secret")}
+<span class="red blink">COPY THIS SECRET NOW — IT IS SHOWN ONLY ONCE.</span>
+
+<div class="indent">
+Name  . . . . . . . :  <span class="white">${esc(s.name)}</span>
+Address . . . . . . :  <span class="white">${esc(s.url)}</span>
+
+Secret  . . . . . . :  <span class="white">${esc(s.secret)}</span>
+</div>
+<div class="cyan indent">Give it to the receiver. Each notice carries the header X-PAMvMCP-Signature: sha256=&lt;hex HMAC-SHA256(secret, body)&gt;,</div>
+<div class="cyan indent">as an alert does; a receiver that does not check it can be told anything by anyone.</div>
+${fkeys("F3=Exit   F12=Cancel")}`;
       },
 
       scimkeyadd() {
@@ -5852,7 +5945,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -5865,7 +5958,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, sharedaccts: () => { if (can("manage_credentials")) go("sharedacctadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, sharedaccts: () => { if (can("manage_credentials")) go("sharedacctadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), rotnotices: () => { if (!rotationOff) go("rotnoticeadd"); }, exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase

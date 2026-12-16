@@ -420,6 +420,14 @@ type Config struct {
 	// GET /api/audit/verify. Empty, nothing is written and nothing is read.
 	AuditCheckpointDir         string
 	AuditCheckpointIntervalMin int
+	// Rotation notices (PAMv2's Phase 26). RotationNoticeHosts names the
+	// hosts ("host", or "host:port") a notice may be sent to: set, an
+	// administrator may subscribe an https address on one of them to the
+	// rotations of a target or of a label; empty, the feature is off.
+	// RotationNoticeCA is a PEM bundle a receiver's certificate must chain
+	// to; empty is the system's roots.
+	RotationNoticeHosts string
+	RotationNoticeCA    string
 	// CheckoutTTL is the lifetime of a credential checkout lease.
 	CheckoutTTL time.Duration
 	// UserTokenTTL is the default lifetime of a per-user access token (Phase
@@ -936,6 +944,8 @@ func Load() (*Config, error) {
 		EscrowDir:                  os.Getenv("PAM_ESCROW_DIR"),
 		EscrowIntervalHours:        integer("PAM_ESCROW_INTERVAL_HOURS", 24),
 		EscrowExclude:              os.Getenv("PAM_ESCROW_EXCLUDE"),
+		RotationNoticeHosts:        os.Getenv("PAM_ROTATION_NOTICE_HOSTS"),
+		RotationNoticeCA:           os.Getenv("PAM_ROTATION_NOTICE_CA"),
 		AuditCheckpointDir:         os.Getenv("PAM_AUDIT_CHECKPOINT_DIR"),
 		AuditCheckpointIntervalMin: integer("PAM_AUDIT_CHECKPOINT_INTERVAL_MIN", 60),
 		RequireDBClientTLS:         boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
@@ -1283,6 +1293,11 @@ func validate(cfg *Config) []string {
 	// nothing written since, so the interval is a day at most.
 	if cfg.AuditCheckpointDir != "" && (cfg.AuditCheckpointIntervalMin < 1 || cfg.AuditCheckpointIntervalMin > 24*60) {
 		errs = append(errs, "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN must be between 1 and 1440")
+	}
+	// A CA for receivers nobody may be sent a notice at is a setting that
+	// does nothing (PAMv2's Phase 26).
+	if cfg.RotationNoticeCA != "" && strings.TrimSpace(cfg.RotationNoticeHosts) == "" {
+		errs = append(errs, "PAM_ROTATION_NOTICE_CA needs PAM_ROTATION_NOTICE_HOSTS, the hosts a notice may be sent to")
 	}
 	// The FIPS build's module refuses an HMAC key under 112 bits (PAMv2's
 	// Phase 22): an operator's signing secret is refused here, by name,
