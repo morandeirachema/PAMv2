@@ -874,9 +874,9 @@ closed the five open findings of the self-audit ([SECURITY-GAPS.md](SECURITY-GAP
 EE, EF), Phase 15 was a run on a real deployment, and Phases 16 to 22 took the seven unstruck
 rows of Tiers 8–10 above, one each (Tier 15 is struck whole), and Phase 23 the row of Tier
 16, Phase 24 ran three proofs on real software in CI, Phase 25 exports the trail's
-signed head on a schedule, and Phase 26 sends a signed notice when a secret rotates. What is
-open now is planned as
-[Phases 27 to 29](../ROADMAP.md#after-phase-22): an SSH CA key in an HSM, SSH keys found on targets (Tier 4) and
+signed head on a schedule, Phase 26 sends a signed notice when a secret rotates, and Phase 27
+keeps the SSH authority's key in an HSM or in Vault. What is open now is planned as
+[Phases 28 and 29](../ROADMAP.md#after-phase-22): SSH keys found on targets (Tier 4) and
 MySQL sessions (Tier 3's connector breadth). Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is

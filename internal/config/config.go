@@ -51,6 +51,22 @@ type Config struct {
 	// validity (a small window, since it is minted fresh per session).
 	SSHCAKeyPath string
 	SSHCertTTL   time.Duration
+	// SSHCAProvider is where the authority's key lives (PAMv2's Phase 27):
+	// "local" (the default: sealed by the vault, opened into the process,
+	// PAM_SSH_CA_KEY), "pkcs11" (made inside a token, never leaving it;
+	// module, PIN and token as PAM_SSH_CA_PKCS11_* or else the vault's
+	// PAM_KEK_PKCS11_*, and the key's label) or "vault-transit" (Vault's
+	// Transit engine signs; address and token as PAM_SSH_CA_TRANSIT_* or else
+	// PAM_KEK_TRANSIT_*). Any provider but local turns the authority on by
+	// itself.
+	SSHCAProvider       string
+	SSHCAPKCS11Module   string
+	SSHCAPKCS11Pin      string
+	SSHCAPKCS11Token    string
+	SSHCAPKCS11KeyLabel string
+	SSHCATransitAddr    string
+	SSHCATransitToken   string
+	SSHCATransitKey     string
 	// SSHOperatorCertTTL caps an operator-issued SSH certificate (Phase 28): PAMv1
 	// signs an operator's own public key for direct target access. Longer than the
 	// per-session ZSP TTL (an operator uses it interactively) but still short.
@@ -913,6 +929,14 @@ func Load() (*Config, error) {
 		SSHHostKeyPath:             os.Getenv("PAM_SSH_HOST_KEY"),
 		SSHCAKeyPath:               os.Getenv("PAM_SSH_CA_KEY"),
 		SSHCertTTL:                 time.Duration(integer("PAM_SSH_CERT_TTL_MIN", 2)) * time.Minute,
+		SSHCAProvider:              getenv("PAM_SSH_CA_PROVIDER", "local"),
+		SSHCAPKCS11Module:          firstSet(os.Getenv("PAM_SSH_CA_PKCS11_MODULE"), os.Getenv("PAM_KEK_PKCS11_MODULE")),
+		SSHCAPKCS11Pin:             firstSet(os.Getenv("PAM_SSH_CA_PKCS11_PIN"), os.Getenv("PAM_KEK_PKCS11_PIN")),
+		SSHCAPKCS11Token:           firstSet(os.Getenv("PAM_SSH_CA_PKCS11_TOKEN_LABEL"), os.Getenv("PAM_KEK_PKCS11_TOKEN_LABEL")),
+		SSHCAPKCS11KeyLabel:        getenv("PAM_SSH_CA_PKCS11_KEY_LABEL", "pamv2-ssh-ca"),
+		SSHCATransitAddr:           firstSet(os.Getenv("PAM_SSH_CA_TRANSIT_ADDR"), os.Getenv("PAM_KEK_TRANSIT_ADDR")),
+		SSHCATransitToken:          firstSet(os.Getenv("PAM_SSH_CA_TRANSIT_TOKEN"), os.Getenv("PAM_KEK_TRANSIT_TOKEN")),
+		SSHCATransitKey:            os.Getenv("PAM_SSH_CA_TRANSIT_KEY"),
 		SSHOperatorCertTTL:         time.Duration(integer("PAM_SSH_OPERATOR_CERT_TTL_MIN", 10)) * time.Minute,
 		SSHKnownHosts:              sharedSetting("PAM_SSH_KNOWN_HOSTS", ""),
 		SSHSFTPMode:                strings.ToLower(getenv("PAM_SSH_SFTP", "allow")),
@@ -1386,10 +1410,29 @@ func validate(cfg *Config) []string {
 	// A Zero Standing Privilege certificate must have a positive, short lifetime; a
 	// zero/negative TTL would mint an already-expired certificate, and an overly
 	// long one silently becomes a standing credential (defeating the point of ZSP).
-	if cfg.SSHCAKeyPath != "" && cfg.SSHCertTTL <= 0 {
+	if cfg.SSHCAEnabled() && cfg.SSHCertTTL <= 0 {
 		errs = append(errs, "PAM_SSH_CERT_TTL_MIN must be >= 1 when PAM_SSH_CA_KEY is set")
 	}
-	if cfg.SSHCAKeyPath != "" && cfg.SSHCertTTL > 24*time.Hour {
+	// Where the authority's key lives (PAMv2's Phase 27): each provider is
+	// whole or refused, and a key file beside a provider that holds the key
+	// elsewhere would be a second authority nobody meant.
+	switch cfg.SSHCAProvider {
+	case "local":
+	case "pkcs11":
+		if cfg.SSHCAPKCS11Module == "" {
+			errs = append(errs, "PAM_SSH_CA_PROVIDER=pkcs11 needs PAM_SSH_CA_PKCS11_MODULE (or the vault's PAM_KEK_PKCS11_MODULE)")
+		}
+	case "vault-transit":
+		if cfg.SSHCATransitAddr == "" || cfg.SSHCATransitToken == "" || cfg.SSHCATransitKey == "" {
+			errs = append(errs, "PAM_SSH_CA_PROVIDER=vault-transit needs PAM_SSH_CA_TRANSIT_KEY and an address and token (PAM_SSH_CA_TRANSIT_ADDR and _TOKEN, or the vault's PAM_KEK_TRANSIT_*)")
+		}
+	default:
+		errs = append(errs, "PAM_SSH_CA_PROVIDER must be local, pkcs11 or vault-transit")
+	}
+	if cfg.SSHCAProvider != "local" && cfg.SSHCAKeyPath != "" {
+		errs = append(errs, "PAM_SSH_CA_KEY is the local provider's key file; with PAM_SSH_CA_PROVIDER="+cfg.SSHCAProvider+" the key is not in a file: unset it")
+	}
+	if cfg.SSHCAEnabled() && cfg.SSHCertTTL > 24*time.Hour {
 		errs = append(errs, "PAM_SSH_CERT_TTL_MIN must be <= 1440 (24h) to keep ZSP certificates short-lived")
 	}
 	// SFTP file-transfer policy is a fixed enum; a typo must fail loud, not silently
@@ -1819,4 +1862,20 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// SSHCAEnabled reports whether the SSH certificate authority is on: a local
+// key file, or a provider that holds the key elsewhere (PAMv2's Phase 27).
+func (c *Config) SSHCAEnabled() bool {
+	return c.SSHCAKeyPath != "" || (c.SSHCAProvider != "" && c.SSHCAProvider != "local")
+}
+
+// firstSet is the first of values that is not empty.
+func firstSet(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

@@ -477,6 +477,9 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ESCROW_RECIPIENT_FILE` | | (off) | PEM public key (RSA, 3072 bits or more) every escrow export is sealed to (PAMv2's Phase 20); set, every current secret is exported on a schedule; unset, nothing is written. See [BACKUP-AND-RESTORE](BACKUP-AND-RESTORE.md#secrets-that-survive-the-pam-the-escrow-export) |
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
 | `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
+| `PAM_SSH_CA_PROVIDER` | | `local` | Where the SSH authority's key lives (PAMv2's Phase 27): `local` (`PAM_SSH_CA_KEY`), `pkcs11` (made inside a token, never leaving it) or `vault-transit` (Vault signs); either of the last two turns the authority on. See [Zero Standing Privilege](#zero-standing-privilege-ephemeral-ssh-certificates) |
+| `PAM_SSH_CA_PKCS11_KEY_LABEL` | | `pamv2-ssh-ca` | The token's key; `PAM_SSH_CA_PKCS11_MODULE`, `_PIN` and `_TOKEN_LABEL` default to the vault's `PAM_KEK_PKCS11_*` |
+| `PAM_SSH_CA_TRANSIT_KEY` | | (none) | The Transit key (ecdsa-p256 or ed25519); `PAM_SSH_CA_TRANSIT_ADDR` and `_TOKEN` default to the vault's `PAM_KEK_TRANSIT_*` |
 | `PAM_ROTATION_NOTICE_HOSTS` | | (off) | Hosts (`host`, or `host:port`) a rotation notice may be sent to (PAMv2's Phase 26); set, an administrator may subscribe an https address on one of them to the rotations of a target or of a label. See [Rotation notices](#rotation-notices-telling-what-else-depends-on-a-secret) |
 | `PAM_ROTATION_NOTICE_CA` | | (system roots) | PEM bundle a receiver's certificate must chain to; needs the hosts |
 | `PAM_AUDIT_CHECKPOINT_DIR` | | (off) | Where the trail's signed head is written on a schedule (PAMv2's Phase 25), its own volume, out of reach of the database's administrators; set, the trail is also checked against the newest one at start, before each export and at `GET /api/audit/verify`. See [Audit trail](#92-audit-trail-database) |
@@ -1971,6 +1974,65 @@ nothing is ever stored for the account. Each issuance is audited
 `session.cert_issued` (serial, principal, validity, key-id — never the key).
 Because there is no stored secret, an `ssh_ca` credential is never rotated or
 reconciled (reconcile reports it as `unsupported`).
+
+**Where the authority's key lives** (PAMv2's Phase 27). With `PAM_SSH_CA_KEY` the
+key is sealed by the vault and opened into the process, where it signs: strong, and
+the key still exists in memory. Two providers keep it out of the process altogether:
+
+```bash
+# A key made inside a PKCS#11 token (an HSM; SoftHSM for a lab), which never leaves it.
+# Needs the pkcs11 build (deploy/docker/Dockerfile.pkcs11).
+PAM_SSH_CA_PROVIDER=pkcs11
+PAM_SSH_CA_PKCS11_KEY_LABEL=pamv2-ssh-ca      # made at the first start if the token has none
+# module, PIN and token: PAM_SSH_CA_PKCS11_MODULE / _PIN / _TOKEN_LABEL,
+# or the vault's PAM_KEK_PKCS11_* when those are unset
+
+# Vault's Transit engine signs; the process holds a token and no key.
+PAM_SSH_CA_PROVIDER=vault-transit
+PAM_SSH_CA_TRANSIT_KEY=pam-ssh-ca              # a Transit key of type ecdsa-p256 or ed25519
+# address and token: PAM_SSH_CA_TRANSIT_ADDR / _TOKEN, or the vault's PAM_KEK_TRANSIT_*
+```
+
+- **Every signature moves with it**: a session's certificate at the gateway, an
+  operator's certificate (`POST /api/ca/ssh/sign`), and the revocation list, which
+  names the authority. `GET /api/ca/ssh` publishes the provider's public key.
+- **`pkcs11`**: an ECDSA P-256 key, made in the token at the first start (sensitive,
+  not extractable, able only to sign), found by its label after that. A key under
+  that label the token would let out is refused at start. The token signs; the
+  process holds a session and a handle.
+- **`vault-transit`**: the key's newest version is read at start and **pinned**: every
+  signature is asked of that version and checked against its public key before it is
+  used. Rotating the key in Vault therefore does not change, behind the targets' back,
+  what they trust; move the authority as below. Vault's token needs `read` on
+  `transit/keys/<key>` and `update` on `transit/sign/<key>`, nothing else. *Why Transit
+  and not Vault's SSH engine:* the SSH engine builds the certificate itself, from its
+  own role, serials and extensions; PAMv2's certificates carry its key id (who, and
+  where), its serials (the revocation list names them) and the scope a grant gives, so
+  Transit signs the certificate PAMv2 builds and it is the same certificate whichever
+  provider signs it.
+- **Proof-of-possession challenges** for operator certificates are keyed from a
+  signature of the authority. An ECDSA key signs differently each time, so with
+  `pkcs11`, or `vault-transit` on an ecdsa-p256 key, each replica keys its own
+  challenges: use a sticky session for the challenge and the signing request, or an
+  ed25519 Transit key, which signs the same way everywhere.
+- **The FIPS build** takes both providers: ECDSA P-256 and Ed25519 are approved. An RSA
+  key in Transit is refused at start, in every build.
+- **The agent broker** does not use this authority: in `pam-server` an agent's
+  `ssh_exec` refuses an `ssh_ca` credential at the server's door, as it did.
+
+**Moving an existing authority** to a provider is a rotation of the authority, not an
+import: a key that was in a file cannot become a key that never left a token.
+
+1. Start a second deployment (or a one-off run with the new provider set) to make the new
+   key, and read its public key from `GET /api/ca/ssh`.
+2. Add it to each target's `TrustedUserCAKeys` **beside** the old one (the file takes one
+   key per line), and reload sshd.
+3. Switch the deployment to the provider: unset `PAM_SSH_CA_KEY`, set
+   `PAM_SSH_CA_PROVIDER`, restart.
+4. After the longest certificate lifetime you allow (`PAM_SSH_CERT_TTL_MIN`, and the TTL
+   you give operators), remove the old key from the targets. Certificates the old
+   authority signed are not on the new authority's revocation list: revoke anything you
+   need revoked before step 4, or remove the old key sooner.
 
 **Operator certificates for direct access.** The same CA can also sign
 an operator's **own** SSH key so they connect **directly** to a target (bypassing
@@ -6735,6 +6797,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | PAMv2's Phase 27: *Zero Standing Privilege: ephemeral SSH certificates*, where the authority's key lives (`PAM_SSH_CA_PROVIDER`: a PKCS#11 token, or Vault Transit), and how to move an existing authority. |
 | 2026-12-16 | PAMv2's Phase 26: *Rotation notices*, a signed message to a subscribed address when a credential rotates (`PAM_ROTATION_NOTICE_HOSTS`, `/api/rotation-subscriptions`, menu 51): what it says, what an address must pass, and how delivery is retried and recorded. |
 | 2026-12-16 | PAMv2's Phase 25: *Audit trail*, checkpoints written on a schedule (`PAM_AUDIT_CHECKPOINT_DIR`), read back at start and at every verification, and checked offline with `pam-server -verify-checkpoints`; the start does not refuse. |
 | 2026-12-16 | PAMv2's Phase 24: *Database targets (SQL Server)* says what the gateway has been run against, a real driver and a real SQL Server in CI, and what that found. |

@@ -832,6 +832,19 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 27: an SSH CA key that never leaves its HSM
+
+- **Nothing changes until you set a provider.** `PAM_SSH_CA_PROVIDER` defaults to `local`,
+  which is `PAM_SSH_CA_KEY` as before. No migration.
+- **Moving to `pkcs11` or `vault-transit` is a rotation of the authority**: the targets must
+  trust the new key before you switch, beside the old one, for as long as the old one's
+  certificates live. The admin guide gives the four steps
+  (*Zero Standing Privilege*, *Moving an existing authority*).
+- `PAM_SSH_CA_KEY` beside another provider is refused at start: two authorities nobody meant.
+- With an ECDSA key (any `pkcs11` key, a Transit `ecdsa-p256` key), operators' proof-of-
+  possession challenges are each replica's own: keep the challenge and the signing request on
+  one replica, or use an ed25519 Transit key.
+
 ## Phase 26: a rotation tells who depends on it
 
 - **Nothing changes until you name a host.** Migration 0100 adds two tables. With

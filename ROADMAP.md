@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–26 are shipped. Phases 27–29 are planned.**
+**Phases 0–27 are shipped. Phases 28–29 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1557,7 +1557,7 @@ configuration system, learns at its next read, or at its next failure.
   on), `TestWhoSubscribesAndWhatAnAddressMustPass` (and a deployment with no subscription),
   `TestANoticeIsSignedAndSent`, `TestWhatAnAddressMustPass` and both stores' contract.
 
-## Phase 27 — An SSH CA key that never leaves its HSM ⬜
+## Phase 27 — An SSH CA key that never leaves its HSM ✅
 
 From the self-audit's deferred capabilities and the external-infrastructure list (Vault's SSH
 secrets engine). The vault's wrapping key can live in an HSM or a KMS. The SSH certificate
@@ -1582,6 +1582,38 @@ authority's key cannot: it is sealed by the vault and opened into the process, w
 - **Done when** both runs pass, the provider's interface has no way to read a key out, the two
   items are struck (the deferred list's and the external-infrastructure list's), and a
   deployment that names no provider signs as before.
+- **Shipped (2026-12-16).** `PAM_SSH_CA_PROVIDER` (`local`, `pkcs11`, `vault-transit`) and its
+  settings; `sshca.PKCS11Signer` (the pkcs11 build) and `sshca.TransitSigner`, each an
+  `ssh.Signer` the `CertAuthority` signs every certificate and names in every revocation list
+  through; `sshca/sshdtest`, a real OpenSSH server run unprivileged; `vault-ssh-ca.sh`.
+  Decided here:
+  - **Vault's Transit engine, not its SSH engine.** The SSH engine builds the certificate
+    from its own role, serials and extensions, and PAMv2's carry its key id, its serials
+    (the revocation list names them) and a grant's scope. Transit signs the certificate
+    PAMv2 builds. The provider is called `vault-transit`, not `vault-ssh` as planned.
+  - **Pinned.** The Transit key's version is read at start, every signature is asked of it
+    and checked against its public key: a rotation in Vault does not change what targets
+    trust behind their back.
+  - **The token makes the key**, at the first start under a label that holds none: P-256,
+    sensitive, not extractable, sign only. A key under the label that could leave the token
+    is refused.
+  - **For the agent broker's per-call certificates**: nothing to move. In `pam-server` an
+    agent's `ssh_exec` refuses an `ssh_ca` credential at the server's door, as it did, and
+    the agent broker's own authority (a vaulted `ssh_ca` key of its inventory) went with its
+    inventory in Phase 5.
+  - **Moving an existing authority** is a rotation: four steps in the admin guide and the
+    upgrade guide.
+  - **The FIPS build** takes both: ECDSA P-256 and Ed25519. RSA in Transit is refused.
+
+  Held by `TestTheCAKeyNeverLeavesItsToken` (SoftHSM in CI's `pkcs11` job: made in the token,
+  its value refused, a certificate a real sshd accepts, found again at the next start, an
+  extractable key refused), `TestTheCAKeyInARealVault` (a Vault dev server in
+  `real-software`, both key types, a real sshd), `TestTheCAKeyInVaultTransit` (pinning and a
+  lying Vault), `TestASessionCertificateFromVault` (the gateway), 
+  `TestTheOperatorsCertificateFromVault` (the API and the revocation list),
+  `TestAProviderHasNoWayToReadAKeyOut`, `TestARealOpenSSHAcceptsTheCertificate` (the control:
+  a deployment with no provider) and the configuration's tests. All of them pass in the FIPS
+  build's enforcing mode too.
 
 ## Phase 28 — Standing SSH keys, found ⬜
 

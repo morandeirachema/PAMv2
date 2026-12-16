@@ -197,6 +197,9 @@ data:
   # PAM_ESCROW_DIR: "/escrow"
   # PAM_ESCROW_INTERVAL_HOURS: "24"
   # PAM_ESCROW_EXCLUDE: ""
+  # Where the SSH certificate authority's key lives (PAMv2's Phase 27).
+  # PAM_SSH_CA_PROVIDER: "vault-transit"   # local | pkcs11 | vault-transit
+  # PAM_SSH_CA_TRANSIT_KEY: "pam-ssh-ca"
   # Rotation notices (PAMv2's Phase 26): the hosts a signed notice may be
   # sent to when a credential rotates; unset, the feature is off.
   # PAM_ROTATION_NOTICE_HOSTS: "hooks.corp.example,ci.corp.example:8443"

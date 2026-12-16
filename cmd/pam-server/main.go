@@ -1396,6 +1396,31 @@ func run() error {
 	// authority when PAM_SSH_CA_KEY is set. Shared by the proxy (which mints
 	// short-lived certificates JIT) and the API (which publishes its public key).
 	var sshCA *sshca.CertAuthority
+	// Where the authority's key lives (PAMv2's Phase 27): in a token or in
+	// Vault, it signs there and the process never holds it.
+	switch cfg.SSHCAProvider {
+	case "pkcs11":
+		signer, err := sshca.NewPKCS11Signer(cfg.SSHCAPKCS11Module, cfg.SSHCAPKCS11Pin, cfg.SSHCAPKCS11Token, cfg.SSHCAPKCS11KeyLabel)
+		if err != nil {
+			return fmt.Errorf("ssh ca (pkcs11): %w", err)
+		}
+		defer signer.Close()
+		sshCA = sshca.New(signer)
+		if signer.Made {
+			log.Warn("made the SSH certificate authority's key inside the token: targets must be told to trust it", "label", cfg.SSHCAPKCS11KeyLabel, "fingerprint", sshCA.Fingerprint())
+		}
+	case "vault-transit":
+		signer, err := sshca.NewTransitSigner(ctx, cfg.SSHCATransitAddr, cfg.SSHCATransitToken, cfg.SSHCATransitKey)
+		if err != nil {
+			return fmt.Errorf("ssh ca (vault-transit): %w", err)
+		}
+		sshCA = sshca.New(signer)
+		log.Info("the SSH certificate authority signs in Vault", "key", cfg.SSHCATransitKey, "version", signer.Version())
+	}
+	if sshCA != nil {
+		log.Info("zero standing privilege enabled (SSH certificate authority)", "provider", cfg.SSHCAProvider,
+			"fingerprint", sshCA.Fingerprint(), "cert_ttl", cfg.SSHCertTTL.String())
+	}
 	if cfg.SSHCAKeyPath != "" {
 		caPEM, adopted, kerr := keycustody.Ensure(ctx, st, v, keycustody.NameSSHCAKey, cfg.SSHCAKeyPath, sshca.GenerateKeyPEM)
 		if caPEM == nil {

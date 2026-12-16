@@ -12,6 +12,22 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 27: an SSH CA key that never leaves its HSM (2026-12-16)
+
+- **`PAM_SSH_CA_PROVIDER`**: `local` (the default: `PAM_SSH_CA_KEY`, as before), `pkcs11` (an
+  ECDSA P-256 key made inside a PKCS#11 token, sensitive and not extractable, that signs
+  there; the pkcs11 build) or `vault-transit` (Vault's Transit engine signs; the process holds a
+  token and no key).
+- **Every signature moves with it**: a session's certificate at the gateway, an operator's
+  certificate, and the revocation list.
+- **Pinned**: a Transit key's version is read at start and every signature is checked against
+  it, so rotating the key in Vault does not change what the targets trust.
+- **Refused at start**: a key in the token that could leave it, an RSA Transit key, and
+  `PAM_SSH_CA_KEY` beside another provider.
+- **Proven on the real thing**: a SoftHSM token in CI's `pkcs11` job and a Vault dev server in
+  `real-software`, each signing certificates a real OpenSSH server accepts; in the FIPS build too.
+- Moving an existing authority is a rotation; the admin guide and the upgrade guide give the steps.
+
 ### Phase 26: a rotation tells who depends on it (2026-12-16)
 
 - **A signed notice when a credential rotates**, to each address an administrator

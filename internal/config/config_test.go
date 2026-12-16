@@ -463,3 +463,29 @@ func Load2Err(t *testing.T) error {
 	_, err := Load()
 	return err
 }
+
+// TestTheSSHCAProviderFallsBackToTheVaults (PAMv2's Phase 27): the
+// authority's PKCS#11 token and its Vault are the vault's own unless named
+// apart, and any provider but local turns the authority on.
+func TestTheSSHCAProviderFallsBackToTheVaults(t *testing.T) {
+	setRequired(t)
+	t.Setenv("PAM_SSH_CA_PROVIDER", "vault-transit")
+	t.Setenv("PAM_KEK_TRANSIT_ADDR", "https://vault.corp.example:8200")
+	t.Setenv("PAM_KEK_TRANSIT_TOKEN", "s.kek")
+	t.Setenv("PAM_SSH_CA_TRANSIT_KEY", "pam-ssh-ca")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SSHCAEnabled() || cfg.SSHCATransitAddr != "https://vault.corp.example:8200" || cfg.SSHCATransitToken != "s.kek" {
+		t.Fatalf("the provider's Vault: %+v", cfg)
+	}
+	t.Setenv("PAM_SSH_CA_TRANSIT_TOKEN", "s.ca-only")
+	if cfg, _ = Load(); cfg.SSHCATransitToken != "s.ca-only" {
+		t.Fatalf("a token of the authority's own: %q", cfg.SSHCATransitToken)
+	}
+	t.Setenv("PAM_SSH_CA_PROVIDER", "local")
+	if cfg, _ = Load(); cfg.SSHCAEnabled() {
+		t.Fatal("the local provider with no key file turned the authority on")
+	}
+}
