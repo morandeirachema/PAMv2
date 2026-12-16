@@ -69,6 +69,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/proxy"
 	"github.com/morandeirachema/pamv2/internal/recording"
 	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/rotationnotice"
 	"github.com/morandeirachema/pamv2/internal/saml"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/shamir"
@@ -1479,6 +1480,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Rotation notices (PAMv2's Phase 26): the hosts the operator named, and
+	// the authorities a receiver's certificate must chain to.
+	var noticeRoots *x509.CertPool
+	if cfg.RotationNoticeCA != "" {
+		pem, err := os.ReadFile(cfg.RotationNoticeCA) // #nosec G304 -- the operator's PAM_ROTATION_NOTICE_CA
+		if err != nil {
+			return fmt.Errorf("PAM_ROTATION_NOTICE_CA: %w", err)
+		}
+		noticeRoots = x509.NewCertPool()
+		if !noticeRoots.AppendCertsFromPEM(pem) {
+			return errors.New("PAM_ROTATION_NOTICE_CA holds no certificate")
+		}
+	}
+	rotationSender := rotationnotice.NewSender(rotationnotice.ParseHosts(cfg.RotationNoticeHosts), noticeRoots, 10*time.Second)
+	if rotationSender.Enabled() {
+		log.Info("rotation notices on", "hosts", cfg.RotationNoticeHosts, "ca", cfg.RotationNoticeCA != "")
+	}
 	handler, err := api.New(st, v, resolver, authn, api.Options{
 		Sessions:                sessions,
 		Live:                    liveHub,
@@ -1566,6 +1584,7 @@ func run() error {
 		AuditTrail:              trail,
 		AuditSigners:            trailSigners,
 		CheckpointDir:           cfg.AuditCheckpointDir,
+		RotationNotices:         rotationSender,
 		AgentBroker:             agentsHTTP,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
@@ -1666,6 +1685,9 @@ func run() error {
 		go handler.RunEscrowWorker(ctx, api.EscrowPolicy{Recipient: recipient, Dir: cfg.EscrowDir,
 			Interval: time.Duration(cfg.EscrowIntervalHours) * time.Hour, Exclude: exclude})
 	}
+	// Rotation notices (PAMv2's Phase 26): sent as they come due, by one
+	// replica; with no subscription there is none.
+	go handler.RunRotationNoticeWorker(ctx, 15*time.Second)
 	// Audit checkpoints (PAMv2's Phase 25): with no directory, nothing.
 	if cfg.AuditCheckpointDir != "" {
 		go handler.RunCheckpointWorker(ctx, api.CheckpointPolicy{Dir: cfg.AuditCheckpointDir,

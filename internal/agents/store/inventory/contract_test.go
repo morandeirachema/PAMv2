@@ -2,7 +2,10 @@ package inventory_test
 
 import (
 	"context"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
@@ -36,5 +39,50 @@ func TestNoToolOpensATunnel(t *testing.T) {
 	}
 	if all, err := inv.ListTargets(ctx); err != nil || len(all) != 0 {
 		t.Fatalf("the agents' inventory lists %v (%v)", all, err)
+	}
+}
+
+// TestTheAgentBrokersRotationIsToldToo (PAMv2's Phase 26): a rotation the
+// agent broker makes is written through the server's store, which writes the
+// notices it owes with it, naming the agent broker as what started it. And an
+// agent cannot subscribe: the agent broker's store has no way to make a
+// subscription or to read a notice, so no route and no tool of its can.
+func TestTheAgentBrokersRotationIsToldToo(t *testing.T) {
+	ctx := context.Background()
+	srv := servermem.New()
+	tg := &serverstore.Target{Name: "db-01", Host: "10.0.0.5", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := srv.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	cred := &serverstore.Credential{TargetID: tg.ID, Username: "svc-db", SecretType: "password"}
+	if err := srv.CreateCredential(ctx, cred); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.UpdateCredentialSecretEnc(ctx, cred.ID, "v2:first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.CreateRotationSubscription(ctx, &serverstore.RotationSubscription{Name: "pipeline", URL: "https://hooks.example/rotated", TargetID: &tg.ID}); err != nil {
+		t.Fatal(err)
+	}
+	inv := inventory.Over(memstore.New(), srv)
+	at := time.Now().UTC()
+	if err := inv.RotateCredentialSecret(ctx, cred.ID, "v2:stale", "v2:second", at); err != store.ErrConflict {
+		t.Fatalf("a rotation from a stale envelope: %v", err)
+	}
+	if due, _ := srv.DueRotationNotices(ctx, at.Add(time.Minute), 0); len(due) != 0 {
+		t.Fatalf("a refused rotation wrote %d notices", len(due))
+	}
+	if err := inv.RotateCredentialSecret(ctx, cred.ID, "v2:first", "v2:second", at); err != nil {
+		t.Fatalf("the agent broker's rotation: %v", err)
+	}
+	due, err := srv.DueRotationNotices(ctx, at.Add(time.Minute), 0)
+	if err != nil || len(due) != 1 || due[0].Cause != serverstore.RotationCauseAgentBroker || due[0].CredentialID != cred.ID || due[0].Target != "db-01" || due[0].Username != "svc-db" {
+		t.Fatalf("the notice of the agent broker's rotation: %+v %v", due, err)
+	}
+	ty := reflect.TypeOf((*store.Store)(nil)).Elem()
+	for i := 0; i < ty.NumMethod(); i++ {
+		if name := ty.Method(i).Name; strings.Contains(name, "RotationSubscription") || strings.Contains(name, "RotationNotice") {
+			t.Fatalf("the agent broker's store can %s: an agent's side must not reach subscriptions or notices", name)
+		}
 	}
 }

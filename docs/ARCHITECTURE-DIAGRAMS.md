@@ -103,6 +103,7 @@ flowchart LR
     n_releasedocs[releasedocs]
     n_report[report]
     n_restrict[restrict]
+    n_rotationnotice[rotationnotice]
     n_saml[saml]
     n_samltest[samltest]
     n_sessionforensics[sessionforensics]
@@ -157,6 +158,7 @@ flowchart LR
   n_api --> n_report
   n_api --> n_restrict
   n_api --> n_rotate
+  n_api --> n_rotationnotice
   n_api --> n_saml
   n_api --> n_session
   n_api --> n_sessionforensics
@@ -240,6 +242,7 @@ flowchart LR
   n_pam_server --> n_proxy
   n_pam_server --> n_recording
   n_pam_server --> n_rotate
+  n_pam_server --> n_rotationnotice
   n_pam_server --> n_saml
   n_pam_server --> n_session
   n_pam_server --> n_shamir
@@ -285,6 +288,7 @@ flowchart LR
   n_rotate --> n_fips
   n_rotate --> n_store
   n_rotate --> n_winrm
+  n_rotationnotice --> n_alert
   n_session --> n_aesgcm
   n_session --> n_logging
   n_slack --> n_fips
@@ -886,7 +890,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 278 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 282 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1042,6 +1046,10 @@ The 278 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/restriction-rules` | CapReadAudit |
 | POST | `/api/restriction-rules` | CapManageUsers |
 | DELETE | `/api/restriction-rules/{id}` | CapManageUsers |
+| GET | `/api/rotation-notices` | CapReadAudit |
+| GET | `/api/rotation-subscriptions` | CapManageCredentials |
+| POST | `/api/rotation-subscriptions` | CapManageCredentials |
+| DELETE | `/api/rotation-subscriptions/{id}` | CapManageCredentials |
 | GET | `/api/safes` | CapReadInventory |
 | POST | `/api/safes` | CapManageTargets |
 | DELETE | `/api/safes/{id}` | CapManageTargets |

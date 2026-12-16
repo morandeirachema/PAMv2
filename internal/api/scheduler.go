@@ -56,7 +56,7 @@ func (s *Server) RotateCredentialByID(ctx context.Context, credentialID int64) {
 		s.log.Debug("post-session rotation skipped: nothing to rotate for this credential type", "credential", credentialID)
 		return
 	}
-	if _, err := s.rotateCredential(ctx, cred, target); err != nil {
+	if _, err := s.rotateCredential(store.WithRotationCause(ctx, store.RotationCauseSessionEnd), cred, target); err != nil {
 		s.audit(ctx, "credential.rotate_failed", fmt.Sprintf("credential:%d reason:post-session error:%v", cred.ID, err))
 		s.log.Error("post-session rotation failed", "credential", cred.ID, "err", err)
 		return
@@ -90,7 +90,7 @@ func (s *Server) invalidateCheckout(ctx context.Context, co store.Checkout, now 
 	if err != nil {
 		return false, nil
 	}
-	if _, rerr := s.rotateCredential(ctx, cred, target); rerr != nil {
+	if _, rerr := s.rotateCredential(store.WithRotationCause(ctx, store.RotationCauseCheckIn), cred, target); rerr != nil {
 		if errors.Is(rerr, ErrUnsupported) {
 			// Nothing can rotate this credential (no rotator for its protocol, or
 			// its kind of secret): retrying would never succeed and holding the
@@ -591,7 +591,7 @@ func (s *Server) runLifecycleOnce(ctx context.Context, maxAge time.Duration, now
 			}
 			if maxAge > 0 && cred.SecretType == "password" && credentialAge(cred, now) > maxAge {
 				if _, ok := s.rotators[target.Protocol]; ok {
-					if _, rerr := s.rotateCredential(ctx, cred, target); rerr == nil {
+					if _, rerr := s.rotateCredential(store.WithRotationCause(ctx, store.RotationCauseSchedule), cred, target); rerr == nil {
 						rep.Rotated++
 						s.audit(ctx, "credential.rotate",
 							"credential:"+strconv.FormatInt(cred.ID, 10)+" target:"+target.Name+" reason:max-age")

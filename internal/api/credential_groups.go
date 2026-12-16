@@ -152,6 +152,9 @@ func (s *Server) vaultGroupSecret(ctx context.Context, m groupMember, secret, wh
 // (a rotation started from one credential), or 0; every other member gets one
 // here, so each rotated credential has exactly one.
 func (s *Server) rotateGroup(ctx context.Context, g *store.CredentialGroup, recordedBy int64) (time.Time, error) {
+	// Whoever asked, each member rotated because its group did, and its
+	// notice says so (PAMv2's Phase 26).
+	ctx = store.WithRotationCause(ctx, store.RotationCauseGroup)
 	members, err := s.loadGroupMembers(ctx, g)
 	if err != nil {
 		s.audit(ctx, "credential.group_rotate_refused", fmt.Sprintf("group:%s reason:%s", auditField(g.Name, 128), auditField(err.Error(), 300)))

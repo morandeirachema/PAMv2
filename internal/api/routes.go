@@ -401,6 +401,15 @@ func (s *Server) routes() {
 		s.mux.Handle("POST /api/probe-rules", s.authz(auth.CapManageTargets, s.createProbeRule))
 		s.mux.Handle("DELETE /api/probe-rules/{id}", s.authz(auth.CapManageTargets, s.deleteProbeRule))
 	}
+	// Rotation notices (PAMv2's Phase 26), on when the operator names the
+	// hosts a notice may go to (PAM_ROTATION_NOTICE_HOSTS): an administrator
+	// subscribes an address to the rotations of a target or of a label.
+	if s.rotationSender.Enabled() {
+		s.mux.Handle("POST /api/rotation-subscriptions", s.authz(auth.CapManageCredentials, s.createRotationSubscription))
+		s.mux.Handle("GET /api/rotation-subscriptions", s.authz(auth.CapManageCredentials, listAll(s.store.ListRotationSubscriptions)))
+		s.mux.Handle("DELETE /api/rotation-subscriptions/{id}", s.authz(auth.CapManageCredentials, s.deleteRotationSubscription))
+		s.mux.Handle("GET /api/rotation-notices", s.authz(auth.CapReadAudit, s.listRotationNotices))
+	}
 	// SCIM 2.0 provisioning API (Phase 149), opt-in via PAM_SCIM_ENABLED: an
 	// IdP pushes user create/deactivate/reactivate over /scim/v2/Users,
 	// authenticated by a narrowly-scoped bearer key (never a human's own

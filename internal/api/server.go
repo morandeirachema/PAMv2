@@ -37,6 +37,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/recording"
 	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/rotationnotice"
 	"github.com/morandeirachema/pamv2/internal/saml"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/sshca"
@@ -444,6 +445,11 @@ type Options struct {
 	// caller shares it (pam-server gives the agent broker the same one).
 	// Unset, the API keeps its own (TrailSigners).
 	AuditSigners *auditchain.Signers
+	// RotationNotices sends the notices of rotations to their subscribers
+	// (PAMv2's Phase 26). With no host named (PAM_ROTATION_NOTICE_HOSTS) the
+	// subscription routes are absent; the sender still runs, for notices
+	// owed to subscriptions made while one was.
+	RotationNotices *rotationnotice.Sender
 	// CheckpointDir is where the trail's signed head is exported
 	// (PAM_AUDIT_CHECKPOINT_DIR, PAMv2's Phase 25): set, GET /api/audit/verify
 	// also says whether the trail still reaches the newest checkpoint there.
@@ -701,6 +707,8 @@ type Server struct {
 	signers *auditchain.Signers
 	// checkpointDir is Options.CheckpointDir.
 	checkpointDir string
+	// rotationSender is Options.RotationNotices, never nil.
+	rotationSender *rotationnotice.Sender
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
 	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
 	// until Phase 6 makes the trails one; nil when its keys are not given.
@@ -1024,6 +1032,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		s.auditChain = chain.WithRotation(opts.BrokerAuditSignPrevKeys...)
 	}
 	s.checkpointDir = opts.CheckpointDir
+	if s.rotationSender = opts.RotationNotices; s.rotationSender == nil {
+		s.rotationSender = rotationnotice.NewSender(nil, nil, rotationNoticeTimeout)
+	}
 	if s.signers = opts.AuditSigners; s.signers == nil && s.trail != nil {
 		s.signers = TrailSigners(s.trail, st, v)
 	}

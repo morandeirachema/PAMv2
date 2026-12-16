@@ -86,7 +86,7 @@ func (s *Server) rotateAt(w http.ResponseWriter, r *http.Request, cred *store.Cr
 	if group != nil && !s.gateGroup(w, r, group) {
 		return
 	}
-	rotatedAt, err := s.rotateCredential(r.Context(), cred, target)
+	rotatedAt, err := s.rotateCredential(store.WithRotationCause(r.Context(), store.RotationCauseAdministrator), cred, target)
 	if errors.Is(err, ErrUnsupported) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -786,7 +786,7 @@ func (s *Server) returnLease(w http.ResponseWriter, r *http.Request, cred *store
 	}
 	rotated := true
 	rotateNote := "secret rotated on check-in"
-	_, rerr := s.rotateCredential(r.Context(), cred, target)
+	_, rerr := s.rotateCredential(store.WithRotationCause(r.Context(), store.RotationCauseCheckIn), cred, target)
 	switch {
 	case rerr == nil:
 	case errors.Is(rerr, ErrUnsupported):
@@ -937,7 +937,7 @@ func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, targe
 		res.Detail = verr.Error()
 		s.audit(ctx, "credential.reconcile", fmt.Sprintf("credential:%d target:%s status:out_of_sync", cred.ID, target.Name))
 		if remediate {
-			if _, rerr := s.rotateCredential(ctx, cred, target); rerr != nil {
+			if _, rerr := s.rotateCredential(store.WithRotationCause(ctx, store.RotationCauseReconcile), cred, target); rerr != nil {
 				res.Detail += "; remediation failed: " + rerr.Error()
 			} else {
 				res.Remediated = true

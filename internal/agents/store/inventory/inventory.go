@@ -325,6 +325,9 @@ func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
 // RotateCredentialSecret swaps the sealed secret from the envelope the
 // rotation opened.
 func (s *Store) RotateCredentialSecret(ctx context.Context, id int64, oldEnc, newEnc string, at time.Time) error {
+	// A rotation the agent broker made, for the notices the server's store
+	// writes with it (PAMv2's Phase 26).
+	ctx = serverstore.WithRotationCause(ctx, serverstore.RotationCauseAgentBroker)
 	return mapErr(s.srv.SwapCredentialSecret(ctx, id, oldEnc, newEnc, at))
 }
 

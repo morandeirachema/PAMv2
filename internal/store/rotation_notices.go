@@ -74,6 +74,7 @@ const (
 	RotationCauseGroup         = "credential-group"
 	RotationCauseSessionEnd    = "session-end"
 	RotationCauseAgentBroker   = "agent-broker"
+	RotationCauseReconcile     = "reconcile"
 	// RotationCauseUnsaid is the cause of a rotation whose caller named none.
 	RotationCauseUnsaid = "rotation"
 )

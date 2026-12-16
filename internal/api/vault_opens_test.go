@@ -37,6 +37,7 @@ var vaultOpens = map[string]string{
 	"Server.setDoubleLock":        "re-seals the secret under a second password; no host is reached and nothing is delivered",
 	"Server.mfaVerify":            "a TOTP seed compared with a typed code; no host is reached",
 	"Server.restoreSecretVersion": "opens a previous version to prove it still decrypts before making it current; no host is reached",
+	"Server.sendRotationNotice":   "opens a subscription's shared secret (PAMv2's Phase 26), which is no target's credential: a key PAMv2 made to sign a notice with, never sent, and the notice it signs holds no secret",
 	"TrailSigners":                "opens the audit trail's rotated head signer from key custody (PAMv2's Phase 6) to sign heads; no host is reached and nothing is delivered",
 }
 
