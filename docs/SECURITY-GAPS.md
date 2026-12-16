@@ -101,8 +101,8 @@ host to build and verify honestly; where an item overlaps, that list owns the de
   checked against the newest one at start and at every verification, and the files are checked
   offline with `pam-server -verify-checkpoints`. The directory has to be out of reach of
   whoever could delete rows: that part is the deployment's.
-- **MySQL and Oracle sessions.** PostgreSQL and SQL Server are brokered. MySQL is planned: the
-  roadmap's Phase 29. Oracle is not.
+- **Oracle sessions.** PostgreSQL, SQL Server and, since PAMv2's Phase 29, MySQL are brokered.
+  Oracle is not, and is not planned.
 - ~~**An SSH certificate authority whose key lives in an HSM or a KMS.**~~ **Shipped** (PAMv2's
   Phase 27): `PAM_SSH_CA_PROVIDER=pkcs11` (a key made in the token, never leaving it) or
   `vault-transit` (Vault signs). `local`, the default, still opens the key into the process.
@@ -548,6 +548,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Deferred capabilities: MySQL sessions shipped (PAMv2's Phase 29); Oracle stays deferred. No finding opened. |
 | 2026-12-16 | Deferred capabilities: an SSH certificate authority whose key stays in an HSM or in Vault shipped (PAMv2's Phase 27). No finding opened. |
 | 2026-12-16 | Deferred capabilities: rotation notices shipped (PAMv2's Phase 26). No finding opened. |
 | 2026-12-16 | Deferred capabilities: the automatic export of audit checkpoints shipped (PAMv2's Phase 25). No finding opened. |

@@ -12,6 +12,21 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 29: MySQL sessions (2026-12-16)
+
+- **A MySQL gateway** (`PAM_MYSQL_ADDR`, off by default): sign in as `<account>@<target>` with
+  the PAM key, TLS only; the same admission, recording and live monitoring as every session;
+  PAMv2 signs in to the target over TLS with the vaulted password.
+- **Every statement on record before it runs**, prepared statements with their text and each
+  execution with it; the command rules and step-up apply to each. `COM_CHANGE_USER`,
+  replication, cloning and killing by id are refused; LOCAL INFILE is never offered.
+- **Rotation and verification** of a MySQL account, without an administrator account.
+- **For agents**: `db_query` on a `mysql` target, read only inside the server's read-only
+  transaction, one statement, the server's files refused. Eight kinds of target.
+- **FIPS**: `mysql_native_password` (SHA-1) is refused by name.
+- **Proven on MySQL 8.4** with the real `mysql` client in CI's new `mysql` job, in both builds.
+  CI has ten jobs.
+
 ### Phase 28: standing SSH keys, found (2026-12-16)
 
 - **A scan of a target's `authorized_keys`**, every account's, through its vaulted login with one

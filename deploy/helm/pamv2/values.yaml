@@ -92,6 +92,7 @@ config:
   # Listeners (the HTTP port must match service.httpPort)
   # PAM_DB_ADDR: ":5433"                 # PostgreSQL session proxy   [off]
   # PAM_MSSQL_ADDR: ":1433"              # SQL Server (TDS) proxy     [off]
+  # PAM_MYSQL_ADDR: ":3306"              # MySQL gateway, TLS only    [off]
 
   # Behind an Ingress, count the proxy hops so rate limiting sees the real client
   # PAM_TRUSTED_PROXY_HOPS: "1"

@@ -61,6 +61,7 @@ FIPS build does. `approved` means the module runs it in enforcing mode.
 | TLS as a client (targets, directories, identity providers, SIEM) | TLS 1.2 or later, Go's defaults | as above | approved only |
 | SSH: the proxy, its upstream dials, rotation, the agents' `ssh_exec`, endpoint agents, the jump host, the browser terminal | key exchange, cipher, MAC | x/crypto/ssh's ML-KEM hybrid uses X25519, and SSH's AES-GCM cannot draw its own nonce: neither runs in enforcing mode | narrowed in RFC 9212's CNSA order: `ecdh-sha2-nistp384`, `-nistp521`, `-nistp256`; `aes256-ctr`, `aes192-ctr`, `aes128-ctr`; `hmac-sha2-512-etm`, `hmac-sha2-256-etm`, `hmac-sha2-512`, `hmac-sha2-256` |
 | SSH host and user keys, SSH CA certificates | Ed25519, ECDSA P-256/384/521, RSA with SHA-2 | yes | `ssh-rsa` (SHA-1) is refused, as it is in the standard build since Phase 12 |
+| MySQL sign-in, the gateway's target leg, the rotation and `db_query` (PAMv2's Phase 29) | `caching_sha2_password` (SHA-256) over TLS | yes | `mysql_native_password` is SHA-1 and refused by name before a byte of it is sent; an account that uses it cannot be reached by the FIPS build |
 | The SSH authority's key in a provider (PAMv2's Phase 27) | `pkcs11`: ECDSA P-256 made in the token, the digest SHA-256; `vault-transit`: ECDSA P-256 with SHA-256, or Ed25519 | yes, both | An RSA key in Transit is refused at start, in either build. The token's and Vault's own validations are theirs: a FIPS deployment uses a validated HSM, or a Vault built and run for FIPS |
 | JWTs, JWT-SVIDs, DPoP, WebAuthn | RS256, ES256, EdDSA | yes | unchanged |
 | Client certificates and X.509-SVIDs (Phase 19) | X.509 path validation | yes, for SHA-2 signatures | unchanged |
@@ -129,5 +130,6 @@ exchanges CNSA 2.0 points to. It lives in `internal/fips`, held by `TestTheTLSPr
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | PAMv2's Phase 29: the MySQL row. |
 | 2026-12-16 | PAMv2's Phase 27: the row of the SSH authority's key in a provider (a PKCS#11 token, Vault Transit). |
 | 2026-12-13 | Phase 22: the FIPS build, the inventory, and the cipher profile (NSA, CNSA). |

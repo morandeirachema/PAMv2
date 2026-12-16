@@ -54,6 +54,7 @@ data:
   # PAM_SSH_ADDR: ":2222"          # "off" disables the SSH session proxy
   # PAM_DB_ADDR: ":5433"           # PostgreSQL session proxy   [off]
   # PAM_MSSQL_ADDR: ":1433"        # SQL Server (TDS) proxy     [off]
+  # PAM_MYSQL_ADDR: ":3306"        # MySQL gateway, TLS only    [off]
   # Neither database port is in service.yaml by default — add a port there (and
   # to the NetworkPolicy) if operators reach them from outside the cluster.
 

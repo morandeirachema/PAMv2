@@ -832,6 +832,17 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 29: MySQL sessions
+
+- **Nothing listens until you set `PAM_MYSQL_ADDR`**, and then only with `PAM_TLS_CERT/KEY`:
+  the gateway takes TLS only. No migration.
+- **The images expose 3306** beside 5433 and 1433; the Kubernetes network policy and the Helm
+  values carry it commented out, as they do the other two.
+- `PAM_DB_UPSTREAM_CA` and `PAM_DB_UPSTREAM_TLS_VERIFY` are now read at start even with no
+  database gateway on: the MySQL rotation uses them. A path that does not exist now stops the
+  start where it used to be ignored.
+- A `mysql` target's account must use `caching_sha2_password` to be reached by the FIPS build.
+
 ## Phase 28: standing SSH keys, found
 
 - **Nothing is scanned until you ask.** Migration 0101 adds two tables. With

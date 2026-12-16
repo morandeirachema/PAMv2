@@ -150,8 +150,9 @@ It is a **single Go binary** (`cmd/pam-server`) that runs several listeners:
 
 - an **HTTP server** (`:8080`) serving the REST API and the embedded 5250-style portal,
 - an **SSH proxy** (`:2222`) — the session gateway,
-- optionally a **PostgreSQL proxy** (`:5433`, `PAM_DB_ADDR`) and a **SQL Server
-  proxy** (`:1433`, `PAM_MSSQL_ADDR`) for database sessions, both off by default.
+- optionally a **PostgreSQL proxy** (`:5433`, `PAM_DB_ADDR`), a **SQL Server
+  proxy** (`:1433`, `PAM_MSSQL_ADDR`) and a **MySQL gateway** (`:3306`, `PAM_MYSQL_ADDR`,
+  PAMv2's Phase 29) for database sessions, all off by default.
 
 Everything under `internal/` is a focused package the binary wires together.
 There is a second, much smaller deployable — `cmd/pam-agent`,

@@ -44,12 +44,12 @@ The suites that need a real PostgreSQL or SQL Server skip themselves unless
 
 ## Continuous integration
 
-One workflow, nine jobs, on every push to `main` and every pull request.
+One workflow, ten jobs, on every push to `main` and every pull request.
 
 ```mermaid
 flowchart LR
-    push["Push or pull request"] --> ci{"CI: 9 jobs in parallel"}
-    ci --> s["<b>The module</b><br/>test · pgstore · pkcs11 · docker<br/>manifests · terraform · sops · mssql · real-software"]
+    push["Push or pull request"] --> ci{"CI: 10 jobs in parallel"}
+    ci --> s["<b>The module</b><br/>test · pgstore · pkcs11 · docker<br/>manifests · terraform · sops · mssql · mysql · real-software"]
     s --> ok{"All green?"}
     ok -- "yes" --> merge["Mergeable"]
     ok -- "no" --> fix["Fix and push again"]
@@ -64,7 +64,8 @@ flowchart LR
 | `manifests` | The Helm chart and the Kubernetes manifests |
 | `terraform` | Formatting and validation of both modules |
 | `sops` | That the committed example secret really is encrypted |
-| `mssql` | The agent broker's SQL Server leg against a live SQL Server |
+| `mssql` | The agent broker's SQL Server leg against a live SQL Server, and the server's SQL Server gateway between a real driver and it |
+| `mysql` | The MySQL gateway between the real `mysql` client and MySQL 8.4, `db_query` and the rotation on it, in both builds (Phase 29) |
 
 Until Phase 7 the agent broker had five jobs of its own (`broker-test`, `broker-pgstore`,
 `broker-mssql`, `broker-image`, `broker-manifests`). A version tag releases PAMv2: the release

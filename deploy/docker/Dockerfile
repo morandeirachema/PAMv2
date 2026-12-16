@@ -49,8 +49,9 @@ COPY --from=build /out/pam-server /pam-server
 # the SSH session proxy, the PostgreSQL proxy and the SQL Server proxy. EXPOSE is
 # documentation rather than enforcement, so an incomplete list is a reader
 # quietly concluding a proxy does not exist. The database proxies default to
-# `off`; they listen here only when PAM_DB_ADDR / PAM_MSSQL_ADDR are set.
-EXPOSE 8080 2222 5433 1433
+# `off`; they listen here only when PAM_DB_ADDR / PAM_MSSQL_ADDR / PAM_MYSQL_ADDR
+# are set.
+EXPOSE 8080 2222 5433 1433 3306
 # Numeric UID (distroless nonroot = 65532) so Kubernetes runAsNonRoot can verify
 # the container is non-root without resolving a username.
 USER 65532:65532

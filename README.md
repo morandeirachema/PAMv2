@@ -43,7 +43,7 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 28 of 29 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 29 of 29 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
@@ -53,7 +53,7 @@ target and never the requester, and every action leaves a record the requester c
   cipher profile for both builds, groups pushed by the identity provider over SCIM, three
   more proofs on real software in CI, the trail's signed head exported on a schedule, and a
   signed notice when a secret rotates, an SSH CA key that stays in an HSM or in Vault, and the
-  SSH keys standing on targets found. Phase 29 is planned: MySQL sessions. The
+  SSH keys standing on targets found, and MySQL sessions. No phase is planned. The
   latest release is v0.3.1, signed and attested ([changelog](CHANGELOG.md)): the fixes of a
   review of Phases 17 to 22, over v0.3.0, which carries Phases 16 to 22 and is the first with
   a FIPS image. `pam-server` is the one binary, and it runs the agent broker in its process
@@ -310,7 +310,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 26 | **A rotation tells who depends on it.** A signed notice when a secret rotates, never the secret | ✅ |
 | 27 | **An SSH CA key that never leaves its HSM.** The certificate authority signs through PKCS#11 or Vault | ✅ |
 | 28 | **Standing SSH keys, found.** The keys on targets that the vault does not manage, as findings | ✅ |
-| 29 | **MySQL sessions.** A MySQL gateway for people and `db_query` for agents | Planned |
+| 29 | **MySQL sessions.** A MySQL gateway for people and `db_query` for agents | ✅ |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

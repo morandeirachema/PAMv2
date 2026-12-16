@@ -370,6 +370,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_MAX_RECORDING_MB` | | `0` (∞) | Cap a single session recording's output (MB); a session that exceeds it is terminated (`session.record_limit`) rather than run unrecorded, so one runaway session can't fill the recording disk. |
 | `PAM_DB_ADDR` | | `off` | PostgreSQL session-proxy bind, e.g. `:5433`; `off` disables it. |
 | `PAM_MSSQL_ADDR` | | `off` | **SQL Server (TDS) session-proxy bind**, e.g. `:1433`; `off` disables it. Shares every database knob below — `PAM_REQUIRE_DB_CLIENT_TLS`, `PAM_DB_UPSTREAM_CA`/`_TLS_VERIFY`, command control, step-up, recording. |
+| `PAM_MYSQL_ADDR` | | `off` | **MySQL session-gateway bind** (PAMv2's Phase 29), e.g. `:3306`; `off` disables it. TLS only: needs `PAM_TLS_CERT/KEY`. Shares every database knob with the other two. See [MySQL](#database-targets-mysql) |
 | `PAM_DB_UPSTREAM_CA` | | (trust-any + warn) | PEM CA bundle to VERIFY the upstream PostgreSQL server certificate (fail-closed upstream TLS on the credential-bearing leg). |
 | `PAM_DB_UPSTREAM_TLS_VERIFY` | | `false` | Verify the upstream PostgreSQL certificate against the system roots (alternative to `PAM_DB_UPSTREAM_CA`). |
 | `PAM_REQUIRE_DB_CLIENT_TLS` | | `false` | Refuse to start the DB proxy without operator-leg TLS (so the PAM key is never sent to it in cleartext). |
@@ -538,11 +539,13 @@ flowchart LR
     op -- "ssh" --> sp["SSH proxy<br/>PAM_SSH_ADDR, :2222"]
     op -- "psql" --> pg["PostgreSQL proxy<br/>PAM_DB_ADDR"]
     op -- "sqlcmd" --> ms["SQL Server proxy<br/>PAM_MSSQL_ADDR"]
+    op -- "mysql" --> my["MySQL gateway<br/>PAM_MYSQL_ADDR"]
     op -- "browser" --> web["Portal and API<br/>PAM_LISTEN_ADDR, :8080"]
     web -- "in-portal terminal" --> sp
     sp --> t1["ssh · telnet · winrm"]
     pg --> t2["postgres"]
     ms --> t3["mssql"]
+    my --> t6["mysql"]
     web -- "desktop viewer,<br/>through guacd" --> t4["rdp · vnc"]
     web -- "one operation at a time,<br/>never a session" --> t5["kubernetes"]
 ```
@@ -554,6 +557,7 @@ flowchart LR
 | `rdp`, `vnc` | the portal's desktop viewer | `PAM_GUACD_ADDR` | [RDP](#rdp-via-apache-guacamole) (VNC uses the same viewer) · [session probes](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session) |
 | `postgres` | the PostgreSQL proxy | `PAM_DB_ADDR` | [PostgreSQL](#database-targets-postgresql) |
 | `mssql` | the SQL Server proxy | `PAM_MSSQL_ADDR` | [SQL Server](#database-targets-sql-server) |
+| `mysql` | the MySQL gateway | `PAM_MYSQL_ADDR`, and `PAM_TLS_CERT/KEY` | [MySQL](#database-targets-mysql) |
 | `telnet` | the SSH proxy | `PAM_TELNET_ENABLED=true` | [Telnet](#telnet-targets-and-startup-scenarios) |
 | `kubernetes` | the API, one operation at a time | nothing; the credential is a service-account token | [Kubernetes](#kubernetes-clusters) |
 
@@ -923,6 +927,52 @@ sqlcmd -S pam.example,1433 -U 'sql_svc@sql-01' -P "$PAM_TOKEN" -d orders -N -C
   the wrong kind of packet; fixed). Other drivers (ODBC, JDBC, SqlClient, SSMS),
   SQL Server on Windows and Azure SQL have not been run: treat the first
   deployment with one of them as a pilot.
+
+### Database targets (MySQL)
+
+(PAMv2's Phase 29.) The MySQL gateway is the third sibling: the same admission, guards,
+recording and live monitoring as the PostgreSQL and SQL Server ones.
+
+```bash
+PAM_MYSQL_ADDR=:3306              # off by default
+PAM_TLS_CERT=/etc/pam/tls.crt     # required: the gateway takes TLS only
+PAM_TLS_KEY=/etc/pam/tls.key
+```
+
+Create the target with `protocol: "mysql"` (port 3306) and a password credential holding the
+MySQL account. Operators then connect:
+
+```bash
+mysql --protocol=TCP -h pam.example -P 3306 -u 'app@my-01' --password="$PAM_TOKEN" --ssl-mode=REQUIRED -D shop
+```
+
+- **TLS on both legs, or no session.** The PAM key reaches the gateway as
+  `caching_sha2_password`'s full authentication, the password itself, which a client sends only
+  over TLS: without `PAM_TLS_CERT/KEY` every sign-in is refused, with a message that says so.
+  The target leg is TLS too (a server that does not offer it is refused); `PAM_DB_UPSTREAM_CA`
+  or `_TLS_VERIFY` makes it verify the server's certificate, as for the other gateways.
+- **Every statement is on record before it runs**, `db.query … via:mysql`: a query, a
+  prepared statement with its text (`PREPARE …`) and each execution of it with the same text
+  (`EXECUTE <id>: …`), and a change of database (`USE …`). The command rules and step-up apply
+  to each; a refused statement is answered with error 1227 and the session goes on.
+- **Refused outright**: signing in again as somebody else in the same connection
+  (`COM_CHANGE_USER`), replication (`COM_BINLOG_DUMP`, `COM_REGISTER_SLAVE`), cloning and
+  killing a session by id. `LOAD DATA LOCAL INFILE` is never offered, so the server can never
+  ask the operator's machine for a file through PAMv2.
+- **The target signs in with either plugin**: `caching_sha2_password` (MySQL 8's default,
+  scramble or full authentication over the TLS leg) or `mysql_native_password`, which is SHA-1
+  and **refused by name in the FIPS build**.
+- **Rotation and verification.** A `mysql` credential rotates like an SSH password: PAMv2 signs
+  in as the account and runs `ALTER USER CURRENT_USER() IDENTIFIED BY … REPLACE …`, then signs
+  in with the new password; no administrator account is needed. It verifies the same way.
+- **Agents** reach a `mysql` target through `db_query` (the agent broker's manual): one
+  statement, read only inside the server's own read-only transaction unless a rule allows
+  `read_write`.
+- **What it has been run against**: CI's `mysql` job runs MySQL 8.4 behind the gateway with
+  the real `mysql` client in front, and `db_query` and the rotation on it, in the standard and
+  the FIPS build. MariaDB, Percona, MySQL 5.7 and managed services (RDS, Cloud SQL, Azure) have
+  not been run: treat the first deployment with one of them as a pilot. A per-session account
+  made and dropped, as PostgreSQL's zero standing privilege does, is not offered for MySQL.
 
 ### Telnet targets and startup scenarios
 
@@ -6847,6 +6897,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | PAMv2's Phase 29: *Database targets (MySQL)*, the gateway (`PAM_MYSQL_ADDR`), what it records and refuses, rotation and verification of a MySQL account, and what it has been run against; `mysql` in the table of protocols. |
 | 2026-12-16 | PAMv2's Phase 28: *Standing SSH keys*, a scan of each target's `authorized_keys` (`POST /api/targets/{id}/scan-ssh-keys`, `GET /api/standing-ssh-keys`, menu 52, `PAM_SSH_KEY_SCAN_INTERVAL_HOURS`) and its five findings. |
 | 2026-12-16 | PAMv2's Phase 27: *Zero Standing Privilege: ephemeral SSH certificates*, where the authority's key lives (`PAM_SSH_CA_PROVIDER`: a PKCS#11 token, or Vault Transit), and how to move an existing authority. |
 | 2026-12-16 | PAMv2's Phase 26: *Rotation notices*, a signed message to a subscribed address when a credential rotates (`PAM_ROTATION_NOTICE_HOSTS`, `/api/rotation-subscriptions`, menu 51): what it says, what an address must pass, and how delivery is retried and recorded. |

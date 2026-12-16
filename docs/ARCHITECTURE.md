@@ -157,7 +157,7 @@ flowchart TB
 | **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (28 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
-| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
+| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` / `PAM_MYSQL_ADDR` are set | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
 | **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
 | **Audit** | an append-only trail with an actor on every row, chained always since Phase 6, with a signed head | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head; in `pam-server` both are the server's one trail since Phase 6 |
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
@@ -283,9 +283,9 @@ flowchart LR
     and handed over (`config.SharedSettings`, Phase 7).
   - `internal/agents/web` is the agent broker's console screens, served by `pam-server` under
     `/agents/` behind the one sign-in (Phase 7).
-- **One CI**, nine jobs: eight since Phase 7 folded the agent broker's five into the module's, and
+- **One CI**, ten jobs: eight since Phase 7 folded the agent broker's five into the module's,
   `real-software` since Phase 15 (the upgrade from v0.1.1 and the other runs on real
-  software, `.github/scripts/real-software/`), with the
+  software, `.github/scripts/real-software/`), and `mysql` since Phase 29, with the
   module-wide gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
 
 The server's packages are mapped in its
@@ -366,6 +366,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Phase 29: ten CI jobs (`mysql`); the MySQL gateway among the listeners. No schema change. |
 | 2026-12-16 | Phase 28: 61 tables and 101 migrations of the server's (`ssh_key_scans` and `discovered_ssh_keys`, 0101). Phase 27 changed no schema. |
 | 2026-12-16 | Phase 26: 59 tables and 100 migrations of the server's (`rotation_subscriptions` and `rotation_notices`, 0100). A rotation the agent broker makes is written through the server's store, which writes its notices with it. Phases 24 and 25 changed no schema. |
 | 2026-12-15 | Phase 23: 57 tables and 99 migrations of the server's (`scim_groups` and `scim_keys.manage_groups`, 0099: the groups a provider pushes over SCIM). Who is in a group stays in `users.groups`, which both halves read: a grant to a group in the server, a policy rule's `approvers:` in the agent broker. |

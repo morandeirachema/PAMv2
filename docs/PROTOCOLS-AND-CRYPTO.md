@@ -359,6 +359,7 @@ containment rather than cryptography:
 | **SSH** | `PAM_SSH_ADDR`, `:2222` | yes | Operators authenticate with their PAM key as the SSH password; only session channels are proxied; 120-second pre-auth deadline. **The same listener also accepts outbound-only endpoint agents** (`endpoint-agent:<name>` + the agent's own bearer key, `PAM_ENDPOINT_AGENTS_ENABLED`): one `tcpip-forward` accepted, every agent-opened channel refused, streams flow only server → agent |
 | **PostgreSQL wire** | `PAM_DB_ADDR`, off (`:5433` by convention) | only with a cert | `SSLRequest` answered `S`/`N`; **GSSEnc always refused**; message bodies bounded at **64 KiB before authentication** and 64 MiB in session (`pgproto3`'s default is no bound), with the connection rate limiter ahead of the first read |
 | **TDS (SQL Server)** | `PAM_MSSQL_ADDR`, off (`:1433` by convention) | `ENCRYPT_ON` with a cert, else `NOT_SUP` | See §3.4 |
+| **MySQL** | `PAM_MYSQL_ADDR`, off (`:3306` by convention) | **required**: `SSLRequest`, then TLS; a client that does not ask is refused before the PAM key is sent | The PAM key arrives as `caching_sha2_password`'s full authentication over that TLS; the target leg is TLS, by `caching_sha2_password` or `mysql_native_password` (SHA-1, refused in the FIPS build); no compression, no LOCAL INFILE, no query attributes; `COM_CHANGE_USER` and replication refused (PAMv2's Phase 29) |
 | **Prometheus metrics**, **healthz** | same port | follows the server | Hand-rolled text exposition; no client libraries |
 
 ### 3.2 Outbound — what PAMv2 connects to

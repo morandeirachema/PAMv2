@@ -19,13 +19,14 @@ SSH proxy; `db` is PostgreSQL.
 | 2222 | SSH | Session proxy (JIT injection) | `PAM_SSH_ADDR` (`off` disables) | Expose to operators/users only | ✅ |
 | 5433 | PostgreSQL | Database session proxy (JIT injection) | `PAM_DB_ADDR` (`off` by default) | Expose to operators only; TLS via `PAM_TLS_CERT/KEY` (negotiated in-protocol — see ¹) | ✅ P15 |
 | 1433 | TDS (SQL Server) | Database session proxy (JIT injection) | `PAM_MSSQL_ADDR` (`off` by default) | Expose to operators only; **set `PAM_TLS_CERT/KEY`** — modern TDS clients require encryption | ✅ P53 |
+| 3306 | MySQL | Database session gateway (JIT injection, PAMv2's Phase 29) | `PAM_MYSQL_ADDR` (`off` by default) | Expose to operators only; **TLS only**: without `PAM_TLS_CERT/KEY` every sign-in is refused | ✅ |
 
 ¹ **Secure protocols only.** Operators must reach the portal/API over **HTTPS** —
 either native (`PAM_TLS_CERT`/`PAM_TLS_KEY`) or terminated at an
 ingress/load balancer; the container otherwise listens on plain HTTP internally,
 so never expose 8080 directly off-host. The **database proxies' operator legs**
-(`:5433` PostgreSQL, `:1433` TDS) negotiate TLS **in-protocol** (Postgres
-`SSLRequest`, the TDS PRELOGIN encryption handshake), so a generic ingress cannot
+(`:5433` PostgreSQL, `:1433` TDS, `:3306` MySQL) negotiate TLS **in-protocol** (Postgres
+`SSLRequest`, the TDS PRELOGIN encryption handshake, MySQL's `SSLRequest`), so a generic ingress cannot
 terminate them — set native `PAM_TLS_CERT/KEY`. Without it each proxy warns and
 runs plaintext, and modern SQL Server clients (`Encrypt=Mandatory`, the default)
 **refuse to connect**; TDS 8.0 "strict" (TLS-first) is not supported — have
@@ -49,6 +50,7 @@ add `5433 → 5433` and/or `1433 → 1433` when the database proxies are enabled
 | I4 | Prometheus (mgmt) | pam-server | 8080 | HTTP | Scrape `/metrics` | ✅ P10 |
 | I5 | User (operator zone) | pam-server | 5433 | PostgreSQL | Brokered `psql` session to a `postgres` target | ✅ P15 |
 | I6 | User (operator zone) | pam-server | 1433 | TDS | Brokered SQL Server session to a `mssql` target (`sqlcmd`, SSMS, drivers) | ✅ P53 |
+| I6b | User (operator zone) | pam-server | 3306 | MySQL/TLS | Brokered MySQL session to a `mysql` target (`mysql` client, drivers) | ✅ |
 | I8 | **Endpoint agent** (`pam-agent`, on a NAT'd/firewalled target — target zone, or wherever the endpoint sits) | pam-server | 2222 | SSH | Outbound-only reverse tunnel: authenticates as `endpoint-agent:<name>` with its own bearer key, requests one `tcpip-forward`, then only carries streams pam-server opens toward it. Replaces E2 for that target. A probe-kind agent rides the same flow from inside an operator's Windows logon session, carrying telemetry and block-rule enforcement instead of a tunnel — no new port, listener or egress | ✅ P153, P266 |
 | I7 | Session-share guest (**untrusted** — no zone; wherever the emailed link/QR reaches) | pam-server | 8080/443 | HTTPS | Redeem a session-share invite and stream/control the shared session it names — **unauthenticated** (`/share.html`, `POST /api/share/redeem/{token}`), then a minted guest key on every further call (`GET /api/share/stream`, `POST /api/share/input`), never `X-API-Key` | ✅ P116 |
 
@@ -71,6 +73,7 @@ add `5433 → 5433` and/or `1433 → 1433` when the database proxies are enabled
 | E9b | pam-server | SMTP (mgmt zone) | 587 | SMTP | **Session-share invite email** (external/vendor invites only) — the QR-coded redemption link, to the invited **guest**, not an admin: a different recipient/purpose from E9. Same `PAM_ALERT_EMAIL_*` config and opportunistic-StartTLS posture; **not** covered by `PAM_OT_AIRGAP`'s alert no-op (§7) | ✅ P116 |
 | E10 | pam-server (DB proxy) | PostgreSQL target (target zone) | 5432 | PostgreSQL/TLS | JIT-injected brokered database session (`:5433` ingress) | ✅ P15 |
 | E13 | pam-server (mssql proxy) | SQL Server target (target zone) | 1433 | TDS/TLS | JIT-injected brokered database session (`:1433` ingress); upstream certificate verified via `PAM_DB_UPSTREAM_CA` / `_TLS_VERIFY` | ✅ P53 |
+| E13b | pam-server (mysql gateway, rotation, the agents' `db_query`) | MySQL target (target zone) | 3306 | MySQL/TLS | JIT-injected brokered session (`:3306` ingress), rotation and agent statements; a server that offers no TLS is refused; certificate verified via `PAM_DB_UPSTREAM_CA` / `_TLS_VERIFY` (the gateway and rotation) or the target's CA (`db_query`) | ✅ |
 | E11 | pam-server | CyberArk Conjur (identity/secrets zone) | 443 | HTTPS | Source bootstrap secrets at startup, and — with `PAM_CONJUR_REFRESH_MIN` — re-read the refreshable ones every N minutes from **every replica** (optional) | ✅ P18, P78 |
 | E12 | pam-server | KMS / HSM (Vault-Transit / AWS-KMS / PKCS#11) | 443 / — | HTTPS / PKCS#11 | Envelope-encryption KEK (wrap/unwrap), when not `local` | ✅ P5 |
 | E14 | pam-server | ITSM (mgmt zone: ServiceNow / Jira / generic webhook) | 443 | HTTPS | Change-ticket validation on access requests — generic 2xx webhook (P20) or **first-class ServiceNow/Jira lookup** (P84: ticket state, change window, ticket **names the operator**); with `PAM_TICKET_REVALIDATE`, checked again at the moment access is used (P60) | ✅ P20/P60/P84 |
@@ -96,7 +99,7 @@ flowchart LR
         R["Auditor / Approver"]
     end
     subgraph PAM["PAMv2 control plane"]
-        S["pam-server<br/>:8080 portal/API<br/>:2222 ssh proxy<br/>:5433 db proxy<br/>:1433 mssql proxy"]
+        S["pam-server<br/>:8080 portal/API<br/>:2222 ssh proxy<br/>:5433 db proxy<br/>:1433 mssql proxy<br/>:3306 mysql gateway"]
     end
     subgraph DATA["Data zone"]
         DB[("PostgreSQL store<br/>:5432")]

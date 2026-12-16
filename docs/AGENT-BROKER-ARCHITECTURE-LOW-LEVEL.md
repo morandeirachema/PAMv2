@@ -3166,6 +3166,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Phase 29: `store.TargetKindMySQL`, `internal/agents/mysqlexec` (over the server's `internal/mysqlwire`), `Options.MySQL`, `db_query`'s third leg, the kind in `inventory.kindOf`, the handlers and both console screens. |
 | 2026-12-16 | Phase 26: `store/inventory.Over`'s `RotateCredentialSecret` names the agent broker as what started the rotation (`serverstore.WithRotationCause`), for the notices the server's store writes with it; this program's store has no method that reaches a subscription or a notice (`TestTheAgentBrokersRotationIsToldToo`). |
 | 2026-12-15 | Phase 23: `api/user_groups.go` (`setUserGroups`, `roleNamed`; `createUser` refuses a role's name as a group); `UserStore.UpdateUserGroups` in both stores and the contract suite, a change under the row's lock, which on PostgreSQL takes what it removed from the server's `signin_groups` and `sessions.groups` as the server's own store does; the console's `9=Groups`. A provider's SCIM groups reach `approvers:` through the server's rows; nothing here speaks SCIM. |
 | 2026-12-13 | Phase 22: `sshexec` narrows SSH in the FIPS build (`fips.SSH`), the agents' door serves the cipher profile (`fips.TLS`), and `PAM_SIEM_SECRET` under 14 bytes is refused in that build. |
