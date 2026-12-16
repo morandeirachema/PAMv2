@@ -28,9 +28,16 @@
 
 ## Open findings
 
-None. The five open after the audit of 2026-12-12 (DM, DN, EB, EE, EF) were closed by
-[Phase 14](../ROADMAP.md) of the roadmap, each with a test that fails without its fix; they are in
-the [index of fixed findings](#fixed-findings) below.
+The review of 2026-12-16 left four, each low; every other finding it made is fixed (below,
+[The review of Phases 23 to 29](#the-review-of-phases-23-to-29-2026-12-16)). The five open after
+the audit of 2026-12-12 (DM, DN, EB, EE, EF) were closed by [Phase 14](../ROADMAP.md).
+
+| # | Finding | What closing it takes |
+|---|---|---|
+| FK | The key scan reads an `authorized_keys` that is a link, as sshd does: a link to a device or a `/proc` file (`/proc/kmsg`, a FIFO) holds the scan until its timeout, and as root reading `/proc/kmsg` consumes kernel log lines. It needs an account that can write its own `~/.ssh` | Read a file only when it resolves to a regular file outside `/proc`, `/sys` and `/dev`, which needs `readlink -f` on the target, and say the others |
+| FL | Two replicas that start together against one PKCS#11 token with no key under the label both make one; every start after refuses the label as ambiguous until one is deleted by hand. A session is not reopened after the token restarts | Make the key under a lock (the leader lock the workers use), and reopen the session on `CKR_SESSION_HANDLE_INVALID` |
+| FM | A SCIM key for groups refuses a privileged person by the row's stored role: a row of role `user` whom the directory maps to an administrator at sign-in is still the key's to change, and the check is made before the row is locked | Refuse a row whose stored sign-in groups map to a privileged role too, and decide again inside the change, under the lock |
+| FO | A notice receiver's address may carry a token in its query string, which then stands in the trail (`rotation.subscription_create url:`) and in a notice's last error | Refuse a query string at subscription, or keep it sealed beside the secret and out of every row |
 
 ## Accepted trade-offs
 
@@ -115,6 +122,28 @@ host to build and verify honestly; where an item overlaps, that list owns the de
   credentials.
 
 ## What the last review read
+
+### The review of Phases 23 to 29 (2026-12-16)
+
+After Phase 29, before a release: the code of Phases 23 to 29, read by four reviewers, one per
+area, each told the area and the invariants it claims and not what to expect, each proving what
+it could with a test run beside the repository. Every finding was read again against the code
+before it was fixed, and every fix is held by a test that fails on the code before it. Thirty
+fixed (EG to FJ below), four open (FK to FO above; FN is a choice, below).
+
+| Read | How | Found |
+|---|---|---|
+| Phase 25: `auditchain.Reaches`, `internal/checkpoint`, the worker and the verification | In full, with tests that forged a lineage, an anchor and a file name, and planted a FIFO | EG to EK |
+| Phase 29: `internal/mysqlwire`, the gateway, the rotation, `db_query`'s MySQL leg | In full; the read-only escape from MySQL's documented implicit commit, the rest by test | EL to ES |
+| Phase 28: `internal/keyscan`, the scan and its findings | In full, with a hostile target's output, a real shell and a closed home | ET to FA, FK |
+| Phase 27: the Transit and PKCS#11 signers, the challenge key | In full, against a real sshd | FB to FD, FL |
+| Phases 23 and 26: SCIM groups, a person's groups by hand, both consoles; rotation notices, their sender, the KEK rotation | In full, with tests for a KEK rotation, a delegate, PATCH paths and a dead receiver | FE to FJ, FM, FO |
+| Phase 24: the SQL Server gateway's PRELOGIN reply, the External Secrets manifests | In full | Nothing |
+
+FN is a choice, not a defect: with `PAM_ROTATION_NOTICE_HOSTS` unset while subscriptions
+remain, a rotation still writes their notices, each of which fails its address check, and is
+given up on after a day with an alert. Unsetting the list is how a deployment stops sending;
+the alerts say the subscriptions are still there.
 
 ### The merge, reviewed (2026-12-10, PAMv2's Phase 10)
 
@@ -235,10 +264,45 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-167 findings, one line each, grouped by the review that found them. Each was closed with a
+197 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
+
+**The review of Phases 23 to 29 (2026-12-16)**
+
+| # | Finding | Outcome |
+|---|---|---|
+| EG | The offline checkpoint check anchored a file on the trusted key wherever it stood in the file's own lineage: anybody's root key, endorsing the trusted key beneath it, signed a head that verified | fixed (`checkpoint.Trusted` anchors only the head's signer at or after the trusted entry; `TestAForgedLineageAnchorsNothing`) |
+| EH | `Reaches` answered "cut" on the retention anchor's word, which nothing checked: deleting the tail and setting the anchor past it hid the deletion from the worker, the files and the offline check | fixed (a cut is believed when the chain verifies from the anchor; `TestReachesAHeadKeptOutside`) |
+| EI | The newest checkpoint was the latest file name, whose time no signature covers: a genuine old checkpoint copied under a later name became the head the trail was checked against | fixed (ordered by the signed row; a name naming another row is passed over; `TestTheNewestIsTheHighestRow`) |
+| EJ | A FIFO or a link to a device under a checkpoint's name hung the listing, inside the worker's leader lock and in every verification | fixed (regular files of at most 1 MiB; `TestAFIFOHangsNothing`) |
+| EK | A checkpoint went through a temporary file and a rename, which fail on append-only storage, and a file could appear between the check and the rename | fixed (`O_EXCL` where it stays, the directory synced) |
+| EL | An agent's MySQL `read_only` ran DDL: MySQL commits the open transaction before `DROP`, `TRUNCATE`, `GRANT`, and the statement ran read-write | fixed (only a statement that reads, in a read-only session as well as transaction; `TestOneStatementReadOnly`) |
+| EM | The guard against the MySQL server's files read the raw text: `LOAD_FILE/**/(` passed | fixed (comments made spaces, executable comments refused) |
+| EN | The MySQL gateway passed on every command it did not read, `COM_REFRESH` and `COM_SHUTDOWN` among them; SQL `KILL` reached the target's threads; the database named at sign-in skipped the rules | fixed (an allow list of commands, `KILL` refused, the sign-in's database guarded; `TestMySQLGatewayCommandControl`) |
+| EO | A failed MySQL rotation returned the server's message, which echoes the statement and both passwords, into the trail, the log and the answer; quoting was wrong under `NO_BACKSLASH_ESCAPES`; a server without `REPLACE` refused every rotation | fixed (the error's code alone, quoting by `sql_mode`, a retry without `REPLACE`; `TestAMySQLRotationSaysNoPassword`) |
+| EP | A MySQL rotation reported failure when the check after the change failed, so the new password was never vaulted and the account was locked out | fixed (success once the server took the change) |
+| EQ | An empty packet during a MySQL sign-in panicked, and the post-session rotation ran in a goroutine with no recover | fixed (`TestAnEmptyPacketIsNoAnswer`; a recover on the session-end rotation) |
+| ER | `db_query`'s MySQL leg ignored `PAM_DB_SSLMODE` and trusted any certificate unless the target named a CA, with no warning | fixed (verify-full and verify-ca verify against the system's roots; a warning otherwise) |
+| ES | A MySQL execution could be recorded with another prepared statement's text | fixed (prepares matched in order, by the answer's shape) |
+| ET | A line of a scanned `authorized_keys` could forge the scan's headers: move a root key to an unprivileged account, or hide every key after it | fixed (every line of a file printed behind `=`; `TestParseWhatTheCommandPrints`, `TestTheCommandInARealShell`) |
+| EU | A `cert-authority` line trusting a foreign authority was never a finding | fixed (reported as a key; `TestWhatTheReviewFound`) |
+| EV | A vaulted key counted as managed on every account, so deploy's key on root hid the privileged finding | fixed (managed on its own account; `TestStandingKeysAreFound`) |
+| EW | DSA keys were never seen: Go no longer parses them, and they counted as unreadable lines | fixed (read and judged weak) |
+| EX | A home the scanning login could not enter was skipped in silence | fixed (an unreadable entry) |
+| EY | A line past the parser's limit cut the rest of the output in silence | fixed (the scan is partial) |
+| EZ | A NUL or broken UTF-8 in a key's comment would make PostgreSQL refuse the scan, freezing the target's last record | fixed (stored text cleaned) |
+| FA | An `ssh_ca` credential, which holds no secret, was chosen as the scan's login when it came first | fixed (a login that holds one) |
+| FB | A Transit key that is exportable, backed up in plaintext or imported was accepted as the SSH authority's | fixed (refused at start; `TestAKeyThatCanLeaveVaultIsRefused`) |
+| FC | The PKCS#11 provider did not require `CKA_ALWAYS_SENSITIVE` | fixed |
+| FD | One failed signature fixed a random challenge key for the life of the process, after which no replica accepted another's challenges | fixed (`TestABlipDoesNotFixTheChallengeKey`) |
+| FE | `-rotate-kek` did not re-wrap rotation subscriptions' secrets, and its own check said it was complete | fixed (the seventh kind; `TestRotateVaultKEKRotationSubscriptions`) |
+| FF | A delegate could write onto their own row a group the directory gives only at sign-in, which then outlived the directory | fixed (a delegate does not change their own groups) |
+| FG | SCIM PATCH skipped a path it did not read and answered 204: a member stayed in while the provider believed them out | fixed (`400 invalidPath`; `TestAPatchPathNotReadIsRefused`) |
+| FH | The agent broker's console changed an administrator's groups without the server's change, leaving open what it took out of reach | fixed (`Options.ServerGroups` in `pam-server`; `TestInPamServerTheServerChangesTheGroups`) |
+| FI | A change of groups recorded itself and ended sessions on the request's context, which a caller hanging up cancelled | fixed (`context.WithoutCancel` after the commit) |
+| FJ | A dead notice receiver cost a timeout for each of its due notices, ahead of every other subscriber's | fixed (tried once a pass; `TestADeadReceiverCostsOneTry`) |
 
 <a id="tier-1--authorization--audit-integrity-fixed"></a>
 **Tier 1**
@@ -548,6 +612,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | The review of Phases 23 to 29: thirty findings fixed (EG to FJ), four open and low (FK, FL, FM, FO), one a choice (FN). |
 | 2026-12-16 | Deferred capabilities: MySQL sessions shipped (PAMv2's Phase 29); Oracle stays deferred. No finding opened. |
 | 2026-12-16 | Deferred capabilities: an SSH certificate authority whose key stays in an HSM or in Vault shipped (PAMv2's Phase 27). No finding opened. |
 | 2026-12-16 | Deferred capabilities: rotation notices shipped (PAMv2's Phase 26). No finding opened. |

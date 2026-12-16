@@ -105,7 +105,7 @@ func Write(dir, name string, f File) (sum string, err error) {
 	if err := out.Close(); err != nil {
 		return "", err
 	}
-	if d, err := os.Open(dir); err == nil { // the directory entry too, where the platform allows it
+	if d, err := os.Open(dir); err == nil { // #nosec G304 -- the operator's checkpoint directory; the entry too, where the platform allows it
 		_ = d.Sync()
 		d.Close()
 	}
