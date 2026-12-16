@@ -1,0 +1,209 @@
+package api
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"fmt"
+	"time"
+
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/checkpoint"
+)
+
+// PAMv2's Phase 25: checkpoints that leave the building. The trail's hash
+// chain catches an edit, a reorder and a deletion in the middle; a deleted
+// tail leaves a shorter chain that still verifies. What catches that is a
+// signed head kept outside the database, and until this phase keeping one was
+// a scheduled curl the operator wrote. With PAM_AUDIT_CHECKPOINT_DIR set this
+// server writes one itself on a schedule, and reads it back: before each new
+// checkpoint, at start, and at GET /api/audit/verify, the trail is asked
+// whether it still reaches the newest one.
+//
+// This is not a control at a door, so there is no door to decide it at. The
+// agent broker's rows are the trail's rows since Phase 6, and one export
+// covers both.
+
+// CheckpointPolicy is where and how often the trail's signed head is written.
+type CheckpointPolicy struct {
+	Dir      string
+	Interval time.Duration
+}
+
+const checkpointLockKey = int64(0x70616d5f636b70) // "pam_ckp"
+
+// checkpointActor is the actor of the export's rows.
+const checkpointActor = "system-checkpoint"
+
+// RunCheckpointWorker writes a checkpoint now and then every interval, until
+// ctx is cancelled, on one replica at a time. Each pass first asks the trail
+// whether it reaches the checkpoint before, which makes the first pass the
+// check at start. It is a no-op without a directory.
+//
+// A trail that does not reach its checkpoint does not stop the server from
+// starting. It is said in a row, an alert, a metric and the log, at every
+// start until a checkpoint is written past it, and in every answer of
+// GET /api/audit/verify. A server that refused to start would turn a restore
+// from a backup, whose trail is rightly shorter than the newest checkpoint,
+// into an outage of every session, and would give whoever can delete rows a
+// way to take the PAM down.
+func (s *Server) RunCheckpointWorker(ctx context.Context, p CheckpointPolicy) {
+	if p.Dir == "" || p.Interval <= 0 || s.trail == nil {
+		return
+	}
+	s.log.Info("audit checkpoints started", "dir", p.Dir, "interval", p.Interval.String())
+	pass := func() {
+		ran, err := s.store.WithLeaderLock(systemContext(ctx), checkpointLockKey, func(c context.Context) error {
+			_, err := s.exportCheckpoint(c, p.Dir, time.Now())
+			return err
+		})
+		if err != nil {
+			s.log.Warn("audit checkpoint did not run", "err", err)
+		} else if !ran {
+			s.log.Debug("audit checkpoint skipped (another replica is leader)")
+		}
+	}
+	pass()
+	ticker := time.NewTicker(p.Interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pass()
+		}
+	}
+}
+
+// trailKeys is the public keys of this server's own signer lineage, by kid:
+// what a checkpoint read back from the directory must be signed by. The
+// file's own word for its lineage is not taken.
+func (s *Server) trailKeys(ctx context.Context) ([]auditchain.LineageEntry, map[string]ed25519.PublicKey, error) {
+	lineage, err := s.signers.Sync(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("signer state unreadable: %w", err)
+	}
+	keys, err := auditchain.VerifyLineage(lineage)
+	if err != nil {
+		return nil, nil, err
+	}
+	return lineage, keys, nil
+}
+
+// CheckpointState is what the trail says of the newest checkpoint in the
+// directory: the answer GET /api/audit/verify gives beside the chain's own.
+type CheckpointState struct {
+	// File is the newest checkpoint this server's signers signed; "" when the
+	// directory holds none.
+	File   string `json:"file,omitempty"`
+	LastID int64  `json:"last_id,omitempty"`
+	Head   string `json:"head,omitempty"`
+	TS     string `json:"ts,omitempty"`
+	// Reach is reached, cut (by retention, behind an anchor) or unreached.
+	Reach  auditchain.Reach `json:"reach,omitempty"`
+	Detail string           `json:"detail,omitempty"`
+	// PassedOver are files with a checkpoint's name, newer than File, that do
+	// not parse or that none of this server's signers signed.
+	PassedOver []string `json:"passed_over,omitempty"`
+}
+
+// checkpointState reads the newest checkpoint of dir and asks the trail
+// whether it reaches it.
+func (s *Server) checkpointState(ctx context.Context, dir string) (CheckpointState, *checkpoint.Entry, error) {
+	_, keys, err := s.trailKeys(ctx)
+	if err != nil {
+		return CheckpointState{}, nil, err
+	}
+	newest, found, passedOver, err := checkpoint.Newest(dir, keys)
+	if err != nil {
+		return CheckpointState{}, nil, err
+	}
+	st := CheckpointState{PassedOver: passedOver}
+	if !found {
+		return st, nil, nil
+	}
+	h := newest.File.Head
+	st.File, st.LastID, st.Head, st.TS = newest.Name, h.LastID, h.Head, h.TS
+	if st.Reach, st.Detail, err = s.trail.Reaches(ctx, h); err != nil {
+		return CheckpointState{}, nil, err
+	}
+	return st, &newest, nil
+}
+
+// exportCheckpoint is one pass: the trail is checked against the checkpoint
+// before, and its head is written as the next one. It returns the name of the
+// file it wrote, or "" when nothing happened in the trail since the last.
+//
+// The checkpoint is on record before it is written (audit.checkpoint, with
+// the signed head itself), so the stream to a SIEM carries every head too:
+// a second place outside the database, for whoever has one.
+func (s *Server) exportCheckpoint(ctx context.Context, dir string, now time.Time) (string, error) {
+	fail := func(stage string, err error) (string, error) {
+		detail := fmt.Sprintf("stage:%s reason:%s", stage, auditField(err.Error(), 200))
+		_ = s.auditAs(ctx, checkpointActor, "audit.checkpoint_failed", detail)
+		s.alerter.Notify(ctx, alert.Event{Type: "audit.checkpoint_failed", Actor: checkpointActor, Detail: detail, Time: now})
+		s.log.Error("audit checkpoint failed", "stage", stage, "err", err)
+		return "", err
+	}
+	state, prev, err := s.checkpointState(ctx, dir)
+	if err != nil {
+		return fail("read", err)
+	}
+	if len(state.PassedOver) > 0 {
+		s.log.Warn("files in the checkpoint directory that are not this server's checkpoints", "files", state.PassedOver)
+	}
+	var link *checkpoint.Previous
+	if prev != nil {
+		link = &checkpoint.Previous{File: state.File, LastID: state.LastID, Head: state.Head, Reach: state.Reach, Detail: state.Detail}
+		if state.Reach == auditchain.Unreached {
+			s.checkpointUnreached(ctx, state, now)
+		}
+	}
+	lineage, _, err := s.trailKeys(ctx)
+	if err != nil {
+		return fail("sign", err)
+	}
+	head, err := s.trail.Head(ctx)
+	if err != nil {
+		return fail("sign", err)
+	}
+	if head.LastID == 0 {
+		return "", nil // an empty trail has no head to keep
+	}
+	if prev != nil && state.Reach == auditchain.Reached && head.LastID <= state.LastID+1 {
+		// The one row since the last checkpoint is the row that recorded it:
+		// nothing happened, and a checkpoint of that would be followed by
+		// another, for ever, one row and one file an interval.
+		return "", nil
+	}
+	name := checkpoint.Name(now, head.LastID)
+	detail := fmt.Sprintf("last_id:%d head:%s kid:%s sig:%s file:%s", head.LastID, head.Head, head.KID, head.Sig, name)
+	if link != nil {
+		detail += fmt.Sprintf(" previous:%s reach:%s", link.File, link.Reach)
+	}
+	// Recorded first: a checkpoint the trail does not know of is not written.
+	if err := s.auditAs(ctx, checkpointActor, "audit.checkpoint", detail); err != nil {
+		return fail("audit", err)
+	}
+	f := checkpoint.File{Head: head, PublicKey: hex.EncodeToString(s.trail.PublicKey()), Lineage: lineage, Previous: link}
+	if _, err := checkpoint.Write(dir, name, f); err != nil {
+		return fail("write", err)
+	}
+	s.metrics.Checkpoint(head.LastID)
+	return name, nil
+}
+
+// checkpointUnreached records that the trail no longer reaches a checkpoint:
+// a row, an alert, a metric and the log. Rows are missing from the end of the
+// trail, or the database was restored to a point before the checkpoint; this
+// cannot tell which, and says what it found.
+func (s *Server) checkpointUnreached(ctx context.Context, st CheckpointState, now time.Time) {
+	detail := fmt.Sprintf("file:%s last_id:%d head:%s reason:%s", st.File, st.LastID, st.Head, auditField(st.Detail, 200))
+	_ = s.auditAs(ctx, checkpointActor, "audit.checkpoint_unreached", detail)
+	s.alerter.Notify(ctx, alert.Event{Type: "audit.checkpoint_unreached", Actor: checkpointActor, Detail: detail, Time: now})
+	s.metrics.CheckpointUnreached()
+	s.log.Error("THE AUDIT TRAIL NO LONGER REACHES ITS EXPORTED CHECKPOINT: rows are missing from its end, or the database was restored to before it",
+		"file", st.File, "last_id", st.LastID, "detail", st.Detail)
+}

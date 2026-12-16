@@ -21,6 +21,9 @@ type Metrics struct {
 	authFailures          uint64
 	rotations             uint64
 	secretRefreshFailures uint64
+	checkpoints           uint64
+	checkpointsUnreached  uint64
+	checkpointLastID      int64
 
 	// activeSessions supplies the current live-session count (0 if unset).
 	activeSessions func() int
@@ -60,6 +63,20 @@ func (m *Metrics) Rotation() { m.inc(&m.rotations) }
 // while the control whose purpose is REVOCATION quietly does nothing. A counter
 // that stops being zero is the cheapest way for that to be alertable.
 func (m *Metrics) SecretRefreshFailed() { m.inc(&m.secretRefreshFailures) }
+
+// Checkpoint records one exported audit checkpoint and the row it names
+// (PAMv2's Phase 25).
+func (m *Metrics) Checkpoint(lastID int64) {
+	m.mu.Lock()
+	m.checkpoints++
+	m.checkpointLastID = lastID
+	m.mu.Unlock()
+}
+
+// CheckpointUnreached counts a time the audit trail did not reach its newest
+// exported checkpoint: rows missing from its end. A counter that stops being
+// zero is the alert.
+func (m *Metrics) CheckpointUnreached() { m.inc(&m.checkpointsUnreached) }
 
 // inc atomically increments the given counter under the lock.
 func (m *Metrics) inc(p *uint64) {
@@ -109,6 +126,7 @@ func (m *Metrics) WritePrometheus(w io.Writer) {
 	}
 	auditTotal, breakglass, authFailures, rotations := m.auditTotal, m.breakglass, m.authFailures, m.rotations
 	secretRefreshFailures := m.secretRefreshFailures
+	checkpoints, checkpointsUnreached, checkpointLastID := m.checkpoints, m.checkpointsUnreached, m.checkpointLastID
 	buildVersion, buildCommit := m.buildVersion, m.buildCommit
 	activeFn := m.activeSessions
 	m.mu.Unlock()
@@ -132,6 +150,13 @@ func (m *Metrics) WritePrometheus(w io.Writer) {
 	writeCounter(w, "pam_credential_rotations_total", "Total credential rotations.", rotations)
 	writeCounter(w, "pam_secret_refresh_failures_total",
 		"Total failed runtime secret refreshes (Conjur).", secretRefreshFailures)
+
+	writeCounter(w, "pam_audit_checkpoints_total", "Total audit checkpoints exported by this replica.", checkpoints)
+	writeCounter(w, "pam_audit_checkpoint_unreached_total",
+		"Total times the audit trail did not reach its newest exported checkpoint (rows missing from its end).", checkpointsUnreached)
+	fmt.Fprintln(w, "# HELP pam_audit_checkpoint_last_id The trail row the newest checkpoint exported by this replica names (0 if none).")
+	fmt.Fprintln(w, "# TYPE pam_audit_checkpoint_last_id gauge")
+	fmt.Fprintf(w, "pam_audit_checkpoint_last_id %d\n", checkpointLastID)
 
 	if buildVersion != "" {
 		fmt.Fprintln(w, "# HELP pam_build_info Build metadata of the running binary; the value is always 1.")
