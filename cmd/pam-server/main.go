@@ -49,6 +49,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditfwd"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/banner"
+	"github.com/morandeirachema/pamv2/internal/checkpoint"
 	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/config"
@@ -136,6 +137,9 @@ func main() {
 	flag.Var(&heads, "head", "with -verify-export: a head archived from GET /api/audit/head; repeatable")
 	flag.StringVar(&vx.Previous, "previous", "", "with -verify-export: the pack of the period before, to prove no row fell between them")
 	flag.BoolVar(&vx.AllowUnanchored, "allow-unanchored", false, "with -verify-export: accept a pack no trusted key or archived head anchors")
+	// The offline check of exported checkpoints (PAMv2's Phase 25): the files
+	// and a trusted key, and no server.
+	verifyCheckpoints := flag.String("verify-checkpoints", "", "check a checkpoint file, or a directory of them (PAM_AUDIT_CHECKPOINT_DIR), offline with -trust, and exit 1 unless they verify")
 	// The offline opening of an escrow export (PAMv2's Phase 20): the file
 	// and the recipient's private key, and nothing else.
 	openEscrow := flag.String("open-escrow", "", "open an escrow export offline with -key and print its secrets as JSON, then exit")
@@ -190,6 +194,14 @@ func main() {
 	case *openEscrow != "":
 		if err := runOpenEscrow(*openEscrow, *escrowKey, os.Stdout); err != nil {
 			fatal(err)
+		}
+	case *verifyCheckpoints != "":
+		ok, err := checkpoint.Check(*verifyCheckpoints, trust, os.Stdout)
+		if err != nil {
+			fatal(err)
+		}
+		if !ok {
+			os.Exit(1)
 		}
 	case *verifyExport != "":
 		vx.Trust, vx.Heads = trust, heads
@@ -1553,6 +1565,7 @@ func run() error {
 		Reconfigure:             reconfigure,
 		AuditTrail:              trail,
 		AuditSigners:            trailSigners,
+		CheckpointDir:           cfg.AuditCheckpointDir,
 		AgentBroker:             agentsHTTP,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
@@ -1652,6 +1665,11 @@ func run() error {
 		exclude := escrow.ParseExclude(cfg.EscrowExclude)
 		go handler.RunEscrowWorker(ctx, api.EscrowPolicy{Recipient: recipient, Dir: cfg.EscrowDir,
 			Interval: time.Duration(cfg.EscrowIntervalHours) * time.Hour, Exclude: exclude})
+	}
+	// Audit checkpoints (PAMv2's Phase 25): with no directory, nothing.
+	if cfg.AuditCheckpointDir != "" {
+		go handler.RunCheckpointWorker(ctx, api.CheckpointPolicy{Dir: cfg.AuditCheckpointDir,
+			Interval: time.Duration(cfg.AuditCheckpointIntervalMin) * time.Minute})
 	}
 	// Retention (Phase 36): prune aged recordings and audit rows.
 	go handler.RunRetentionWorker(ctx, time.Duration(cfg.RetentionIntervalHours)*time.Hour, api.RetentionPolicy{

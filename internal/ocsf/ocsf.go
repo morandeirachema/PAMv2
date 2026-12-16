@@ -159,6 +159,10 @@ var findingExact = map[string]bool{
 	"siem.export_failed":           true,
 	"upstream.pin_failed":          true,
 	"upstream.tools_drifted":       true,
+	// The trail no longer reaches a checkpoint exported from it (PAMv2's
+	// Phase 25): rows are missing from its end. Neither denied nor failed,
+	// and the one row of the export a detection rule is for.
+	"audit.checkpoint_unreached": true,
 }
 
 // isFinding reports whether an action maps to a Detection Finding.

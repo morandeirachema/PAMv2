@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -388,6 +389,24 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 	if !chained {
 		writeError(w, http.StatusNotImplemented, "the audit trail is not chained")
 		return
+	}
+	// The newest exported checkpoint (PAMv2's Phase 25): a chain whose tail
+	// was deleted still verifies, and the head kept outside is what says so.
+	// A directory that cannot be read is said, and fails nothing: the chain
+	// was verified, and the check against the checkpoint was not made.
+	if s.trail != nil && s.checkpointDir != "" {
+		state, _, err := s.checkpointState(r.Context(), s.checkpointDir)
+		if err != nil {
+			s.log.Warn("the checkpoint directory could not be read for a verification", "err", err)
+			out["checkpoint"] = map[string]any{"checked": false, "error": "the checkpoint directory could not be read"}
+		} else {
+			out["checkpoint"] = state
+			if state.Reach == auditchain.Unreached {
+				out["ok"], out["broke_at_id"] = false, int64(0)
+				writeJSON(w, http.StatusConflict, out)
+				return
+			}
+		}
 	}
 	out["ok"], out["broke_at_id"] = ok, brokeAtID
 	writeJSON(w, http.StatusOK, out)

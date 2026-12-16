@@ -70,6 +70,7 @@ flowchart LR
     n_auditfwd[auditfwd]
     n_banner[banner]
     n_blast[blast]
+    n_checkpoint[checkpoint]
     n_clientcert[clientcert]
     n_clientcerttest[clientcerttest]
     n_cmdguard[cmdguard]
@@ -126,6 +127,7 @@ flowchart LR
   n_api --> n_auth
   n_api --> n_banner
   n_api --> n_blast
+  n_api --> n_checkpoint
   n_api --> n_clientcert
   n_api --> n_cmdguard
   n_api --> n_config
@@ -175,6 +177,7 @@ flowchart LR
   n_auth --> n_oidc
   n_auth --> n_radius
   n_auth --> n_store
+  n_checkpoint --> n_auditchain
   n_config --> n_clientcert
   n_config --> n_fips
   n_conjur --> n_logging
@@ -214,6 +217,7 @@ flowchart LR
   n_pam_server --> n_auditfwd
   n_pam_server --> n_auth
   n_pam_server --> n_banner
+  n_pam_server --> n_checkpoint
   n_pam_server --> n_clientcert
   n_pam_server --> n_cmdguard
   n_pam_server --> n_config

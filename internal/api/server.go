@@ -444,6 +444,11 @@ type Options struct {
 	// caller shares it (pam-server gives the agent broker the same one).
 	// Unset, the API keeps its own (TrailSigners).
 	AuditSigners *auditchain.Signers
+	// CheckpointDir is where the trail's signed head is exported
+	// (PAM_AUDIT_CHECKPOINT_DIR, PAMv2's Phase 25): set, GET /api/audit/verify
+	// also says whether the trail still reaches the newest checkpoint there.
+	// The export itself is RunCheckpointWorker's.
+	CheckpointDir string
 	// DoubleLockMinLength raises the minimum DoubleLock password length above the
 	// built-in floor (PAM_DOUBLELOCK_MIN_LENGTH). 0 uses the floor.
 	DoubleLockMinLength int
@@ -694,6 +699,8 @@ type Server struct {
 	// lineage, in the same settings and key custody.
 	trail   *auditchain.Chain
 	signers *auditchain.Signers
+	// checkpointDir is Options.CheckpointDir.
+	checkpointDir string
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
 	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
 	// until Phase 6 makes the trails one; nil when its keys are not given.
@@ -1016,6 +1023,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		}
 		s.auditChain = chain.WithRotation(opts.BrokerAuditSignPrevKeys...)
 	}
+	s.checkpointDir = opts.CheckpointDir
 	if s.signers = opts.AuditSigners; s.signers == nil && s.trail != nil {
 		s.signers = TrailSigners(s.trail, st, v)
 	}
