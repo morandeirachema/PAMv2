@@ -18,6 +18,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/checkpoint"
+	"github.com/morandeirachema/pamv2/internal/evidence"
 	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
@@ -141,6 +142,11 @@ func TestADeletedTailIsFoundFromTheCheckpoint(t *testing.T) {
 	var out bytes.Buffer
 	if ok, err := checkpoint.Check(dir, []string{root}, &out); err != nil || !ok {
 		t.Fatalf("the directory offline: %v\n%s", err, out.String())
+	}
+	// A checkpoint is an archived head wherever one is taken
+	// (pam-server -verify-export PACK -head FILE).
+	if h, err := evidence.ReadHead(filepath.Join(dir, first)); err != nil || h != f1.Head {
+		t.Fatalf("a checkpoint read as an archived head: %+v %v", h, err)
 	}
 
 	// Nothing happened: no second checkpoint, however often the export runs.

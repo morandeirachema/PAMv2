@@ -3,7 +3,7 @@
 > **Living document.** Update when the data model or deployment changes. See the
 > [change log](#change-log).
 >
-> Last updated: 2026-12-14 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-16 · Reflects: PAMv2 v0.3.1.
 
 > ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
 > nobody outside the project has audited it, and it is not production-ready.
@@ -26,7 +26,8 @@ handling like the vault key):
 - the **audit trail's keys**, in shared custody since PAMv2's Phase 6 (`audit_hmac_key`,
   `audit_sign_seed`; `PAM_AUDIT_HMAC_KEY` and `PAM_AUDIT_SIGN_SEED` only seed them) —
   without the HMAC key you cannot verify the trail after a restore, and the archived
-  `GET /api/audit/head` signed heads are your only tail-truncation anchor;
+  `GET /api/audit/head` signed heads are your only tail-truncation anchor
+  (`PAM_AUDIT_CHECKPOINT_DIR` writes them for you, since PAMv2's Phase 25);
   `PAM_AUDIT_HMAC_KEY` also verifies the keyed chain written before Phase 6;
 - the **broker audit keys** `PAM_BROKER_AUDIT_KEY` and
   `PAM_BROKER_AUDIT_SIGN_SEED` back a second, independent HMAC + ed25519 chain (the one this
@@ -104,6 +105,17 @@ export PAM_MASTER_KEY=<the-backed-up-key>          # or point vault-transit at t
 
 Verify by revealing/decrypting one credential (or opening a proxy session) — if
 the key matches, it works; if not, the vault key is wrong.
+
+**After a restore the trail is shorter than its newest checkpoint**, if you export
+audit checkpoints (`PAM_AUDIT_CHECKPOINT_DIR`, PAMv2's Phase 25): the rows written
+between the backup and the failure are not in the restored database, and the
+checkpoint directory, which was not restored, still names them. The server starts,
+and says so at once: `audit.checkpoint_unreached` in the trail, an alert, an error
+in the log, and `409` from `GET /api/audit/verify` until the next checkpoint is
+written, which records that its predecessor was not reached. That is the export
+working, and the record of what the restore lost: keep the directory as it is, and
+note the restore beside it. Do not clear the directory to make the message go
+away; a deletion by somebody else would read exactly the same.
 
 ## Key-loss scenarios
 
@@ -214,6 +226,7 @@ A deployment that names no recipient writes nothing.
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Phase 25: *Restore*, a restored trail is shorter than its newest audit checkpoint, and what the server says then. |
 | 2026-12-14 | v0.3.1: the escrow export records its intent before it opens anything (`escrow.export_started`), leaves DoubleLocked credentials out, and matches `PAM_ESCROW_EXCLUDE` in any capitals. |
 | 2026-12-13 | Phase 20: the escrow export (`PAM_ESCROW_*`, `pam-server -open-escrow`). |
 | 2026-12-07 | Phase 6, step 3a: the trail's keys are in shared custody. |

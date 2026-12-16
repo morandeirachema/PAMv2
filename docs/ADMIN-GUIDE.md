@@ -477,6 +477,8 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ESCROW_RECIPIENT_FILE` | | (off) | PEM public key (RSA, 3072 bits or more) every escrow export is sealed to (PAMv2's Phase 20); set, every current secret is exported on a schedule; unset, nothing is written. See [BACKUP-AND-RESTORE](BACKUP-AND-RESTORE.md#secrets-that-survive-the-pam-the-escrow-export) |
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
 | `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
+| `PAM_AUDIT_CHECKPOINT_DIR` | | (off) | Where the trail's signed head is written on a schedule (PAMv2's Phase 25), its own volume, out of reach of the database's administrators; set, the trail is also checked against the newest one at start, before each export and at `GET /api/audit/verify`. See [Audit trail](#92-audit-trail-database) |
+| `PAM_AUDIT_CHECKPOINT_INTERVAL_MIN` | | `60` | How often a checkpoint is written (1 to 1440), the first at start; nothing is written while nothing has happened in the trail |
 | `PAM_ESCROW_EXCLUDE` | | (none) | Targets whose secrets never leave, comma-separated, in any capitals; the export lists what it left out, and a name that matches no target is logged and recorded. DoubleLocked credentials are always left out |
 | `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable as a record (`GET /v1/audit`, `/verify`, `/head`, `/jwks`), and the one trail names its head since Phase 6. Loaded only when that chain holds a row. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
@@ -4574,6 +4576,69 @@ if the current chain no longer reproduces a stored checkpoint's signed
 truncated. This is the same signed-head mechanism the broker chain exposes at
 `GET /v1/audit/head`.
 
+**Checkpoints, written for you** (PAMv2's Phase 25). The `curl` above is a schedule
+you have to remember to write, and a deployment that never wrote one finds out when
+it is too late to have. Give the server a directory and it keeps the heads itself:
+
+```bash
+export PAM_AUDIT_CHECKPOINT_DIR=/checkpoints     # its own volume; see below
+export PAM_AUDIT_CHECKPOINT_INTERVAL_MIN=60      # 1 to 1440; the first at start
+```
+
+- **What is written.** One file per checkpoint, `checkpoint-<UTC>-<row>.json`: the body
+  of `GET /api/audit/head` (the signed head, the signer's public key and lineage) and what
+  the trail said of the checkpoint before it. One replica writes at a time. While nothing
+  has happened in the trail, nothing is written. Each checkpoint is first a row of the
+  trail, `audit.checkpoint`, carrying the signed head itself: if you stream the trail to a
+  SIEM, every head lands there too, a second place outside the database.
+- **Where to put it.** The directory is worth exactly as much as it is out of reach of
+  whoever could delete rows: a volume the database's administrators cannot write to, and
+  write-once storage at best. A directory beside the database's own files protects
+  against nobody.
+- **What reads it back.** Before each new checkpoint, which makes the first pass the
+  check at start, and at every `GET /api/audit/verify`, the trail is asked whether it
+  still holds the row the newest checkpoint names, with the HMAC it names. Only
+  checkpoints this server's own signers signed are believed; any other file with a
+  checkpoint's name is listed as `passed_over` and ignored.
+
+  ```bash
+  curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/verify
+  # → {"ok":true,…,"checkpoint":{"file":"checkpoint-20261216T100000Z-12345.json","last_id":12345,"reach":"reached",…}}
+  # → 409 {"ok":false,…,"checkpoint":{…,"reach":"unreached","detail":"row 12345 is gone: the chain ends before it"}}
+  ```
+
+  `reach` is `reached`, `cut` (the row was removed by retention behind a signed anchor,
+  which is not a loss) or `unreached`.
+- **When the trail does not reach its checkpoint**: a row, `audit.checkpoint_unreached`
+  (a detection finding in the SIEM stream), an alert of the same name, the counter
+  `pam_audit_checkpoint_unreached_total`, an error in the log, `409` from the
+  verification, and a next checkpoint that records that its predecessor was not reached.
+  **The server still starts.** That is decided on purpose: after a restore from a backup
+  the trail is rightly shorter than the newest checkpoint, and a server that refused to
+  start would turn a restore into an outage, and would give whoever can delete rows a way
+  to take the PAM down. It cannot tell a restore from a deletion, and says what it found;
+  you know which you did. Alert on the counter.
+- **Checked without the server.** With the files and a key you trust (the `public_key` of
+  `GET /api/audit/head`, or its `kid`, archived when the deployment was made):
+
+  ```bash
+  pam-server -verify-checkpoints /checkpoints -trust <public key or kid>
+  #   ok    checkpoint-…-12345.json: row 12345, head 9c1f…, signed by kid a281…, anchored by kid a281…
+  #   FAIL  checkpoint-…-12890.json: …; ROWS WERE LOST BEFORE IT: the trail did not reach checkpoint-…-12345.json …
+  # exit status 1 unless every file verifies
+  ```
+
+  It also fails when a file was altered, when nothing you trust signed it, and when a
+  file was taken out of the middle. A checkpoint is an archived head too: pass one to
+  `pam-server -verify-export PACK -head checkpoint-….json`.
+- **Retention still cuts.** A checkpoint that names a row retention has since removed
+  behind its anchor (`PAM_AUDIT_RETENTION_DAYS` with `PAM_RETENTION_ARCHIVE_DIR`) reads as
+  `cut`, not as a loss.
+- **What it does not do.** It does not protect the files: somebody who can delete rows
+  *and* files in the directory leaves nothing to compare. And a checkpoint vouches for
+  the trail up to its row only: rows written and deleted between two checkpoints are
+  not seen, which is what the interval is for.
+
 **Streaming to a SIEM.** To feed a SIEM (Splunk, QRadar, Sentinel, …)
 continuously rather than exporting on demand, point PAMv2 at a syslog/CEF
 collector:
@@ -6578,6 +6643,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | PAMv2's Phase 25: *Audit trail*, checkpoints written on a schedule (`PAM_AUDIT_CHECKPOINT_DIR`), read back at start and at every verification, and checked offline with `pam-server -verify-checkpoints`; the start does not refuse. |
 | 2026-12-16 | PAMv2's Phase 24: *Database targets (SQL Server)* says what the gateway has been run against, a real driver and a real SQL Server in CI, and what that found. |
 | 2026-12-16 | *Zero Standing Privilege: ephemeral database roles*: the four audit actions are what the database answered; a refused `CREATE ROLE` or `DROP ROLE` is recorded as failed (fixed that day). |
 | 2026-12-15 | PAMv2's Phase 23: *SCIM groups* (a provider pushes groups and their members; a key for groups, minted by an administrator) and *Changing a person's groups by hand* (`PUT /api/users/{id}/groups`, both consoles, and what happens when somebody leaves a group); *Groups as grant subjects* says who is in a group as it now is. |

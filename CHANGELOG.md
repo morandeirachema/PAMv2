@@ -12,6 +12,26 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 25: checkpoints that leave the building (2026-12-16)
+
+- **The trail's signed head, exported on a schedule**: with `PAM_AUDIT_CHECKPOINT_DIR`, one
+  replica at a time writes `checkpoint-<UTC>-<row>.json` every
+  `PAM_AUDIT_CHECKPOINT_INTERVAL_MIN` (60): the signed head, the signer's key and lineage, and
+  the link to the checkpoint before. Each is first a row of the trail (`audit.checkpoint`), so
+  a SIEM stream carries every head too. An idle trail writes nothing.
+- **The checkpoints are read back.** At start, before each export, and at
+  `GET /api/audit/verify`, the trail is asked whether it still holds the row the newest
+  checkpoint names. A deleted tail, which the hash chain alone does not show, is
+  `audit.checkpoint_unreached` (a detection finding), an alert,
+  `pam_audit_checkpoint_unreached_total`, and `409` from the verification.
+- **The server still starts** when the trail does not reach its checkpoint: a restore from a
+  backup looks the same, and is not an outage.
+- **Checked offline**: `pam-server -verify-checkpoints FILE|DIR -trust KEY`, with the files
+  and a trusted key and no server. A checkpoint is also an archived head for
+  `-verify-export -head`.
+- **Retention still cuts**: a checkpoint from before a retention anchor reads `cut`.
+- A deployment that sets no directory writes nothing, reads nothing and answers as before.
+
 ### Phase 24: proof on real software, second round (2026-12-16)
 
 - **The SQL Server gateway, between a real driver and a real SQL Server**: CI's `mssql` job

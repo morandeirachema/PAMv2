@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-15 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-16 · Reflects: PAMv2 v0.3.1.
 
 **On this page**
 
@@ -96,8 +96,11 @@ host to build and verify honestly; where an item overlaps, that list owns the de
 - **Serial-console connectors.**
 - **Workload attestation by PAMv2 itself.** The server verifies the SPIFFE SVIDs a SPIRE
   deployment issues; it does not attest workloads.
-- **Automatic export of audit-chain checkpoints.** Checkpoints can be read and verified; nothing
-  ships them out on a schedule. Planned: the roadmap's Phase 25.
+- ~~**Automatic export of audit-chain checkpoints.**~~ **Shipped** (PAMv2's Phase 25): with
+  `PAM_AUDIT_CHECKPOINT_DIR` the trail's signed head is written on a schedule, the trail is
+  checked against the newest one at start and at every verification, and the files are checked
+  offline with `pam-server -verify-checkpoints`. The directory has to be out of reach of
+  whoever could delete rows: that part is the deployment's.
 - **MySQL and Oracle sessions.** PostgreSQL and SQL Server are brokered. MySQL is planned: the
   roadmap's Phase 29. Oracle is not.
 - **An SSH certificate authority whose key lives in an HSM or a KMS.** The vault's wrapping key
@@ -541,6 +544,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-16 | Deferred capabilities: the automatic export of audit checkpoints shipped (PAMv2's Phase 25). No finding opened. |
 | 2026-12-15 | Deferred capabilities: four are planned in the roadmap (checkpoints exported on a schedule, Phase 25; rotation webhooks, Phase 26; an SSH CA key in an HSM, Phase 27; MySQL sessions, Phase 29). No finding opened. |
 | 2026-12-13 | PAMv2's Phase 17: retention of the chained trail leaves the deferred capabilities (it is cut behind a signed anchor). |
 | 2026-12-13 | PAMv2's Phase 14: DM, DN, EB, EE and EF fixed; no finding is open. |
