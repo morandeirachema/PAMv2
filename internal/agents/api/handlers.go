@@ -21,6 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
 	"github.com/morandeirachema/pamv2/internal/agents/mcp"
 	"github.com/morandeirachema/pamv2/internal/agents/mssqlexec"
+	"github.com/morandeirachema/pamv2/internal/agents/mysqlexec"
 	"github.com/morandeirachema/pamv2/internal/agents/oauthcc"
 	"github.com/morandeirachema/pamv2/internal/agents/sshexec"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
@@ -177,6 +178,30 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.Host, t.Port, t.Database, t.CA = in.Host, in.Port, in.Database, in.CA
+	case store.TargetKindMySQL:
+		// A MySQL database (PAMv2's Phase 29), on its TCP port, over TLS; the
+		// CA, when given, verifies it.
+		in.Database = strings.TrimSpace(in.Database)
+		switch {
+		case !mysqlexec.ValidHost(in.Host):
+			writeError(w, http.StatusBadRequest, "host (an IP address or a DNS name) is required for a mysql target")
+			return
+		case len(in.Database) > 64 || strings.ContainsFunc(in.Database, unicode.IsControl):
+			writeError(w, http.StatusBadRequest, "database is at most 64 characters")
+			return
+		}
+		if in.Port == 0 {
+			in.Port = 3306
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			writeError(w, http.StatusBadRequest, "port must be 1-65535")
+			return
+		}
+		if err := mssqlexec.ValidateCA([]byte(in.CA)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.Host, t.Port, t.Database, t.CA = in.Host, in.Port, in.Database, in.CA
 	case store.TargetKindMCP:
 		in.URL = strings.TrimSpace(in.URL)
 		if in.URL == "" {
@@ -235,14 +260,14 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		}
 		t.URL, t.CA = u, in.CA
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mssql, mcp, http, k8s or winrm")
+		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mssql, mysql, mcp, http, k8s or winrm")
 		return
 	}
 	if len(in.Allow) > 0 && t.Kind != store.TargetKindHTTP {
 		writeError(w, http.StatusBadRequest, "allow applies to an http target only")
 		return
 	}
-	if in.CA != "" && t.Kind != store.TargetKindK8s && t.Kind != store.TargetKindWinRM && t.Kind != store.TargetKindMSSQL {
+	if in.CA != "" && t.Kind != store.TargetKindK8s && t.Kind != store.TargetKindWinRM && t.Kind != store.TargetKindMSSQL && t.Kind != store.TargetKindMySQL {
 		writeError(w, http.StatusBadRequest, "ca applies to a k8s, winrm or mssql target only")
 		return
 	}
@@ -260,7 +285,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 	if t.Kind == store.TargetKindHTTP {
 		detail += " allow:" + broker.Field(strings.Join(t.Allow, ", "), 400)
 	}
-	if t.Kind == store.TargetKindK8s || t.Kind == store.TargetKindWinRM || t.Kind == store.TargetKindMSSQL {
+	if t.Kind == store.TargetKindK8s || t.Kind == store.TargetKindWinRM || t.Kind == store.TargetKindMSSQL || t.Kind == store.TargetKindMySQL {
 		detail += " ca:" + caOf(t.CA)
 	}
 	if t.UserLogin {
@@ -449,6 +474,13 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		case in.Kind == store.CredEphemeralRole && in.Template == in.Username:
 			writeError(w, http.StatusBadRequest, "template must differ from the administrative username")
+			return
+		}
+	case store.TargetKindMySQL:
+		// A MySQL account's password (PAMv2's Phase 29): read_only is the
+		// server's read-only transaction, so no second user is needed.
+		if in.Kind != store.CredPassword {
+			writeError(w, http.StatusBadRequest, "a mysql target takes a password credential")
 			return
 		}
 	case store.TargetKindMSSQL:

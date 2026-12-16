@@ -146,7 +146,7 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 			row["host"], row["port"] = x.Host, x.Port
 		case store.TargetKindMCP:
 			row["url"] = x.URL
-		case store.TargetKindPostgres, store.TargetKindMSSQL:
+		case store.TargetKindPostgres, store.TargetKindMSSQL, store.TargetKindMySQL:
 			row["host"], row["port"], row["database"] = x.Host, x.Port, x.Database
 		case store.TargetKindHTTP:
 			// The allow list is the agent's map of what it may ask for.

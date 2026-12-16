@@ -1522,6 +1522,10 @@ func run() error {
 	if rotationSender.Enabled() {
 		log.Info("rotation notices on", "hosts", cfg.RotationNoticeHosts, "ca", cfg.RotationNoticeCA != "")
 	}
+	apiDBUpstreamTLS, err := databaseUpstreamTLS(cfg)
+	if err != nil {
+		return err
+	}
 	handler, err := api.New(st, v, resolver, authn, api.Options{
 		Sessions:                sessions,
 		Live:                    liveHub,
@@ -1544,6 +1548,7 @@ func run() error {
 		Cluster:                 cluster,
 		StepUp:                  stepUp,
 		SSHHostKeyCallback:      upstreamHostKey,
+		DBUpstreamTLS:           apiDBUpstreamTLS,
 		MFARequired:             cfg.MFARequired,
 		SessionMFA:              cfg.SessionMFA,
 		RequireConnectReason:    cfg.RequireConnectReason,
@@ -1749,6 +1754,11 @@ func run() error {
 	if cfg.MSSQLAddr == "off" {
 		close(mssqlProxyDone)
 	}
+	// mysqlProxyDone mirrors it for the MySQL gateway (PAMv2's Phase 29).
+	mysqlProxyDone := make(chan struct{})
+	if cfg.MySQLAddr == "off" {
+		close(mysqlProxyDone)
+	}
 	// dbProxyDone mirrors proxyDone for the PostgreSQL session proxy (Phase 15).
 	dbProxyDone := make(chan struct{})
 	if cfg.DBAddr == "off" {
@@ -1900,7 +1910,7 @@ func run() error {
 	// certificate and CA bundle could disagree, and an operator reasonably
 	// expects one database TLS posture, not one per protocol.
 	var dbClientTLS, dbUpstreamTLS *tls.Config
-	if cfg.DBAddr != "off" || cfg.MSSQLAddr != "off" {
+	if cfg.DBAddr != "off" || cfg.MSSQLAddr != "off" || cfg.MySQLAddr != "off" {
 		if cfg.TLSCert != "" && cfg.TLSKey != "" {
 			cert, cerr := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
 			if cerr != nil {
@@ -1911,22 +1921,7 @@ func run() error {
 		if cfg.RequireDBClientTLS && dbClientTLS == nil {
 			return errors.New("PAM_REQUIRE_DB_CLIENT_TLS is set but no TLS is configured for the database proxy operator leg; set PAM_TLS_CERT and PAM_TLS_KEY")
 		}
-		// Upstream (target) TLS verification for the credential-bearing leg: a
-		// pinned CA bundle or verification against the system roots. Unset leaves
-		// the legacy trust-any-with-warning behavior.
-		if cfg.DBUpstreamCA != "" {
-			pem, rerr := os.ReadFile(cfg.DBUpstreamCA)
-			if rerr != nil {
-				return fmt.Errorf("db upstream ca: %w", rerr)
-			}
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return fmt.Errorf("db upstream ca: no certificates found in %s", cfg.DBUpstreamCA)
-			}
-			dbUpstreamTLS = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
-		} else if cfg.DBUpstreamTLSVerify {
-			dbUpstreamTLS = &tls.Config{MinVersion: tls.VersionTLS12}
-		}
+		dbUpstreamTLS = apiDBUpstreamTLS
 	}
 
 	// The PostgreSQL and SQL Server listeners take one configuration: the same
@@ -1983,10 +1978,21 @@ func run() error {
 		serveProxy(ctx, "sql server proxy", func(ctx context.Context) error { return mx.ListenAndServe(ctx, cfg.MSSQLAddr) }, mssqlProxyDone, errc, log)
 	}
 
+	// MySQL session gateway (PAMv2's Phase 29): the same gates, guards,
+	// recording and live hub again, a third wire protocol.
+	if cfg.MySQLAddr != "off" {
+		my, err := proxy.NewMySQL(st, v, resolver, proxy.MySQLConfig(sqlProxyCfg))
+		if err != nil {
+			return err
+		}
+		serveProxy(ctx, "mysql proxy", func(ctx context.Context) error { return my.ListenAndServe(ctx, cfg.MySQLAddr) }, mysqlProxyDone, errc, log)
+	}
+
 	return serveAndShutDown(ctx, stop, cfg, handler, clientCert, log, errc, []proxyDrain{
 		{"ssh proxy", proxyDone},
 		{"database proxy", dbProxyDone},
 		{"sql server proxy", mssqlProxyDone},
+		{"mysql proxy", mysqlProxyDone},
 		{"agent broker", agentBrokerDone},
 	})
 }
@@ -2517,4 +2523,26 @@ func runOpenEscrow(file, keyFile string, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(map[string]any{"header": hdr, "secrets": p.Secrets, "left_out": p.LeftOut})
+}
+
+// databaseUpstreamTLS is the verification of a database target's certificate
+// on the credential-bearing leg: a pinned CA bundle, or the system roots.
+// nil, unset, leaves the trust-any-with-warning behaviour. One value, for the
+// gateways and for the MySQL rotation (PAMv2's Phase 29).
+func databaseUpstreamTLS(cfg *config.Config) (*tls.Config, error) {
+	if cfg.DBUpstreamCA != "" {
+		pem, err := os.ReadFile(cfg.DBUpstreamCA)
+		if err != nil {
+			return nil, fmt.Errorf("db upstream ca: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("db upstream ca: no certificates found in %s", cfg.DBUpstreamCA)
+		}
+		return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, nil
+	}
+	if cfg.DBUpstreamTLSVerify {
+		return &tls.Config{MinVersion: tls.VersionTLS12}, nil
+	}
+	return nil, nil
 }

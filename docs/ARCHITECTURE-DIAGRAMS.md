@@ -90,6 +90,8 @@ flowchart LR
     n_k8stest[k8stest]
     n_keycustody[keycustody]
     n_legacy[legacy]
+    n_mysqltest[mysqltest]
+    n_mysqlwire[mysqlwire]
     n_ocsf[ocsf]
     n_oncall[oncall]
     n_pam_agent[pam-agent]
@@ -205,6 +207,8 @@ flowchart LR
   n_memstore --> n_session
   n_memstore --> n_store
   n_mfa --> n_fips
+  n_mysqltest --> n_mysqlwire
+  n_mysqlwire --> n_fips
   n_ocsf --> n_analytics
   n_ocsf --> n_store
   n_oidc --> n_jwtutil
@@ -268,6 +272,7 @@ flowchart LR
   n_proxy --> n_fips
   n_proxy --> n_icap
   n_proxy --> n_logging
+  n_proxy --> n_mysqlwire
   n_proxy --> n_oncall
   n_proxy --> n_posture
   n_proxy --> n_probe
@@ -288,6 +293,7 @@ flowchart LR
   n_report --> n_store
   n_restrict --> n_store
   n_rotate --> n_fips
+  n_rotate --> n_mysqlwire
   n_rotate --> n_store
   n_rotate --> n_winrm
   n_rotationnotice --> n_alert

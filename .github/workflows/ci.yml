@@ -502,6 +502,48 @@ jobs:
         run: ./.github/scripts/real-software/mssql-verify.sh
 
   # ---------------------------------------------------------------------------
+  # MySQL (PAMv2's Phase 29): the gateway with the real mysql client in front
+  # and a real MySQL behind, db_query's MySQL leg and the rotation, against
+  # MySQL 8.4 with its own self-signed certificate (TLS is required on both
+  # legs; verification is the deployment's PAM_DB_UPSTREAM_CA). MariaDB and
+  # managed services are not run, and the documents say so.
+  # ---------------------------------------------------------------------------
+  mysql:
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: Pam-Test-Pa55-84
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pPam-Test-Pa55-84"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: the mysql client
+        run: command -v mysql || { sudo apt-get update && sudo apt-get install -y mysql-client; }
+      - name: the gateway, db_query and the rotation on a real MySQL
+        env:
+          PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-84@127.0.0.1:3306
+        run: |
+          export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
+          mysql --version
+          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec -run 'TestMySQLGatewayLive|TestMySQLLive'
+      - name: the same, in the FIPS build's enforcing mode
+        env:
+          PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-84@127.0.0.1:3306
+          GOFIPS140: v1.0.0
+          GODEBUG: fips140=only
+        run: |
+          export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
+          go test -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec -run 'TestMySQLGatewayLive|TestMySQLLive'
+
+  # ---------------------------------------------------------------------------
   # Real software (PAMv2's Phase 15): the runs docs/MAC-MINI.md listed, each a
   # script in .github/scripts/real-software that starts what it needs in
   # Docker and removes it, against the image this job builds. The upgrade from

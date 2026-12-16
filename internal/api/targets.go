@@ -22,7 +22,7 @@ var (
 	// "kubernetes" (Phase 155) is a cluster's API server rather than a host:
 	// there is no session to proxy, only discrete, audited kubectl-shaped
 	// operations over POST /api/targets/{id}/kubectl.
-	validProtocol = map[string]bool{"ssh": true, "winrm": true, "rdp": true, "vnc": true, "postgres": true, "mssql": true, "kubernetes": true, "telnet": true, "tcp": true}
+	validProtocol = map[string]bool{"ssh": true, "winrm": true, "rdp": true, "vnc": true, "postgres": true, "mssql": true, "mysql": true, "kubernetes": true, "telnet": true, "tcp": true}
 	// "ssh_ca" and "db_zsp" are Zero Standing Privilege credentials (Phase 22,
 	// extended to databases in Phase 129): neither stores a secret — the proxy
 	// mints a short-lived certificate, or provisions-and-drops an ephemeral
@@ -122,10 +122,10 @@ func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
 	case !validOS[in.OSType]:
 		writeError(w, http.StatusUnprocessableEntity, `os_type must be "linux" or "windows"`)
 	case !validProtocol[in.Protocol]:
-		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "kubernetes", "telnet" or "tcp"`)
+		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "mysql", "kubernetes", "telnet" or "tcp"`)
 	case in.Protocol == "telnet" && !s.telnetEnabled:
 		writeError(w, http.StatusUnprocessableEntity, "telnet targets are disabled: telnet carries the credential in cleartext; set PAM_TELNET_ENABLED=true to accept that")
-	case in.RequireReason && (in.Protocol == "postgres" || in.Protocol == "mssql"):
+	case in.RequireReason && (in.Protocol == "postgres" || in.Protocol == "mssql" || in.Protocol == "mysql"):
 		// A database client has no channel to be asked through, so the
 		// database proxies refuse a target that requires a justification.
 		// Setting the flag on one would only make it unreachable, later and
