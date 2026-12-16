@@ -906,10 +906,15 @@ sqlcmd -S pam.example,1433 -U 'sql_svc@sql-01' -P "$PAM_TOKEN" -d orders -N -C
 - **The target leg must be encrypted.** If the SQL Server declines encryption the
   session is refused rather than sending the vaulted credential under TDS's
   keyless "obfuscation". Every supported SQL Server offers encryption.
-- **Interop caveat:** the proxy is proven against a hand-rolled fake upstream and
-  a spec-pinned codec, but **has not been tested against a real SQL Server**.
-  Treat the first deployment as a pilot — see
-  [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
+- **What it has been run against.** Since PAMv2's Phase 24 CI runs the gateway
+  between a real client driver (`go-mssqldb`) and a real SQL Server 2022 on
+  Linux, on every push: a sign-in with the vaulted password alone, batches,
+  parameterised calls, a transaction, a large result, each statement in the
+  trail, and a refused statement that never arrives. That first run found that
+  **no real client could sign in before it** (the gateway's first reply was in
+  the wrong kind of packet; fixed). Other drivers (ODBC, JDBC, SqlClient, SSMS),
+  SQL Server on Windows and Azure SQL have not been run: treat the first
+  deployment with one of them as a pilot.
 
 ### Telnet targets and startup scenarios
 
@@ -6573,6 +6578,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-16 | PAMv2's Phase 24: *Database targets (SQL Server)* says what the gateway has been run against, a real driver and a real SQL Server in CI, and what that found. |
 | 2026-12-16 | *Zero Standing Privilege: ephemeral database roles*: the four audit actions are what the database answered; a refused `CREATE ROLE` or `DROP ROLE` is recorded as failed (fixed that day). |
 | 2026-12-15 | PAMv2's Phase 23: *SCIM groups* (a provider pushes groups and their members; a key for groups, minted by an administrator) and *Changing a person's groups by hand* (`PUT /api/users/{id}/groups`, both consoles, and what happens when somebody leaves a group); *Groups as grant subjects* says who is in a group as it now is. |
 | 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required; the history search counts the SSH gateway's refusals. |

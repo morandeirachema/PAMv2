@@ -61,8 +61,10 @@ func newESOFixture(t *testing.T) esoFixture {
 // External Secrets Operator assigns MEANING to them and one of those meanings is
 // destructive.
 //
-// ESO treats 404 as "the secret no longer exists" and DELETES the Kubernetes
-// Secret it manages from that ExternalSecret. So:
+// ESO treats 404 as "the secret no longer exists" and, when the ExternalSecret
+// says deletionPolicy: Delete, DELETES the Kubernetes Secret it manages (its
+// default, Retain, keeps it; .github/scripts/real-software/external-secrets.sh
+// runs both on a real operator). So:
 //
 //   - an alias nobody defined SHOULD be 404 — the secret really is not there, and
 //     letting ESO clean up is correct;
@@ -109,9 +111,11 @@ func TestESOStatusContract(t *testing.T) {
 		// then quietly checked the ID route instead, because the alias goes with
 		// the grant. The name promised something the by-alias route — the one ESO
 		// actually calls — does not do. State the real behaviour: revocation
-		// removes the alias, the route answers 404, and ESO removes the workload's
-		// Secret. That is intended; leaving a plaintext secret in a Kubernetes
-		// Secret after access is withdrawn would be worse.
+		// removes the alias and the route answers 404, which the operator acts
+		// on by the ExternalSecret's deletionPolicy. That a revocation reaches
+		// the cluster is intended; leaving a plaintext secret in a Kubernetes
+		// Secret after access is withdrawn would be worse, which is what
+		// deletionPolicy: Delete is for.
 		if status, _ := appGet(t, f.srv, "/v1/app-secrets/by-alias/prod-db-password", f.appToken); status != http.StatusNotFound {
 			t.Fatalf("by-alias after revoke: %d, want 404 (revocation propagates)", status)
 		}

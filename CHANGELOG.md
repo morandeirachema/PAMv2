@@ -12,6 +12,32 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 24: proof on real software, second round (2026-12-16)
+
+- **The SQL Server gateway, between a real driver and a real SQL Server**: CI's `mssql` job
+  now runs `TestMSSQLGatewayLive`. `go-mssqldb` signs in at the gateway with a PAM key; the
+  gateway logs in to SQL Server 2022 with the vaulted password; batches, parameterised calls,
+  a transaction and a result of many packets cross it; each statement is in the trail; a
+  refused statement never arrives.
+- **Fixed: no real client could sign in at the SQL Server gateway.** It answered a client's
+  PRELOGIN in a PRELOGIN packet (`0x12`). A server answers in a tabular-result packet
+  (`0x04`), and a real driver refuses anything else, before it sends its login. Only the test
+  client written beside the gateway had ever connected. `TestARealDriverAtTheGateway` holds it.
+- **The browser extension in a real browser**: `extension-chromium.sh` loads `extension/` into
+  the runner's Chrome, configures it through its settings page, and checks that a script's
+  click fills nothing, that an unmapped site and an http page of a mapped one show no button,
+  that a frame is offered none, and that a person's click fills.
+- **External Secrets Operator on a real cluster**: `external-secrets.sh` installs the operator
+  on a kind cluster and applies `deploy/k8s/eso` as written: the ExternalSecret syncs, a
+  rotation arrives after the refresh interval, a refusal leaves the Secret alone.
+- **Fixed: the `deploy/k8s/eso` manifests never synced as documented.** The application key's
+  Secret needs the label `external-secrets.io/type: webhook`, now a command of the README; and
+  the manifest no longer holds a placeholder Secret, which an apply wrote over the real key.
+- **Corrected: what revoking a grant does to the Kubernetes Secret.** The operator keeps it by
+  default and reports the ExternalSecret as failed; it removes it only with
+  `deletionPolicy: Delete`. The README said it was always removed, and the roadmap said it
+  always stayed.
+
 ### Phase 23: groups from the provider (2026-12-15)
 
 - **`/scim/v2/Groups`**: an identity provider creates, reads, replaces, patches and deletes

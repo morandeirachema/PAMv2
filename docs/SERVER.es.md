@@ -592,8 +592,8 @@ entregadas: la Fase 14 cerró los cinco hallazgos abiertos de la autoauditoría
 despliegue real, y las Fases 16 a 22 tomaron las siete filas sin tachar de los Niveles 8–10,
 una cada una (el Nivel 15 está entregado entero), y la Fase 23 la fila del Nivel 16. Lo que
 sigue abierto está planificado como
-[Fases 24 a 29](../ROADMAP.md#after-phase-22): tres pruebas
-con software real son la Fase 24, y las Fases 25 a 29 son los puntos de control exportados de
+[Fases 25 a 29](../ROADMAP.md#after-phase-22), tras las tres pruebas con software real de la
+Fase 24: los puntos de control exportados de
 forma programada, un aviso cuando rota un secreto, una clave de CA de SSH en un HSM, las claves
 SSH encontradas en los objetivos (Nivel 4) y las sesiones de MySQL (la amplitud de conectores
 del Nivel 3). La multitenencia sigue siendo una

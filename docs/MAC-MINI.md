@@ -10,13 +10,18 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-12-14).** The agent broker ships with PAMv2, release v0.3.1. CI runs every live
+**State (2026-12-16).** The agent broker ships with PAMv2, release v0.3.1. CI runs every live
 suite on every push, PostgreSQL and SQL Server included, and since PAMv2's Phase 15 the runs this
 file used to hold too: the upgrade from v0.1.1, the databases of before, a real
 OpenSSH client, per-call tokens on a real cluster (CI's `real-software` job) and
 `PAM_MSSQL_TLS=verify` against a SQL Server with a certificate of its own (a step of the `mssql`
 job), each a script in `.github/scripts/real-software/` that runs the same here
-([the record of their first runs](TEST-RUN-2026-12-12-MACOS.md)). **Open here**, because each needs
+([the record of their first runs](TEST-RUN-2026-12-12-MACOS.md)). Phase 24 added three: the
+server's SQL Server gateway with a real driver in front (`go test ./internal/proxy -run
+TestMSSQLGatewayLive`, with `PAM_TEST_MSSQL_URL`), the browser extension in a real Chrome
+(`extension-chromium.sh`, the one run that needs no Docker and so also runs on the MacBook),
+and External Secrets Operator on a kind cluster (`external-secrets.sh`, which needs `helm`
+besides `kind` and `kubectl`). **Open here**, because each needs
 something no runner has: `PAM_MSSQL_TLS=strict` (§1, a SQL Server on Windows), SCIM from a real
 provider (§6, a tenant), and a FIDO2 key at the proxy (§6, the hardware). The Mac mini is for what CI cannot settle, and for any
 tool newer than what the MacBook has (nothing is installed there). CI pins `gosec` to v2.30.0 for
