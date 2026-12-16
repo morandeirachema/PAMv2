@@ -95,10 +95,16 @@ on each click and put into the form.
 
 - **A mapped site's own scripts can read what is filled**, exactly as they can
   read what you type. Map only sites you would type that password into.
-- **Not run in a real browser by this project.** The three scripts are parsed
-  and their decisions are tested under node with a stand-in browser
-  (`go test ./internal/web -run TestExtension`). Try it in your own browser
-  before relying on it.
+- **Run in a real Chrome on every push** since PAMv2's Phase 24
+  (`.github/scripts/real-software/extension-chromium.sh`, a step of CI's
+  `real-software` job, which also runs on a Mac with Chrome installed): the
+  unpacked extension is configured through its settings page and put in front
+  of login forms served over https and http, with a `pam-server` behind it. A
+  click made by the page's own script fills nothing, an unmapped site and an
+  http page of a mapped one show no button, a frame is offered none, and a
+  click a person makes fills. Its decisions are also tested under node with a
+  stand-in browser (`go test ./internal/web -run TestExtension`). Edge, and
+  any other Chromium-based browser, is not run.
 - **Firefox is not verified.** The manifest declares a `service_worker`
   background, which is what Chromium runs; expect to adapt the manifest for
   Firefox.

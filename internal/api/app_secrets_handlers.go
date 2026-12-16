@@ -103,19 +103,23 @@ func (s *Server) fetchAppSecretByAlias(w http.ResponseWriter, r *http.Request, a
 	credID, err := s.store.AppCredentialByAlias(r.Context(), app.ID, alias)
 	if errors.Is(err, store.ErrNotFound) {
 		// 404 means "no such alias for this application", and an External Secrets
-		// Operator reads that as "the secret is gone" and DELETES the Kubernetes
-		// Secret it manages.
+		// Operator reads that as "the secret is gone" and applies the
+		// ExternalSecret's deletionPolicy: Delete removes the Kubernetes Secret
+		// it manages, and Retain, the operator's default, keeps it and reports
+		// the ExternalSecret as failed.
 		//
-		// BE CLEAR ABOUT WHAT THAT COVERS, because an earlier version of this
-		// comment was wrong about it. The alias lives ON the grant, so REVOKING
-		// the grant destroys the alias and this route answers 404 — the workload's
-		// Secret is removed. That is the intended behaviour: revocation should
-		// propagate, and leaving a plaintext secret sitting in a Kubernetes Secret
-		// after an operator has withdrawn access is the worse outcome. What must
-		// NOT delete the Secret is a TRANSIENT refusal — the reveal kill switch,
-		// or a credential still granted but unreadable — and those answer 403 in
-		// deliverAppSecret above. TestESOStatusContract pins each case on the
-		// route it actually applies to.
+		// BE CLEAR ABOUT WHAT THAT COVERS, because two earlier versions of this
+		// comment were wrong about it, the second in saying the Secret is always
+		// removed (the run on a real operator, PAMv2's Phase 24, is what showed
+		// it). The alias lives ON the grant, so REVOKING the grant destroys the
+		// alias and this route answers 404: the revocation reaches the cluster,
+		// and whether it takes the plaintext out of it is the deployment's
+		// choice (deploy/k8s/eso/README.md). What must NOT be read as "gone" is
+		// a TRANSIENT refusal — the reveal kill switch, or a credential still
+		// granted but unreadable — and those answer 403 in deliverAppSecret
+		// above, which deletes nothing under either policy.
+		// TestESOStatusContract pins each case on the route it actually applies
+		// to.
 		s.auditAs(r.Context(), "app:"+app.Name, "app.secret_denied",
 			fmt.Sprintf("alias:%s reason:no-such-alias", auditField(alias, maxAliasLen)))
 		writeError(w, http.StatusNotFound, "no secret with that alias is granted to this application")

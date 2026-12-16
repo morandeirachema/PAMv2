@@ -43,15 +43,15 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 23 of 29 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 24 of 29 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
   runs on real software as CI (an upgrade from v0.1.1 on every push), groups as grant
   subjects, the record searched and kept, one account for many targets, certificates at the door,
   an escrow export, tunnels to what speaks no protocol PAMv2 knows, a FIPS build with one
-  cipher profile for both builds, and groups pushed by the identity provider over SCIM.
-  Phases 24 to 29 are planned: three more proofs on real software, checkpoints exported on a
+  cipher profile for both builds, groups pushed by the identity provider over SCIM, and three
+  more proofs on real software in CI. Phases 25 to 29 are planned: checkpoints exported on a
   schedule, a notice when a secret rotates, an SSH CA key in an HSM, SSH keys found on
   targets, and MySQL sessions. The
   latest release is v0.3.1, signed and attested ([changelog](CHANGELOG.md)): the fixes of a
@@ -171,7 +171,9 @@ So nobody assumes it:
   2026-12-12 left (DM, DN, EB, EE, EF) were closed by the roadmap's Phase 14.
 - CI upgrades a populated v0.1.1 on every push, and runs a real OpenSSH
   client, a real Kubernetes cluster and SQL Server with a certificate of its own against what it
-  built (Phase 15). Not run anywhere: SCIM from a real provider, SQL Server's `strict` TLS mode
+  built (Phase 15), and since Phase 24 a real SQL Server driver through the server's gateway,
+  the browser extension in a real Chrome, and External Secrets Operator on a real cluster.
+  Not run anywhere: SCIM from a real provider, SQL Server's `strict` TLS mode
   (it needs SQL Server on Windows), a FIDO2 key at the proxy.
 
 ## Supported targets
@@ -303,7 +305,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 21 | **Tunnels to what speaks no protocol PAMv2 knows.** A `tcp` target behind the same gates, captured | ✅ |
 | 22 | **A FIPS build.** The same source built with the toolchain's FIPS 140-3 module | ✅ |
 | 23 | **Groups from the provider.** SCIM groups and their members become a person's groups; an administrator can change them | ✅ |
-| 24 | **Proof on real software, second round.** The SQL Server gateway, the browser extension and External Secrets Operator, each against the real thing in CI | Planned |
+| 24 | **Proof on real software, second round.** The SQL Server gateway, the browser extension and External Secrets Operator, each against the real thing in CI | ✅ |
 | 25 | **Checkpoints that leave the building.** The trail's signed head exported on a schedule, and the trail checked against it | Planned |
 | 26 | **A rotation tells who depends on it.** A signed notice when a secret rotates, never the secret | Planned |
 | 27 | **An SSH CA key that never leaves its HSM.** The certificate authority signs through PKCS#11 or Vault | Planned |

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–23 are shipped. Phases 24–29 are planned.**
+**Phases 0–24 are shipped. Phases 25–29 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1387,7 +1387,7 @@ one who leaves a group keeps it for as long as their row lives.
   `TestLeavingAGroupClosesEveryDoorOfTheAPI`, `TestLeavingAGroupClosesTheGateways` (SSH,
   PostgreSQL, SQL Server), `TestAGroupGivenLaterApproves` and both stores' contract suites.
 
-## Phase 24 — Proof on real software, second round ⬜
+## Phase 24 — Proof on real software, second round ✅
 
 Phase 15 made every run a runner could do a CI job. Three rows of
 [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) were not among them, and the
@@ -1413,6 +1413,36 @@ software each needs is already in CI or one step from it.
 - **Done when** the three rows are struck in the external-infrastructure list and each run is
   a step of CI on every push. What no runner has (SQL Server on Windows, a SCIM provider's
   tenant, a token from a real Entra ID tenant) stays in the open items.
+- **Shipped (2026-12-16).** Three runs, each a step of CI, and what each found:
+  - **The SQL Server gateway** (`TestMSSQLGatewayLive`, CI's `mssql` job): `go-mssqldb` signs
+    in at the gateway with a PAM key and the gateway logs in to SQL Server 2022 with a password
+    only the vault holds. Batches, parameterised calls, a transaction, a result of many
+    packets, the server's own error, each statement in the trail, and a refused statement, as
+    a batch and inside a parameterised call, that never arrives. **Found: no real client had
+    ever signed in at the gateway.** It answered a client's PRELOGIN in a PRELOGIN packet; a
+    server answers it in a tabular-result one (MS-TDS 2.2.4.1) and a real driver refuses
+    anything else. The client written beside the gateway for its tests never looked.
+    `TestARealDriverAtTheGateway` holds it on every machine, with the real driver and the
+    package's stand-in server.
+  - **The browser extension** (`extension-chromium.sh`, CI's `real-software` job): loaded
+    unpacked into the runner's Chrome over the DevTools pipe, configured through its own
+    settings page, in front of login forms served over https and http with a `pam-server`
+    behind it. The four checks of the plan hold, and a site mapped as `http://` on purpose is
+    filled. Found nothing wrong; a copy of the extension without its `isTrusted` check fails
+    the three checks it should.
+  - **External Secrets Operator** (`external-secrets.sh`, the same job): the operator
+    installed from its own chart on a kind cluster, `deploy/k8s/eso` applied as written, a
+    `pam-server` serving TLS from a CA the cluster is given, and a rotation on a real OpenSSH
+    target. **Found: the manifests as documented never synced.** The operator's webhook
+    provider reads a Secret only when it carries `external-secrets.io/type: webhook`, which
+    neither the manifest nor the README's commands gave the application key's Secret, and the
+    manifest's placeholder Secret overwrote the real key. **Corrected: what a revoked grant
+    does.** This entry said it leaves the Secret in place and the directory's README said the
+    operator removes it. Both are true of one setting each: the operator keeps the Secret by
+    default (`deletionPolicy: Retain`) and removes it with `deletionPolicy: Delete`. The run
+    checks both, and the README says which is which.
+
+  For agents nothing changed, as planned. Not a control at a door: nothing to decide there.
 
 ## Phase 25 — Checkpoints that leave the building ⬜
 

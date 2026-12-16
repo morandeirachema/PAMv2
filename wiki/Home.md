@@ -53,7 +53,7 @@ ever holds the credential, so a stolen laptop or a hijacked agent has nothing to
 
 ## Where PAMv2 stands
 
-PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 23 of 29 has shipped**: both live in one repository, one Go module and one CI, under one
+PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 24 of 29 has shipped**: both live in one repository, one Go module and one CI, under one
 name; one tag releases both, both seal their secrets with one vault, both can run on one
 database with one migration history, and both know the same people, signed in once; `pam-server`
 runs the agent broker in its process, where the agent broker's targets, credentials and grants are
@@ -66,9 +66,10 @@ the runs on real software CI, Phase 16 made groups grant subjects, Phase 17 made
 searchable and retention safe for the chain, Phase 18 made one account serve many targets, and
 Phase 19 let certificates sign people and agents in, Phase 20 made the secrets survive the PAM
 in an escrow export, Phase 21 tunnels to what speaks no protocol PAMv2 knows, Phase 22 made
-a FIPS build and one cipher profile for both builds, and Phase 23 takes groups and their
-members from the identity provider over SCIM. The [roadmap](Roadmap-and-Status) says how
-it got here, and what is planned next: Phases 24 to 29.
+a FIPS build and one cipher profile for both builds, Phase 23 takes groups and their
+members from the identity provider over SCIM, and Phase 24 runs the SQL Server gateway, the
+browser extension and External Secrets Operator against the real software in CI. The
+[roadmap](Roadmap-and-Status) says how it got here, and what is planned next: Phases 25 to 29.
 
 | | Version | Published image |
 |---|---|---|
