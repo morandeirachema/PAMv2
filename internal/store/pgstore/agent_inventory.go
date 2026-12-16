@@ -39,29 +39,6 @@ func (s *PGStore) ReserveCredentialID(ctx context.Context) (int64, error) {
 	return id, err
 }
 
-// SwapCredentialSecret is one conditional UPDATE on the envelope the caller opened.
-func (s *PGStore) SwapCredentialSecret(ctx context.Context, id int64, oldEnc, newEnc string, at time.Time) error {
-	// An attachment swaps its account's envelope, once for every target that
-	// holds it (PAMv2's Phase 18).
-	if acct, err := s.sharedAccountOf(ctx, id); err != nil {
-		return err
-	} else if acct != nil {
-		tag, err := s.pool.Exec(ctx, `UPDATE shared_accounts SET secret_enc = $3, rotated_at = $4 WHERE id = $1 AND secret_enc = $2`,
-			*acct, oldEnc, newEnc, at.UTC())
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return store.ErrConflict
-		}
-		return nil
-	}
-	tag, err := s.pool.Exec(ctx,
-		`UPDATE credentials SET secret_enc = $3, rotated_at = $4, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = ''
-		  WHERE id = $1 AND secret_enc = $2`, id, oldEnc, newEnc, at.UTC())
-	return s.conditional(ctx, `SELECT 1 FROM credentials WHERE id = $1`, id, tag, err)
-}
-
 // ConnectCredential is one conditional UPDATE on an unconnected credential's envelope.
 func (s *PGStore) ConnectCredential(ctx context.Context, id int64, oldEnc, newEnc, scope string, at time.Time) error {
 	tag, err := s.pool.Exec(ctx,

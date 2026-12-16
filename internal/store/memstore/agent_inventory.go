@@ -65,7 +65,7 @@ func (m *Memstore) ReserveCredentialID(_ context.Context) (int64, error) {
 }
 
 // SwapCredentialSecret replaces the secret only while the row holds oldEnc.
-func (m *Memstore) SwapCredentialSecret(_ context.Context, id int64, oldEnc, newEnc string, at time.Time) error {
+func (m *Memstore) SwapCredentialSecret(ctx context.Context, id int64, oldEnc, newEnc string, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.creds[id]
@@ -77,6 +77,7 @@ func (m *Memstore) SwapCredentialSecret(_ context.Context, id int64, oldEnc, new
 		at = at.UTC()
 		a.SecretEnc, a.RotatedAt = newEnc, &at
 		m.sharedAccounts[a.ID] = a
+		m.noteRotationLocked(ctx, c, at)
 		return nil
 	}
 	switch {
@@ -89,6 +90,7 @@ func (m *Memstore) SwapCredentialSecret(_ context.Context, id int64, oldEnc, new
 	c.SecretEnc, c.RotatedAt = newEnc, &at
 	c.DoubleLockHolder, c.DoubleLockVerifier, c.DoubleLockEnc = "", "", ""
 	m.creds[id] = c
+	m.noteRotationLocked(ctx, c, at)
 	return nil
 }
 

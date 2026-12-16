@@ -312,23 +312,6 @@ func (s *PGStore) sharedAccountOf(ctx context.Context, id int64) (*int64, error)
 	return acct, err
 }
 
-// RotateCredentialSecret replaces the encrypted secret, stamps rotated_at, and
-// clears any DoubleLock — the password-derived DoubleLockEnc now seals a
-// stale secret and the password to reseal a new one isn't available here;
-// ErrNotFound if absent.
-func (s *PGStore) RotateCredentialSecret(ctx context.Context, id int64, secretEnc string, rotatedAt time.Time) error {
-	// A rotation through any attachment rotates the account, once for every
-	// target that holds it (PAMv2's Phase 18).
-	if acct, err := s.sharedAccountOf(ctx, id); err != nil {
-		return err
-	} else if acct != nil {
-		return execExpectingRow(ctx, s.pool, `UPDATE shared_accounts SET secret_enc = $1, rotated_at = $2 WHERE id = $3`, secretEnc, rotatedAt.UTC(), *acct)
-	}
-	return execExpectingRow(ctx, s.pool,
-		`UPDATE credentials SET secret_enc = $1, rotated_at = $2, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = '' WHERE id = $3`,
-		secretEnc, rotatedAt.UTC(), id)
-}
-
 // SetCredentialDoubleLock enables DoubleLock on a credential; ErrNotFound if absent.
 func (s *PGStore) SetCredentialDoubleLock(ctx context.Context, id int64, holder, verifier, enc string) error {
 	return execExpectingRow(ctx, s.pool,
