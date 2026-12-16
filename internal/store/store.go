@@ -3230,6 +3230,7 @@ type SystemStore interface {
 // so existing callers and both implementations are untouched.
 type Store interface {
 	SharedAccountStore
+	RotationNoticeStore
 	SessionIndexStore
 	TargetStore
 	CredentialStore

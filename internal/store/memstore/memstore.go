@@ -52,6 +52,8 @@ type Memstore struct {
 	appGrants        map[int64]store.AppSecretGrant
 	scimKeys         map[int64]store.ScimKey
 	scimGroups       map[int64]store.ScimGroup
+	rotationSubs     map[int64]store.RotationSubscription
+	rotationNotices  map[int64]store.RotationNotice
 	endpointAgents   map[int64]store.EndpointAgent
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
@@ -123,6 +125,8 @@ func New() *Memstore {
 		appGrants:        make(map[int64]store.AppSecretGrant),
 		scimKeys:         make(map[int64]store.ScimKey),
 		scimGroups:       make(map[int64]store.ScimGroup),
+		rotationSubs:     make(map[int64]store.RotationSubscription),
+		rotationNotices:  make(map[int64]store.RotationNotice),
 		endpointAgents:   make(map[int64]store.EndpointAgent),
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),
@@ -290,6 +294,11 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 	for cid, c := range m.creds {
 		if c.TargetID == id {
 			delete(m.creds, cid)
+		}
+	}
+	for sid, sub := range m.rotationSubs { // a subscription to this target goes with it (pgstore: ON DELETE CASCADE)
+		if sub.TargetID != nil && *sub.TargetID == id {
+			m.deleteRotationSubscriptionLocked(sid)
 		}
 	}
 	for aid, a := range m.sharedAccounts { // a home gone: not rotated by PAMv2 (pgstore: ON DELETE SET NULL)
@@ -1616,7 +1625,7 @@ func (m *Memstore) UpdateCredentialSecretEnc(_ context.Context, id int64, secret
 // clears any DoubleLock — the password-derived DoubleLockEnc now seals a
 // stale secret and the password to reseal a new one isn't available here;
 // ErrNotFound if absent.
-func (m *Memstore) RotateCredentialSecret(_ context.Context, id int64, secretEnc string, rotatedAt time.Time) error {
+func (m *Memstore) RotateCredentialSecret(ctx context.Context, id int64, secretEnc string, rotatedAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.creds[id]
@@ -1628,6 +1637,7 @@ func (m *Memstore) RotateCredentialSecret(_ context.Context, id int64, secretEnc
 		a := m.sharedAccounts[*c.SharedAccountID]
 		a.SecretEnc, a.RotatedAt = secretEnc, &at
 		m.sharedAccounts[a.ID] = a
+		m.noteRotationLocked(ctx, c, at)
 		return nil
 	}
 	c.SecretEnc = secretEnc
@@ -1636,6 +1646,7 @@ func (m *Memstore) RotateCredentialSecret(_ context.Context, id int64, secretEnc
 	c.DoubleLockVerifier = ""
 	c.DoubleLockEnc = ""
 	m.creds[id] = c
+	m.noteRotationLocked(ctx, c, at)
 	return nil
 }
 

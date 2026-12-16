@@ -135,9 +135,11 @@ import (
 // UserStore.UpdateUserGroups and ListUsersInGroup (2): a row's groups changed
 // while the row is held, and a group's members; and ScimStore's five for the
 // groups a provider manages (CreateScimGroup, GetScimGroup, ListScimGroups,
-// UpdateScimGroup, DeleteScimGroup).
+// UpdateScimGroup, DeleteScimGroup). Phase 26 added RotationNoticeStore (8):
+// the addresses told when a credential rotates, and the notices owed to them,
+// which the two rotation writes make.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 305
+	const want = 313
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)
