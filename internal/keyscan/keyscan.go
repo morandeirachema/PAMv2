@@ -11,9 +11,14 @@ package keyscan
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,12 +32,20 @@ import (
 // saying the file is there and could not be read. It is fixed: nothing a person
 // or an agent types reaches it.
 //
+// Every line of a file is printed behind "=", so that nothing a file holds
+// can pass for a header: a comment line in an authorized_keys file, which
+// sshd ignores, once forged headers that moved a key to another account or
+// hid every key after it (the review of 2026-12-16). A home the login cannot
+// enter is said, as a file it cannot read is: a scan as an unprivileged
+// account sees nothing behind a closed /root, and says so.
+//
 // A target whose sshd reads keys from elsewhere (AuthorizedKeysFile, an
 // AuthorizedKeysCommand) is not read there; the admin guide says so.
 const Command = `while IFS=: read -r u _ uid _ _ h _; do ` +
 	`[ -n "$h" ] || continue; ` +
+	`if [ -d "$h" ] && ! [ -x "$h" ]; then printf '\n` + headerUnreadable + ` %s %s %s\n' "$u" "$uid" "$h"; continue; fi; ` +
 	`for f in "$h/.ssh/authorized_keys" "$h/.ssh/authorized_keys2"; do ` +
-	`if [ -f "$f" ] && [ -r "$f" ]; then printf '\n` + headerKeys + ` %s %s %s\n' "$u" "$uid" "$f"; cat "$f"; ` +
+	`if [ -f "$f" ] && [ -r "$f" ]; then printf '\n` + headerKeys + ` %s %s %s\n' "$u" "$uid" "$f"; sed 's/^/=/' "$f"; ` +
 	`elif [ -e "$f" ] || { [ -d "$h/.ssh" ] && ! [ -x "$h/.ssh" ]; }; then printf '\n` + headerUnreadable + ` %s %s %s\n' "$u" "$uid" "$f"; fi; ` +
 	`done; done < /etc/passwd`
 
@@ -80,16 +93,39 @@ type Result struct {
 	// Bad counts lines under a header that are not keys a parser reads:
 	// reported, not guessed at.
 	Bad int `json:"bad_lines"`
+	// Cut reports output the parser could not read to its end (a line past
+	// MaxLine): what came after is unknown.
+	Cut bool `json:"cut"`
 }
+
+// MaxLine is the longest line read: an RSA key of 16384 bits with options is
+// a few kilobytes; the output's own cap is the exec's.
+const MaxLine = 1 << 20
 
 // Parse reads what Command printed.
 func Parse(out string) Result {
 	var res Result
 	var cur *Key // the header in force
 	sc := bufio.NewScanner(strings.NewReader(out))
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Buffer(make([]byte, 64*1024), MaxLine)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+		raw := sc.Text()
+		if strings.HasPrefix(raw, "=") {
+			// A line of a file: only ever content.
+			line := strings.TrimSpace(raw[1:])
+			if cur == nil || line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			k, err := ParseLine(line)
+			if err != nil {
+				res.Bad++
+				continue
+			}
+			k.Account, k.Privileged, k.File = cur.Account, cur.Privileged, cur.File
+			res.Keys = append(res.Keys, k)
+			continue
+		}
+		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, headerKeys+" ") || strings.HasPrefix(line, headerUnreadable+" ") {
 			f := strings.SplitN(line, " ", 4)
 			if len(f) != 4 {
@@ -102,27 +138,45 @@ func Parse(out string) Result {
 				cur = nil
 				continue
 			}
-			cur = &Key{Account: f[1], Privileged: uid == 0, File: f[3]}
+			cur = &Key{Account: clean(f[1], 64), Privileged: uid == 0, File: clean(f[3], 512)}
 			continue
 		}
-		if cur == nil || line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, err := ParseLine(line)
-		if err != nil {
-			res.Bad++
-			continue
-		}
-		k.Account, k.Privileged, k.File = cur.Account, cur.Privileged, cur.File
-		res.Keys = append(res.Keys, k)
+		// Anything else is neither a header nor a file's line.
+	}
+	if sc.Err() != nil {
+		res.Cut = true
+	}
+	for i := range res.Unreadable {
+		res.Unreadable[i].Account, res.Unreadable[i].File = clean(res.Unreadable[i].Account, 64), clean(res.Unreadable[i].File, 512)
 	}
 	return res
+}
+
+// clean is s as text a database stores and a reader is shown: valid UTF-8,
+// no control characters (PostgreSQL refuses a NUL, and a target could
+// otherwise freeze its own record by writing one into a comment), at most max
+// bytes.
+func clean(s string, max int) string {
+	s = strings.ToValidUTF8(s, "?")
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return '?'
+		}
+		return r
+	}, s)
+	if len(s) > max {
+		s = strings.ToValidUTF8(s[:max], "")
+	}
+	return s
 }
 
 // ParseLine reads one authorized_keys line.
 func ParseLine(line string) (Key, error) {
 	pub, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil {
+		if k, ok := parseDSA(line); ok {
+			return k, nil
+		}
 		return Key{}, err
 	}
 	k := Key{Type: pub.Type(), Fingerprint: ssh.FingerprintSHA256(pub), Comment: comment, Bits: bits(pub)}
@@ -138,6 +192,7 @@ func ParseLine(line string) (Key, error) {
 			k.CertAuthority = true
 		}
 	}
+	k.Comment, k.Options = clean(k.Comment, 256), clean(k.Options, 1024)
 	return k, nil
 }
 
@@ -218,9 +273,13 @@ func Judge(targets []Target) []Finding {
 			if w := Weak(k); w != "" {
 				weak = append(weak, at+" "+k.Fingerprint+" ("+w+")")
 			}
-			if k.Managed != "" || k.CertAuthority {
+			if k.Managed != "" {
 				continue
 			}
+			// A line that trusts an authority PAMv2 is not lets in whatever
+			// that authority signs: it is reported as a key is (the review of
+			// 2026-12-16 found such lines never reported). principals=
+			// restricts which of its certificates, as from= and command= do.
 			if where[k.Fingerprint] == nil {
 				where[k.Fingerprint] = map[string]bool{}
 			}
@@ -228,7 +287,7 @@ func Judge(targets []Target) []Finding {
 			if k.Privileged {
 				privileged = append(privileged, at+" "+k.Fingerprint)
 			}
-			if !k.From && !k.Command {
+			if !k.From && !k.Command && !(k.CertAuthority && strings.Contains(strings.ToLower(k.Options), "principals=")) {
 				unrestricted = append(unrestricted, at+" "+k.Fingerprint)
 			}
 		}
@@ -285,4 +344,53 @@ func Judge(targets []Target) []Finding {
 		"Scan with a credential that can read every account's ~/.ssh (root, or a sudoer the scan can use).",
 		"Verify: the next scan lists no unreadable file.")
 	return out
+}
+
+// parseDSA reads a DSA line, which x/crypto/ssh no longer parses: a file can
+// still hold one, and it is exactly what a scan must report (the review of
+// 2026-12-16 found DSA keys counted as unreadable lines and never as weak).
+// The fingerprint is OpenSSH's: SHA-256 of the key's wire form.
+func parseDSA(line string) (Key, bool) {
+	i := strings.Index(" "+line+" ", " "+KeyTypeDSA+" ")
+	if i < 0 {
+		return Key{}, false
+	}
+	rest := strings.Fields(line[i+len(KeyTypeDSA):])
+	if len(rest) == 0 {
+		return Key{}, false
+	}
+	blob, err := base64.StdEncoding.DecodeString(rest[0])
+	if err != nil || len(blob) < 4 {
+		return Key{}, false
+	}
+	r := bytes.NewReader(blob)
+	var name, p []byte
+	for _, dst := range []*[]byte{&name, &p} {
+		var n uint32
+		if binary.Read(r, binary.BigEndian, &n) != nil || int(n) > r.Len() {
+			return Key{}, false
+		}
+		*dst = make([]byte, n)
+		_, _ = r.Read(*dst)
+	}
+	if string(name) != KeyTypeDSA {
+		return Key{}, false
+	}
+	sum := sha256.Sum256(blob)
+	k := Key{Type: KeyTypeDSA, Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]),
+		Bits: new(big.Int).SetBytes(p).BitLen(), Comment: clean(strings.Join(rest[1:], " "), 256)}
+	opts := strings.TrimSpace(line[:i])
+	k.Options = clean(opts, 1024)
+	for _, o := range strings.Split(strings.ToLower(opts), ",") {
+		name, _, _ := strings.Cut(o, "=")
+		switch strings.TrimSpace(name) {
+		case "from":
+			k.From = true
+		case "command":
+			k.Command = true
+		case "cert-authority":
+			k.CertAuthority = true
+		}
+	}
+	return k, true
 }

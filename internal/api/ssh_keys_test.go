@@ -64,11 +64,11 @@ func TestStandingKeysAreFound(t *testing.T) {
 	caLine := "cert-authority " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ca.PublicKey()))) + " pamv2"
 
 	output := func(extra string) string {
-		return "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n" + strangerLine + "\n" + caLine + "\n" +
-			"\n#PAMV2-KEYS deploy 1000 /home/deploy/.ssh/authorized_keys\n" + vaultedLine + "\n" + weakLine + "\n" + backupLine + "\n" + extra +
+		return "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n=" + strangerLine + "\n=" + caLine + "\n" +
+			"\n#PAMV2-KEYS deploy 1000 /home/deploy/.ssh/authorized_keys\n=" + vaultedLine + "\n=" + weakLine + "\n=" + backupLine + "\n" + extra +
 			"\n#PAMV2-UNREADABLE alice 1001 /home/alice/.ssh/authorized_keys\n"
 	}
-	target := func(name, out string) (int64, *accountScanSSHServer) {
+	target := func(name, out string, zspFirst bool) (int64, *accountScanSSHServer) {
 		t.Helper()
 		up := startAccountScanSSHServer(t, "root", "pw", out)
 		code, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{"name": name, "host": up.host, "port": up.port, "os_type": "linux", "protocol": "ssh"})
@@ -76,12 +76,17 @@ func TestStandingKeysAreFound(t *testing.T) {
 			t.Fatalf("target %s: %d %s", name, code, td)
 		}
 		id := int64(jsonMap(t, td)["id"].(float64))
+		if zspFirst {
+			if c, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": id, "username": "ops", "secret_type": "ssh_ca"}); c != http.StatusCreated {
+				t.Fatalf("an ssh_ca credential: %d %s", c, d)
+			}
+		}
 		if c, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": id, "username": "root", "secret": "pw"}); c != http.StatusCreated {
 			t.Fatalf("login credential: %d %s", c, d)
 		}
 		return id, up
 	}
-	db, _ := target("db-01", output(""))
+	db, _ := target("db-01", output(""), false)
 	if c, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": db, "username": "deploy", "secret": vaultedPEM, "secret_type": "ssh_key"}); c != http.StatusCreated {
 		t.Fatalf("the vaulted key: %d %s", c, d)
 	}
@@ -118,7 +123,11 @@ func TestStandingKeysAreFound(t *testing.T) {
 	wantAudit(t, st, "credential.use", "keyscan-managed")
 
 	// The same hand-placed key on a second target.
-	web, _ := target("web-01", "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n"+strangerLine+"\n")
+	// web-01's root holds the stranger's key, and deploy's vaulted key of
+	// db-01, which is managed on db-01's deploy and nowhere else (the review
+	// of 2026-12-16). Its login is an ssh_ca credential first, which holds no
+	// secret, and a password after it.
+	web, _ := target("web-01", "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n="+strangerLine+"\n="+vaultedLine+"\n", true)
 	if code, b := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/scan-ssh-keys", web), testAPIKey, nil); code != http.StatusOK {
 		t.Fatalf("the second scan: %d %s", code, b)
 	}
@@ -136,13 +145,14 @@ func TestStandingKeysAreFound(t *testing.T) {
 		"ssh_key_on_many_targets":      strangerFP + " on db-01, web-01",
 		"ssh_key_weak":                 "deploy@db-01 " + weakFP,
 		"ssh_key_unrestricted":         "root@web-01 " + strangerFP,
+		"ssh_key_unmanaged_privileged ": "root@web-01 " + vaultedFP, // a vaulted key on another account than its own
 		"ssh_key_scan_incomplete":      "alice@db-01",
 	} {
-		if !strings.Contains(findings[id], needle) {
+		if !strings.Contains(findings[strings.TrimSpace(id)], needle) {
 			t.Fatalf("%s: %q, want it to name %q", id, findings[id], needle)
 		}
 	}
-	for _, managed := range []string{vaultedFP, "SHA256:" + strings.TrimPrefix(ssh.FingerprintSHA256(ca.PublicKey()), "SHA256:")} {
+	for _, managed := range []string{"deploy@db-01 " + vaultedFP, ssh.FingerprintSHA256(ca.PublicKey())} {
 		for id, subjects := range findings {
 			if strings.Contains(subjects, managed) {
 				t.Fatalf("a managed key is a finding of %s: %s", id, subjects)
@@ -150,7 +160,7 @@ func TestStandingKeysAreFound(t *testing.T) {
 		}
 	}
 	// The listing for one target is that target's.
-	if code, one := do(t, srv, http.MethodGet, fmt.Sprintf("/api/standing-ssh-keys?target_id=%d", web), testAPIKey, nil); code != http.StatusOK || len(jsonMap(t, one)["keys"].([]any)) != 1 {
+	if code, one := do(t, srv, http.MethodGet, fmt.Sprintf("/api/standing-ssh-keys?target_id=%d", web), testAPIKey, nil); code != http.StatusOK || len(jsonMap(t, one)["keys"].([]any)) != 2 {
 		t.Fatalf("one target's keys: %d %s", code, one)
 	}
 	// The hygiene report carries the checks and the findings.

@@ -5,11 +5,14 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -40,10 +43,14 @@ func TestParseWhatTheCommandPrints(t *testing.T) {
 	l2, fp2 := line(t, &ec.PublicKey, `from="10.0.0.0/8",command="/usr/bin/backup",no-pty`, "backup")
 	l3, _ := weakRSALine(t, "", "")
 	l4, _ := line(t, ed, `cert-authority,principals="deploy"`, "the old ca")
-	out := "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n" + l1 + "\n# a comment\n\n" + l3 + "\nnot a key at all\n" +
-		"\n#PAMV2-KEYS deploy 1000 /home/deploy/.ssh/authorized_keys\n" + l2 + "\n" + l4 + "\n" +
+	// What the command prints: a header, then each line of the file behind
+	// "=". A file's own line that looks like a header is content, and moves
+	// nothing (the review of 2026-12-16).
+	out := "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n=" + l1 + "\n=# a comment\n=\n=" + l3 + "\n=not a key at all\n" +
+		"=#PAMV2-KEYS nobody 65534 /x\n=#PAMV2-KEYS a b\n" +
+		"\n#PAMV2-KEYS deploy 1000 /home/deploy/.ssh/authorized_keys\n=" + l2 + "\n=" + l4 + "\n" +
 		"\n#PAMV2-UNREADABLE alice 1001 /home/alice/.ssh/authorized_keys\n" +
-		"\n#PAMV2-UNREADABLE toor 0 /var/toor/.ssh/authorized_keys2\nstray line after an unreadable header\n"
+		"\n#PAMV2-UNREADABLE toor 0 /var/toor/.ssh/authorized_keys2\n=stray line after an unreadable header\n"
 	r := Parse(out)
 	if len(r.Keys) != 4 || r.Bad != 1 || len(r.Unreadable) != 2 {
 		t.Fatalf("parsed %d keys, %d bad, %d unreadable: %+v", len(r.Keys), r.Bad, len(r.Unreadable), r)
@@ -93,7 +100,7 @@ func TestJudgeTheEstate(t *testing.T) {
 		"ssh_key_unmanaged_privileged": {"root@db-01 SHA256:stranger"},
 		"ssh_key_on_many_targets":      {"SHA256:shared on db-01, web-01"},
 		"ssh_key_weak":                 {"old@web-01 SHA256:dsa (DSA (OpenSSH has refused it since 7.0))"},
-		"ssh_key_unrestricted":         {"root@db-01 SHA256:stranger"},
+		"ssh_key_unrestricted":         {"deploy@web-01 SHA256:ca", "root@db-01 SHA256:stranger"}, // the foreign authority's line too
 		"ssh_key_scan_incomplete":      {"alice@db-01 /home/alice/.ssh/authorized_keys", "web-01 (the answer was cut short)"},
 	}
 	for id, w := range want {
@@ -147,13 +154,23 @@ func TestTheCommandInARealShell(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(ssh, 0o700) })
 	}
-	mk("root", map[string]string{"authorized_keys": l1, "authorized_keys2": l2}, 0o700)
+	// root's file also holds a line that looks like a header, which sshd
+	// ignores as a comment and the scan must too.
+	mk("root", map[string]string{"authorized_keys": "#PAMV2-KEYS nobody 65534 /x\n" + l1, "authorized_keys2": l2}, 0o700)
 	mk("locked", map[string]string{"authorized_keys": l1}, 0o000)
+	if err := os.MkdirAll(filepath.Join(dir, "closed"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "closed"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "closed"), 0o700) })
 	passwd := filepath.Join(dir, "passwd")
 	body := "root:x:0:0:root:" + filepath.Join(dir, "root") + ":/bin/sh\n" +
 		"locked:x:1001:1001::" + filepath.Join(dir, "locked") + ":/bin/sh\n" +
 		"nobody:x:65534:65534::" + filepath.Join(dir, "absent") + ":/usr/sbin/nologin\n" +
-		"homeless:x:1002:1002:::/bin/sh\n"
+		"homeless:x:1002:1002:::/bin/sh\n" +
+		"closed:x:1003:1003::" + filepath.Join(dir, "closed") + ":/bin/sh\n"
 	if err := os.WriteFile(passwd, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +183,7 @@ func TestTheCommandInARealShell(t *testing.T) {
 		!strings.HasSuffix(r.Keys[1].File, "authorized_keys2") {
 		t.Fatalf("keys: %+v\n%s", r.Keys, out)
 	}
-	if len(r.Unreadable) != 2 || r.Unreadable[0].Account != "locked" || r.Bad != 0 {
+	if len(r.Unreadable) != 3 || r.Unreadable[0].Account != "locked" || r.Unreadable[2].Account != "closed" || r.Bad != 0 {
 		t.Fatalf("unreadable: %+v bad %d\n%s", r.Unreadable, r.Bad, out)
 	}
 }
@@ -191,4 +208,45 @@ func weakRSALine(t *testing.T, prefix, comment string) (string, string) {
 		l = prefix + " " + l
 	}
 	return l, ssh.FingerprintSHA256(pub)
+}
+
+// TestWhatTheReviewFound (the review of 2026-12-16): a DSA key is read and
+// judged weak, a NUL or broken UTF-8 in a comment is stored as text, a line
+// past MaxLine cuts the output and says so, and a foreign authority's line
+// on root is the high finding.
+func TestWhatTheReviewFound(t *testing.T) {
+	// A DSA public key: "ssh-dss", p of 1024 bits, then q, g, y.
+	mpint := func(n int, b byte) []byte {
+		v := make([]byte, n)
+		v[0] = b
+		return append(binary.BigEndian.AppendUint32(nil, uint32(n)), v...)
+	}
+	blob := append(binary.BigEndian.AppendUint32(nil, 7), "ssh-dss"...)
+	blob = append(blob, mpint(128, 0x7f)...)
+	blob = append(blob, mpint(20, 0x01)...)
+	blob = append(blob, mpint(128, 0x02)...)
+	blob = append(blob, mpint(128, 0x03)...)
+	dsa := "ssh-dss " + base64.StdEncoding.EncodeToString(blob) + " old\x00box\xff"
+	r := Parse("\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n=" + dsa + "\n=from=\"10.0.0.1\" " + dsa + "\n")
+	if len(r.Keys) != 2 || r.Bad != 0 {
+		t.Fatalf("DSA lines: %+v", r)
+	}
+	k := r.Keys[0]
+	if k.Type != KeyTypeDSA || k.Bits != 1023 || Weak(k) == "" || !strings.HasPrefix(k.Fingerprint, "SHA256:") || !utf8.ValidString(k.Comment) || strings.ContainsRune(k.Comment, 0) {
+		t.Fatalf("a DSA key: %+v", k)
+	}
+	if !r.Keys[1].From || r.Keys[1].Options != `from="10.0.0.1"` {
+		t.Fatalf("a DSA key's options: %+v", r.Keys[1])
+	}
+	long := "\n#PAMV2-KEYS root 0 /root/.ssh/authorized_keys\n=" + strings.Repeat("A", MaxLine+10) + "\n#PAMV2-KEYS deploy 1000 /home/deploy/.ssh/authorized_keys\n"
+	if r := Parse(long); !r.Cut {
+		t.Fatal("a line past MaxLine did not cut the output")
+	}
+	got := map[string][]string{}
+	for _, f := range Judge([]Target{{Name: "db-01", Keys: []Key{{Account: "root", Privileged: true, Fingerprint: "SHA256:foreign", Type: "ssh-ed25519", CertAuthority: true, Options: `cert-authority,principals="root"`}}}}) {
+		got[f.ID] = f.Subjects
+	}
+	if strings.Join(got["ssh_key_unmanaged_privileged"], "") != "root@db-01 SHA256:foreign" || len(got["ssh_key_unrestricted"]) != 0 {
+		t.Fatalf("a foreign authority on root: %v", got)
+	}
 }
