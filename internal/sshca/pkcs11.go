@@ -189,14 +189,18 @@ func (s *PKCS11Signer) checkStaysInside() error {
 		pkcs11.NewAttribute(pkcs11.CKA_SENSITIVE, nil),
 		pkcs11.NewAttribute(pkcs11.CKA_EXTRACTABLE, nil),
 		pkcs11.NewAttribute(pkcs11.CKA_NEVER_EXTRACTABLE, nil),
+		pkcs11.NewAttribute(pkcs11.CKA_ALWAYS_SENSITIVE, nil),
 	})
 	if err != nil {
 		return fmt.Errorf("sshca: pkcs11 read the key's attributes: %w", err)
 	}
 	flag := func(a *pkcs11.Attribute) bool { return len(a.Value) > 0 && a.Value[0] != 0 }
-	sensitive, extractable, never := flag(attrs[0]), flag(attrs[1]), flag(attrs[2])
-	if !sensitive || extractable || !never {
-		return fmt.Errorf("sshca: the key labelled %q could leave the token (sensitive %v, extractable %v, never extractable %v): an authority's key must be made in the token and never leave it", s.label, sensitive, extractable, never)
+	// Always sensitive as well as sensitive now: a key whose value was
+	// readable once, then marked sensitive, has been out (the review of
+	// 2026-12-16).
+	sensitive, extractable, never, always := flag(attrs[0]), flag(attrs[1]), flag(attrs[2]), flag(attrs[3])
+	if !sensitive || extractable || !never || !always {
+		return fmt.Errorf("sshca: the key labelled %q could leave the token or has (sensitive %v, extractable %v, never extractable %v, always sensitive %v): an authority's key must be made in the token and never leave it", s.label, sensitive, extractable, never, always)
 	}
 	return nil
 }

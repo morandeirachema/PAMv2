@@ -34,9 +34,11 @@ type Fake struct {
 	Keys   map[int]crypto.Signer
 	Latest int
 	// Lie makes it sign with version 1 whatever it is asked.
-	Lie   bool
-	Token string
-	mu    sync.Mutex
+	Lie bool
+	// Exportable reports the key as exportable, which the signer refuses.
+	Exportable bool
+	Token      string
+	mu         sync.Mutex
 }
 
 // Key is the one key name the fake knows.
@@ -76,7 +78,7 @@ func Start(t *testing.T, kind string) *Fake {
 				}
 				keys[fmt.Sprint(v)] = map[string]any{"public_key": pub}
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"type": f.Kind, "latest_version": f.Latest, "keys": keys}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"type": f.Kind, "latest_version": f.Latest, "exportable": f.Exportable, "allow_plaintext_backup": false, "imported_key": false, "keys": keys}})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/transit/sign/"+Key:
 			var in struct {
 				Input   string `json:"input"`

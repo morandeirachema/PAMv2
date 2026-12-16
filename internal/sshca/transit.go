@@ -71,6 +71,9 @@ func NewTransitSigner(ctx context.Context, addr, token, key string) (*TransitSig
 		Data struct {
 			Type          string `json:"type"`
 			LatestVersion int    `json:"latest_version"`
+			Exportable    bool   `json:"exportable"`
+			PlainBackup   bool   `json:"allow_plaintext_backup"`
+			Imported      bool   `json:"imported_key"`
 			Keys          map[string]struct {
 				PublicKey string `json:"public_key"`
 			} `json:"keys"`
@@ -78,6 +81,18 @@ func NewTransitSigner(ctx context.Context, addr, token, key string) (*TransitSig
 	}
 	if err := s.call(ctx, http.MethodGet, "/v1/transit/keys/"+url.PathEscape(key), nil, &resp); err != nil {
 		return nil, err
+	}
+	// A key Vault would hand out (exportable, or backed up in plaintext), or
+	// one that was made elsewhere and imported, is not one that never left
+	// Vault: refused, as the PKCS#11 provider refuses an extractable key (the
+	// review of 2026-12-16).
+	switch {
+	case resp.Data.Exportable:
+		return nil, fmt.Errorf("sshca: the Transit key %s is exportable: an authority's key must not be able to leave Vault", key)
+	case resp.Data.PlainBackup:
+		return nil, fmt.Errorf("sshca: the Transit key %s allows a plaintext backup: an authority's key must not be able to leave Vault", key)
+	case resp.Data.Imported:
+		return nil, fmt.Errorf("sshca: the Transit key %s was imported: an authority's key must be made in Vault", key)
 	}
 	s.version = resp.Data.LatestVersion
 	k, ok := resp.Data.Keys[strconv.Itoa(s.version)]

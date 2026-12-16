@@ -2,8 +2,12 @@ package sshca_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -134,5 +138,45 @@ func TestTheCAKeyInARealVault(t *testing.T) {
 		if krl := ca.KRL([]uint64{1}, 1, time.Now()); !strings.Contains(string(krl), string(signer.PublicKey().Marshal())) {
 			t.Fatalf("%s: the revocation list does not name the authority", kind)
 		}
+	}
+}
+
+// TestAKeyThatCanLeaveVaultIsRefused (the review of 2026-12-16): an
+// exportable Transit key is not one that never leaves Vault.
+func TestAKeyThatCanLeaveVaultIsRefused(t *testing.T) {
+	f := transittest.Start(t, "ed25519")
+	f.Exportable = true
+	if _, err := sshca.NewTransitSigner(context.Background(), f.Server.URL, f.Token, transittest.Key); err == nil || !strings.Contains(err.Error(), "exportable") {
+		t.Fatalf("an exportable key: %v", err)
+	}
+}
+
+// flaky fails its first n signatures, as an HSM or a Vault that did not
+// answer, then signs.
+type flaky struct {
+	ssh.Signer
+	n int
+}
+
+func (f *flaky) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
+	if f.n > 0 {
+		f.n--
+		return nil, errors.New("not now")
+	}
+	return f.Signer.Sign(r, data)
+}
+
+// TestABlipDoesNotFixTheChallengeKey (the review of 2026-12-16): a signer
+// that fails once does not fix a random challenge key for the life of the
+// process; once it signs, two authorities over the same key accept each
+// other's challenges, as two replicas must.
+func TestABlipDoesNotFixTheChallengeKey(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	base, _ := ssh.NewSignerFromKey(priv)
+	a := sshca.New(&flaky{Signer: base, n: 1})
+	b := sshca.New(base)
+	_ = a.MintChallenge(time.Minute) // during the blip
+	if ch := a.MintChallenge(time.Minute); !b.VerifyChallenge(ch) {
+		t.Fatal("after the blip, a challenge of one replica does not verify on the other")
 	}
 }
