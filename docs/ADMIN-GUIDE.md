@@ -483,6 +483,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
 | `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
 | `PAM_SSH_KEY_SCAN_INTERVAL_HOURS` | | `0` (off) | Scan every ssh target's `authorized_keys` this often, on one replica (PAMv2's Phase 28; 0–744). With 0 no target is contacted for it; a scan on demand still works. See [Standing SSH keys](#standing-ssh-keys-what-authorized_keys-holds) |
+| `PAM_SSH_KEY_REMOVAL` | | `false` | Let an administrator ask to remove a standing key a scan found, which a second one approves; PAMv2 then removes exactly that key's lines from that file (PAMv2's Phase 35). See [Removing a standing key](#removing-a-standing-key-four-eyes) |
 | `PAM_DIRECTORY_GROUPS_FILE` | | (off) | The directory groups a person may ask to be put in for a window (PAMv2's Phase 33): a YAML file naming each group, its DN, who approves and the longest window. Needs `PAM_LDAP_URL`. Unset, a request for a group is refused and no group is ever changed. See [Just-in-time directory groups](#just-in-time-directory-groups) |
 | `PAM_DIRECTORY_GROUP_BIND_DN` / `_PASSWORD` | | (the sign-in's service account) | The account PAMv2 binds as to read and change those groups: give it the right to write `member` on them and nothing else. Set together, and only with the file |
 | `PAM_DIRECTORY_GROUP_RECONCILE_MIN` | | `15` | How often every group is read back (1–1440): a member PAMv2 did not put there is a finding |
@@ -2235,8 +2236,9 @@ in the administration MCP's `pam___findings` as `ssh_key_findings`):
 
 What it does not do:
 
-- **It removes nothing.** Taking a key out is your act on the target; the next scan records
-  the result. The trail has each scan (`target.ssh_keys_scanned`, with counts) and each
+- **It removes nothing by itself.** Taking a key out is your act on the target, or, with
+  `PAM_SSH_KEY_REMOVAL`, a removal a second administrator approves (below); the next scan
+  records the result. The trail has each scan (`target.ssh_keys_scanned`, with counts) and each
   failure (`target.ssh_keys_scan_failed`). A scan replaces the one before: the keys standing
   now are what it keeps.
 - **It reads what the login can read.** Scanning as an unprivileged account leaves other
@@ -2251,6 +2253,49 @@ What it does not do:
 - **A fleet's scale is unproven.** It is proven against real OpenSSH targets in CI, not
   against thousands of hosts.
 - **No agent scans.** An agent's reach is its grants, and a key on a target is not one.
+
+#### Removing a standing key (four eyes)
+
+(PAMv2's Phase 35.) With `PAM_SSH_KEY_REMOVAL=true`, a key a scan found can be removed from
+its file by PAMv2, on one administrator's request and a second one's approval:
+
+```bash
+export PAM_SSH_KEY_REMOVAL=true      # off by default: nothing is asked for, approved or changed
+# 1. one administrator asks, naming a key of the latest scan and why (manage_targets)
+curl -H "X-API-Key: $ALICE" -X POST http://localhost:8080/api/standing-ssh-keys/42/removal \
+  -d '{"reason":"a contractor key on root, left behind in March"}'      # → {"id":7,"state":"pending",…}
+# 2. another administrator approves, which removes it now and answers what came of it
+curl -H "X-API-Key: $BOB" -X POST http://localhost:8080/api/ssh-key-removals/7/approve
+# → {"state":"removed","result":"removed 1 line(s) (3) from /root/.ssh/authorized_keys; the scan after finds it gone",…}
+curl -H "X-API-Key: $BOB" -X POST http://localhost:8080/api/ssh-key-removals/8/refuse   # or refuse it (the asker withdraws the same way)
+curl -H "X-API-Key: $BOB" http://localhost:8080/api/ssh-key-removals                    # every removal, newest first
+```
+
+At the console, menu **52**: option `4=Remove` on an unmanaged key asks, with a reason; the
+removals asked for are listed below the keys, with `1=Approve` and `4=Refuse`.
+
+- **Four eyes always.** The one who asked never approves; anyone else with `manage_targets`
+  may, or refuse it. One removal of a key from a file is open at a time.
+- **A key PAMv2 manages is not removed here**: a vaulted key on that account, or the line
+  trusting PAMv2's own authority, is rotated instead. A key that became managed after the
+  request is refused at the approval.
+- **Exactly that key, in exactly that file.** The approval reads the file through the target's
+  vaulted login (resolving a link as the scan does, never into `/proc`, `/sys` or `/dev`),
+  finds every line whose key has the fingerprint, and removes those line numbers only if the
+  file's SHA-256 is still the one it read: a file that changed in between is left alone and the
+  removal fails, saying so. The file is rewritten in place, so its owner, mode and every other
+  byte stay as they were. The same key in another account's file, or on another target, is a
+  removal of its own.
+- **On record before the file changes.** `ssh_key.removal_requested` (with the reason),
+  `ssh_key.removal_approved`, then `ssh_key.removing` naming the path, the line numbers and the
+  file's SHA-256 before anything is written (if it cannot be written, nothing is), then
+  `ssh_key.removed` or `ssh_key.removal_failed`; a refusal is `ssh_key.removal_refused`. Each
+  is alerted. The approval scans the target again, and the result says whether the key is
+  gone.
+- **The login must be able to write the file**: removing from another account's file needs a
+  root login, as reading it does. A removal that went ten minutes without a result (a replica
+  stopped mid-way) can be closed as failed by refusing it; scan the target to see the file.
+- **No agent removes a key**: no route or tool of the agents' does.
 
 ### DoubleLock: a second password held by someone else
 
