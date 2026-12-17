@@ -835,7 +835,7 @@ was in a release; a deployment that ran `main` in between should read this.
 ## Phase 35: a standing key removed on a finding
 
 - **Nothing is removed until you set `PAM_SSH_KEY_REMOVAL=true`**, and then only a key one
-  administrator asks to remove and a second approves. Migration 0107 adds `ssh_key_removals`.
+  administrator asks to remove and a second approves. Migration 0105 adds `ssh_key_removals`.
 - **A deployment with one administrator cannot remove a key**: the one who asks never
   approves. Make a second one, or leave it off.
 - **A SIEM rule** on `ssh_key.removing` or `ssh_key.removed` sees each removal; a refusal,

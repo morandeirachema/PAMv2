@@ -12,6 +12,17 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 35: a standing key removed on a finding (2026-12-18)
+
+- **A standing SSH key a scan found, removed** with `PAM_SSH_KEY_REMOVAL=true`: one
+  administrator asks, a second approves, and PAMv2 removes exactly that key's lines from the
+  file the scan read, through the target's vaulted login; the lines are on record first, and the
+  scan runs again to show the key gone.
+- **Nothing else changes**: a file swapped, linked or edited since the read is left alone, and
+  a key PAMv2 manages is rotated, not removed.
+- Console menu 52. No agent removes a key.
+- **Proven on a real OpenSSH target** in CI's `real-software` job.
+
 ### Phase 34: MySQL accounts made per session (2026-12-18)
 
 - **An account per session** on a `mysql` target with a `db_zsp` credential: made by the
