@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS mysql_accounts (
     account       TEXT        NOT NULL UNIQUE,
     host          TEXT        NOT NULL,
     template      TEXT        NOT NULL,
+    addr          TEXT        NOT NULL DEFAULT '',
+    tls           TEXT        NOT NULL DEFAULT '',
     holder        TEXT        NOT NULL,
     actor         TEXT        NOT NULL DEFAULT '',
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),

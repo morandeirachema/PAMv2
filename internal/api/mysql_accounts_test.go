@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/mysqlacct"
@@ -139,4 +141,122 @@ func TestMySQLAccountsPerSessionThroughTheAPI(t *testing.T) {
 	if len(rows) != 1 || rows[0].Attempts != 1 || !strings.Contains(rows[0].LastError, "by hand") {
 		t.Fatalf("the record of an account nobody can drop: %+v", rows)
 	}
+}
+
+// TestTheSweepNeverVerifiesLess (the review of Phase 34): the sweep signs in
+// as the administrative login where the account was made and under the
+// verification its door used, never less: an agent's account made against
+// the system's roots is not dropped over a leg that trusts any certificate
+// (the fake's is self-signed), one made under PAM_DB_UPSTREAM_CA is not
+// dropped without it, one made trusting any is; and an account whose target
+// has moved since is said at once, a finding and an alert, and not dropped on
+// the server the target now names.
+func TestTheSweepNeverVerifiesLess(t *testing.T) {
+	fake := mysqltest.Start(t, "pam_admin", "Provisioner-Pa55!")
+	fake.SetRole("app_reader", "SELECT ON `shop`.*")
+	st := memstore.New()
+	mk, _ := vault.GenerateMasterKey()
+	v, _ := vault.New(mk)
+	resolver, err := auth.NewResolver(st, testAPIKey, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &mysqlAlerts{}
+	handler, err := api.New(st, v, resolver, nil, api.Options{Alerter: sink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tg := &store.Target{Name: "my-01", Host: fake.Host, Port: fake.Port, OSType: "linux", Protocol: "mysql"}
+	if err := st.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	prov := &store.Credential{TargetID: tg.ID, Username: "pam_admin", SecretType: "password", Provisioner: true}
+	if err := st.CreateCredential(ctx, prov); err != nil {
+		t.Fatal(err)
+	}
+	enc, _ := v.Encrypt(ctx, "Provisioner-Pa55!", store.CredentialAAD(tg.ID, prov.ID))
+	if err := st.UpdateCredentialSecretEnc(ctx, prov.ID, enc); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := mysqlacct.OpenAdmin(ctx, mysqlwire.DialConfig{Addr: fake.Addr, User: "pam_admin", Password: "Provisioner-Pa55!"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := map[string]*store.MySQLAccount{}
+	for id, mode := range map[string]string{"1111111111111111": store.TLSSystemRoots, "2222222222222222": store.TLSUpstream, "3333333333333333": store.TLSAny} {
+		a := mysqlacct.Account{Name: mysqlacct.Name(id), Host: "127.0.0.1", Template: "app_reader"}
+		r := &store.MySQLAccount{TargetID: tg.ID, Target: tg.Name, CredentialID: prov.ID, Account: a.Name, Host: a.Host, Template: a.Template,
+			Addr: fake.Addr, TLS: mode, Holder: "call:" + id, Actor: "bot"}
+		if err := st.AddMySQLAccount(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if err := admin.Create(a, mysqlacct.NewPassword()); err != nil {
+			t.Fatal(err)
+		}
+		made[mode] = r
+	}
+	admin.Close()
+	later := time.Now().Add(10 * time.Minute)
+	if n, err := handler.SweepMySQLAccounts(ctx, later); err != nil || n != 1 {
+		t.Fatalf("the sweep dropped %d: %v", n, err)
+	}
+	got := fake.Accounts()
+	if len(got) != 2 || strings.Contains(strings.Join(got, " "), made[store.TLSAny].Account) {
+		t.Fatalf("the server's accounts after the sweep: %q", got)
+	}
+	rows, _ := st.ListMySQLAccounts(ctx)
+	for _, r := range rows {
+		if r.Attempts != 1 || r.LastError == "" {
+			t.Fatalf("a row not swept under weaker verification: %+v", r)
+		}
+	}
+
+	// The target repointed: nothing is dropped anywhere, and it is said at once.
+	tg.Port++
+	if err := st.UpdateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	moved := &store.MySQLAccount{TargetID: tg.ID, Target: tg.Name, CredentialID: prov.ID, Account: mysqlacct.Name("4444444444444444"), Host: "127.0.0.1",
+		Template: "app_reader", Addr: fake.Addr, TLS: store.TLSAny, Holder: "session:4444444444444444", Actor: "alice"}
+	if err := st.AddMySQLAccount(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := handler.SweepMySQLAccounts(ctx, later.Add(time.Hour)); n != 0 {
+		t.Fatalf("swept %d on a moved target", n)
+	}
+	if !sink.has(mysqlacct.ActionDropFailed, moved.Account) {
+		t.Fatal("a moved target's account was not said at once")
+	}
+	evs, _ := st.ListAudit(ctx, 300)
+	for _, e := range evs {
+		if e.Action == mysqlacct.ActionDrop && strings.Contains(e.Detail, moved.Account) {
+			t.Fatalf("a moved target's account recorded as dropped: %s", e.Detail)
+		}
+	}
+	if rows, _ := st.ListMySQLAccounts(ctx); len(rows) != 3 {
+		t.Fatalf("rows: %+v", rows)
+	}
+}
+
+type mysqlAlerts struct {
+	mu     sync.Mutex
+	events []alert.Event
+}
+
+func (a *mysqlAlerts) Notify(_ context.Context, e alert.Event) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.events = append(a.events, e)
+}
+
+func (a *mysqlAlerts) has(typ, sub string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, e := range a.events {
+		if e.Type == typ && strings.Contains(e.Detail, sub) {
+			return true
+		}
+	}
+	return false
 }

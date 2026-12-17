@@ -134,7 +134,7 @@ func TestNamesTemplatesHosts(t *testing.T) {
 		t.Fatalf("a password: %q", pw)
 	}
 	a := Account{Name: "pam_0123456789abcdef", Host: "172.18.0.1", Template: "app_reader"}
-	if got := CreateSQL(a, "Pm-x-Zq9", false); got != "CREATE USER 'pam_0123456789abcdef'@'172.18.0.1' IDENTIFIED WITH caching_sha2_password BY 'Pm-x-Zq9' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1" {
+	if got := CreateSQL(a, "Pm-x-Zq9", false); got != "CREATE USER 'pam_0123456789abcdef'@'172.18.0.1' IDENTIFIED WITH caching_sha2_password BY 'Pm-x-Zq9' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1 PASSWORD REQUIRE CURRENT" {
 		t.Fatalf("MySQL's CREATE USER: %s", got)
 	}
 	if got := CreateSQL(a, "Pm-x-Zq9", true); got != "CREATE USER 'pam_0123456789abcdef'@'172.18.0.1' IDENTIFIED BY 'Pm-x-Zq9' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1" {
@@ -144,5 +144,22 @@ func TestNamesTemplatesHosts(t *testing.T) {
 		SetRoleSQL("app_reader") != "SET ROLE `app_reader`" || ShowGrantsSQL("app_reader", false) != "SHOW GRANTS FOR CURRENT_USER() USING `app_reader`" ||
 		ShowGrantsSQL("app_reader", true) != "SHOW GRANTS FOR `app_reader`" {
 		t.Fatal("the statements")
+	}
+}
+
+// TestChangesAccount (the review of Phase 34): what would let a session give
+// its account a password it knows, written anywhere in the statement.
+func TestChangesAccount(t *testing.T) {
+	for _, sql := range []string{"SET PASSWORD = 'x'", "set password for current_user() = 'x'", "ALTER USER USER() IDENTIFIED BY 'x'",
+		"/* hi */ alter\nuser 'pam_x'@'h' identified by 'x'", `PREPARE s FROM "SET PASSWORD = 'x'"`, "RENAME USER a TO b",
+		"GRANT SELECT ON shop.* TO x IDENTIFIED BY 'y'"} {
+		if !ChangesAccount(sql) {
+			t.Fatalf("%q passed", sql)
+		}
+	}
+	for _, sql := range []string{"SELECT password FROM users", "UPDATE users SET pass = 'x'", "SELECT * FROM user_alter"} {
+		if ChangesAccount(sql) {
+			t.Fatalf("%q refused", sql)
+		}
 	}
 }

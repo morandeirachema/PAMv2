@@ -48,6 +48,12 @@ const (
 
 var timeNow = time.Now
 
+// ErrMoved is a recorded account whose target now names another server than
+// the one it was made on: the sweep drops nothing (a DROP USER IF EXISTS on
+// the new server would pass for a drop), and says so at once, for a human
+// to drop it where it was made.
+var ErrMoved = errors.New("the target has moved since the account was made")
+
 // Maker makes and drops accounts for one door, and records both.
 type Maker struct {
 	// Record is where every account is recorded before it is made.
@@ -70,6 +76,10 @@ type Request struct {
 	// certificate, as the door's own leg does).
 	Addr string
 	TLS  *tls.Config
+	// TLSMode says what TLS verifies (store.TLSAny, TLSUpstream,
+	// TLSSystemRoots, TLSTargetCA): recorded, so the sweep never signs in
+	// with this login under weaker verification than the door did.
+	TLSMode string
 	// TargetID and Target name it on record.
 	TargetID int64
 	Target   string
@@ -161,7 +171,7 @@ func (m *Maker) Make(ctx context.Context, req Request) (*Made, error) {
 		return fail(err)
 	}
 	row := &store.MySQLAccount{TargetID: req.TargetID, Target: req.Target, CredentialID: req.CredentialID, Account: acct.Name,
-		Host: acct.Host, Template: acct.Template, Holder: req.Holder, Actor: req.Actor}
+		Host: acct.Host, Template: acct.Template, Addr: req.Addr, TLS: req.TLSMode, Holder: req.Holder, Actor: req.Actor}
 	if err := m.Record.AddMySQLAccount(ctx, row); err != nil {
 		return fail(errors.New("mysqlacct: the account cannot be recorded, so it is not made"))
 	}
@@ -296,7 +306,7 @@ func (m *Maker) Sweep(ctx context.Context, now time.Time, open func(ctx context.
 				m.logf("an account's failed drop was not noted", "account", r.Account, "err", nerr)
 			}
 			m.logf("a left-behind account was not dropped", "account", r.Account, "attempts", r.Attempts+1, "err", err)
-			if r.Attempts+1 == SayAt {
+			if r.Attempts+1 == SayAt || (errors.Is(err, ErrMoved) && r.Attempts == 0) {
 				d := detail(req, acct) + fmt.Sprintf(" attempts:%d reason:%s", r.Attempts+1, auditfmt.Field(err.Error(), 200))
 				_ = m.Audit(ctx, "system", ActionDropFailed, d)
 				m.alert(ctx, "system", ActionDropFailed, d+"; the sweep keeps trying")

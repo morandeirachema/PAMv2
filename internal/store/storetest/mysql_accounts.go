@@ -23,7 +23,7 @@ func mysqlAccountContract(t *testing.T, st store.Store) {
 	}
 	before := time.Now().Add(-time.Minute)
 	a := &store.MySQLAccount{TargetID: tg.ID, Target: tg.Name, CredentialID: 41, Account: "pam_0123456789abcdef", Host: "10.8.0.2",
-		Template: "app_reader", Holder: "session:0123456789abcdef", Actor: "alice"}
+		Template: "app_reader", Addr: "10.8.0.7:3306", TLS: store.TLSTargetCA, Holder: "session:0123456789abcdef", Actor: "alice"}
 	if err := st.AddMySQLAccount(ctx, a); err != nil {
 		t.Fatalf("AddMySQLAccount: %v", err)
 	}
@@ -59,7 +59,7 @@ func mysqlAccountContract(t *testing.T, st store.Store) {
 		t.Fatalf("ListMySQLAccounts: %+v %v", rows, err)
 	}
 	if r := rows[0]; r.ID != a.ID || r.TargetID != tg.ID || r.Target != "ma-my-01" || r.CredentialID != 41 || r.Account != a.Account ||
-		r.Host != "10.8.0.2" || r.Template != "app_reader" || r.Holder != "session:0123456789abcdef" || r.Actor != "alice" ||
+		r.Host != "10.8.0.2" || r.Template != "app_reader" || r.Addr != "10.8.0.7:3306" || r.TLS != store.TLSTargetCA || r.Holder != "session:0123456789abcdef" || r.Actor != "alice" ||
 		!r.SeenAt.Equal(seen) || r.Attempts != 0 || r.LastError != "" || r.TriedAt != nil {
 		t.Fatalf("the first row read back: %+v", r)
 	}

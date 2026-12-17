@@ -393,7 +393,7 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		m.fireSessionEnd(cred.ID)
 	}()
 	c.Limit = 0
-	m.relay(ctx, c, up, conn, actor, target, rec, sid, res.restrictions)
+	m.relay(ctx, c, up, conn, actor, target, rec, sid, res.restrictions, made != nil)
 }
 
 // dialUpstream signs in to the target as the vaulted account, over TLS, with
@@ -447,7 +447,7 @@ func (m *MySQLProxy) makeAccount(ctx context.Context, actor string, target *stor
 	}
 	sid := session.IDFrom(ctx)
 	return m.maker.Make(ctx, mysqlacct.Request{
-		Addr: net.JoinHostPort(target.Host, strconv.Itoa(target.Port)), TLS: m.upstreamTLS,
+		Addr: net.JoinHostPort(target.Host, strconv.Itoa(target.Port)), TLS: m.upstreamTLS, TLSMode: tlsMode(m.upstreamTLS),
 		TargetID: target.ID, Target: target.Name, CredentialID: prov.ID, User: prov.Username,
 		Secret:   func(ctx context.Context) (string, error) { return jitDecrypt(ctx, m.vault, target, prov) },
 		Template: cred.Template, ID: sid, Holder: "session:" + sid, Actor: actor, Via: "mysql",
@@ -502,7 +502,7 @@ func (c mysqlSQLClient) refuseFatal(msg string) { c.refuse(msg) }
 // client is read whole; a statement (COM_QUERY, COM_STMT_PREPARE,
 // COM_INIT_DB) goes through the command rules, step-up and the record before
 // it is passed on; the server's answers are passed back packet by packet.
-func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysqlwire.Client, clientConn net.Conn, actor string, target *store.Target, rec *Recording, sid string, rs *restrict.Set) {
+func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysqlwire.Client, clientConn net.Conn, actor string, target *store.Target, rec *Recording, sid string, rs *restrict.Set, ownAccount bool) {
 	relayCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var once sync.Once
@@ -579,6 +579,9 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 				cl.refuse("PAMv2: KILL names the target's threads, not yours, and is not brokered")
 				continue
 			}
+			if text != "" && ownAccount && m.accountChangeRefused(ctx, cl, actor, target, text) {
+				continue
+			}
 			if text != "" {
 				if blocked, kill := sqlBlockedStatement(ctx, &m.listener, &m.pol, cl, actor, target, text, false, rs); blocked {
 					if kill {
@@ -634,4 +637,25 @@ func (m *MySQLProxy) relay(ctx context.Context, client *mysqlwire.Conn, up *mysq
 		}
 	}()
 	wg.Wait()
+}
+
+// tlsMode is how the gateway's upstream leg verifies, for the record of an
+// account it makes (PAMv2's Phase 34): the sweep never verifies less.
+func tlsMode(c *tls.Config) string {
+	if c == nil {
+		return store.TLSAny
+	}
+	return store.TLSUpstream
+}
+
+// accountChangeRefused refuses, on a session that runs as an account PAMv2
+// made, a statement that would change the account, its password above all,
+// which would outlive a drop that failed (the review of Phase 34).
+func (m *MySQLProxy) accountChangeRefused(ctx context.Context, cl mysqlSQLClient, actor string, target *store.Target, text string) bool {
+	if !mysqlacct.ChangesAccount(text) {
+		return false
+	}
+	m.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:mysql pattern:account_change sql:%s", target.Name, auditCmd(text)))
+	cl.refuse("PAMv2: the session's account is PAMv2's: it is not changed")
+	return true
 }

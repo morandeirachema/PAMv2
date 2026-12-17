@@ -325,7 +325,7 @@ func (s *Server) serve(nc net.Conn, cert tls.Certificate) {
 var alterUser = regexp.MustCompile(`(?i)^ALTER USER .* IDENTIFIED BY '((?:[^']|'')*)'`)
 
 var (
-	createUser  = regexp.MustCompile(`^CREATE USER '(pam_[0-9a-f]+)'@'([^']+)' IDENTIFIED (?:WITH caching_sha2_password )?BY '([^']+)' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1$`)
+	createUser  = regexp.MustCompile(`^CREATE USER '(pam_[0-9a-f]+)'@'([^']+)' IDENTIFIED (?:WITH caching_sha2_password )?BY '([^']+)' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1( PASSWORD REQUIRE CURRENT)?$`)
 	grantRole   = regexp.MustCompile("^GRANT `([A-Za-z0-9_]+)` TO '(pam_[0-9a-f]+)'@'([^']+)'$")
 	dropUser    = regexp.MustCompile(`^DROP USER IF EXISTS '(pam_[0-9a-f]+)'@'([^']+)'$`)
 	setRole     = regexp.MustCompile("^SET ROLE `([A-Za-z0-9_]+)`$")
@@ -352,6 +352,9 @@ func (s *Server) accountStatement(c *mysqlwire.Conn, caps uint32, user string, r
 		return true
 	case createUser.MatchString(sql):
 		m := createUser.FindStringSubmatch(sql)
+		if mariadb && strings.Contains(sql, "PASSWORD REQUIRE CURRENT") {
+			return errp(1064, "42000", "You have an error in your SQL syntax near 'PASSWORD REQUIRE CURRENT'")
+		}
 		if mariadb == strings.Contains(sql, "caching_sha2_password") {
 			return errp(1524, "HY000", "Plugin 'caching_sha2_password' is not loaded")
 		}

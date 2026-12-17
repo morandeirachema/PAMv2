@@ -35,6 +35,13 @@ type MySQLAccount struct {
 	Account  string `json:"account"`
 	Host     string `json:"host"`
 	Template string `json:"template"`
+	// Addr is the server it was made on, host:port: the sweep drops it
+	// there, and says so, dropping nothing, when the target has moved since.
+	Addr string `json:"addr"`
+	// TLS is how the door that made it verified the server (TLSAny,
+	// TLSUpstream, TLSSystemRoots, TLSTargetCA): the sweep, which signs in
+	// with the same administrative password, never verifies less.
+	TLS string `json:"tls"`
 	// Holder is what it was made for: "session:<id>" or "call:<id>".
 	Holder string `json:"holder"`
 	Actor  string `json:"actor"`
@@ -49,6 +56,18 @@ type MySQLAccount struct {
 	LastError string     `json:"last_error,omitempty"`
 	TriedAt   *time.Time `json:"tried_at,omitempty"`
 }
+
+// How a door verified the server an account was made on (MySQLAccount.TLS).
+const (
+	// TLSAny trusted any certificate.
+	TLSAny = "any"
+	// TLSUpstream verified as PAM_DB_UPSTREAM_CA / _TLS_VERIFY say.
+	TLSUpstream = "upstream"
+	// TLSSystemRoots verified against the system's roots.
+	TLSSystemRoots = "system-roots"
+	// TLSTargetCA verified against the target's own CA.
+	TLSTargetCA = "target-ca"
+)
 
 // MySQLAccountStore records the accounts made per session and per call
 // (PAMv2's Phase 34). The record outlives its target and its credential on
