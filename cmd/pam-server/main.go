@@ -1400,7 +1400,22 @@ func run() error {
 	// Vault, it signs there and the process never holds it.
 	switch cfg.SSHCAProvider {
 	case "pkcs11":
-		signer, err := sshca.NewPKCS11Signer(cfg.SSHCAPKCS11Module, cfg.SSHCAPKCS11Pin, cfg.SSHCAPKCS11Token, cfg.SSHCAPKCS11KeyLabel)
+		// The key is found, or made, under the store's leader lock: two
+		// replicas starting together against one token make one key between
+		// them (FL, the review of 2026-12-16). The lock is tried, so the start
+		// asks again for up to a minute while another replica holds it.
+		const sshCAKeyLock = int64(0x70616d5f63616b) // "pam_cak"
+		lock := func(fn func() error) error {
+			for i := 0; i < 60; i++ {
+				ran, err := st.WithLeaderLock(ctx, sshCAKeyLock, func(context.Context) error { return fn() })
+				if err != nil || ran {
+					return err
+				}
+				time.Sleep(time.Second)
+			}
+			return errors.New("another replica held the SSH authority's key lock for a minute")
+		}
+		signer, err := sshca.NewPKCS11Signer(cfg.SSHCAPKCS11Module, cfg.SSHCAPKCS11Pin, cfg.SSHCAPKCS11Token, cfg.SSHCAPKCS11KeyLabel, lock)
 		if err != nil {
 			return fmt.Errorf("ssh ca (pkcs11): %w", err)
 		}

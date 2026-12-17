@@ -32,6 +32,8 @@ type PKCS11Signer struct {
 	pub     ssh.PublicKey
 	ec      *ecdsa.PublicKey
 	label   string
+	slot    uint
+	pin     string // to log in again after a reopen
 	// Made is true when the key did not exist and was made at this start.
 	Made bool
 	mu   sync.Mutex
@@ -41,7 +43,13 @@ type PKCS11Signer struct {
 // makes one in the token when there is none. A private key that can leave
 // the token (extractable, or not sensitive) is refused: a key that was ever
 // outside the token is not one that never left it.
-func NewPKCS11Signer(module, pin, tokenLabel, label string) (*PKCS11Signer, error) {
+//
+// lock, when set, holds the finding and the making against every other
+// replica (pam-server gives the store's leader lock): two that started
+// together against one token, each finding no key, each made one, and every
+// start after refused the label as ambiguous (FL, the review of 2026-12-16).
+// nil finds and makes unheld.
+func NewPKCS11Signer(module, pin, tokenLabel, label string, lock func(func() error) error) (*PKCS11Signer, error) {
 	if module == "" || label == "" {
 		return nil, errors.New("sshca: pkcs11 needs a module and a key label")
 	}
@@ -60,37 +68,92 @@ func NewPKCS11Signer(module, pin, tokenLabel, label string) (*PKCS11Signer, erro
 	if err != nil {
 		return fail(err)
 	}
-	session, err := ctx.OpenSession(slot, pkcs11.CKF_SERIAL_SESSION|pkcs11.CKF_RW_SESSION)
-	if err != nil {
-		return fail(fmt.Errorf("sshca: pkcs11 open session: %w", err))
+	s := &PKCS11Signer{ctx: ctx, slot: slot, pin: pin, label: label}
+	if err := s.open(); err != nil {
+		return fail(err)
 	}
-	if err := ctx.Login(session, pkcs11.CKU_USER, pin); err != nil && !pkcs11Is(err, pkcs11.CKR_USER_ALREADY_LOGGED_IN) {
-		ctx.CloseSession(session)
-		return fail(fmt.Errorf("sshca: pkcs11 login: %w", err))
-	}
-	s := &PKCS11Signer{ctx: ctx, session: session, label: label}
-	priv, privOK, err := s.find(pkcs11.CKO_PRIVATE_KEY)
-	if err == nil && !privOK {
-		err = s.generate()
-		if err == nil {
-			priv, privOK, err = s.find(pkcs11.CKO_PRIVATE_KEY)
+	findOrMake := func() error {
+		priv, ok, err := s.find(pkcs11.CKO_PRIVATE_KEY)
+		if err == nil && !ok {
+			if err = s.generate(); err == nil {
+				priv, ok, err = s.find(pkcs11.CKO_PRIVATE_KEY)
+			}
 		}
+		if err == nil && !ok {
+			err = fmt.Errorf("sshca: no private key labelled %q in the token", label)
+		}
+		s.priv = priv
+		return err
 	}
-	if err == nil && !privOK {
-		err = fmt.Errorf("sshca: no private key labelled %q in the token", label)
+	if lock != nil {
+		err = lock(findOrMake)
+	} else {
+		err = findOrMake()
 	}
 	if err == nil {
-		s.priv = priv
 		err = s.checkStaysInside()
 	}
 	if err == nil {
 		err = s.readPublic()
 	}
 	if err != nil {
-		ctx.CloseSession(session)
+		ctx.CloseSession(s.session)
 		return fail(err)
 	}
 	return s, nil
+}
+
+// open opens a session on the token's slot and logs in.
+func (s *PKCS11Signer) open() error {
+	session, err := s.ctx.OpenSession(s.slot, pkcs11.CKF_SERIAL_SESSION|pkcs11.CKF_RW_SESSION)
+	if err != nil {
+		return fmt.Errorf("sshca: pkcs11 open session: %w", err)
+	}
+	if err := s.ctx.Login(session, pkcs11.CKU_USER, s.pin); err != nil && !pkcs11Is(err, pkcs11.CKR_USER_ALREADY_LOGGED_IN) {
+		s.ctx.CloseSession(session)
+		return fmt.Errorf("sshca: pkcs11 login: %w", err)
+	}
+	s.session = session
+	return nil
+}
+
+// reopen opens a new session after the token dropped the one held (a token
+// restarted, a session that timed out), finds the key again and holds it to
+// the public key read at start: the authority does not change under a
+// reopen (FL, the review of 2026-12-16). Called with s.mu held.
+func (s *PKCS11Signer) reopen() error {
+	_ = s.ctx.CloseSession(s.session)
+	if err := s.open(); err != nil {
+		return err
+	}
+	priv, ok, err := s.find(pkcs11.CKO_PRIVATE_KEY)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("sshca: the key labelled %q is no longer in the token", s.label)
+	}
+	pub := s.pub
+	s.priv = priv
+	if err := s.readPublic(); err != nil {
+		return err
+	}
+	if string(s.pub.Marshal()) != string(pub.Marshal()) {
+		s.pub = pub
+		return fmt.Errorf("sshca: the key labelled %q is not the one this process started with", s.label)
+	}
+	return nil
+}
+
+// sessionLost reports a PKCS#11 error that a new session may cure.
+func sessionLost(err error) bool {
+	for _, code := range []uint{pkcs11.CKR_SESSION_HANDLE_INVALID, pkcs11.CKR_SESSION_CLOSED, pkcs11.CKR_USER_NOT_LOGGED_IN,
+		pkcs11.CKR_DEVICE_REMOVED, pkcs11.CKR_TOKEN_NOT_PRESENT, pkcs11.CKR_OBJECT_HANDLE_INVALID, pkcs11.CKR_KEY_HANDLE_INVALID} {
+		if pkcs11Is(err, code) {
+			return true
+		}
+	}
+	return false
 }
 
 // PublicKey is the authority's public key, read from the token.
@@ -102,10 +165,20 @@ func (s *PKCS11Signer) PublicKey() ssh.PublicKey { return s.pub }
 func (s *PKCS11Signer) Sign(_ io.Reader, data []byte) (*ssh.Signature, error) {
 	digest := sha256.Sum256(data)
 	s.mu.Lock()
-	err := s.ctx.SignInit(s.session, []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_ECDSA, nil)}, s.priv)
-	var raw []byte
-	if err == nil {
-		raw, err = s.ctx.Sign(s.session, digest[:])
+	sign := func() ([]byte, error) {
+		if err := s.ctx.SignInit(s.session, []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_ECDSA, nil)}, s.priv); err != nil {
+			return nil, err
+		}
+		return s.ctx.Sign(s.session, digest[:])
+	}
+	raw, err := sign()
+	if err != nil && sessionLost(err) {
+		// The token dropped the session: open another, once, and sign again.
+		if rerr := s.reopen(); rerr != nil {
+			err = rerr
+		} else {
+			raw, err = sign()
+		}
 	}
 	s.mu.Unlock()
 	if err != nil {

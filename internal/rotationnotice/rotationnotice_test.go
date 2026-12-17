@@ -21,13 +21,15 @@ func TestWhatAnAddressMustPass(t *testing.T) {
 	hosts := ParseHosts(" Hooks.Corp.Example , ci.corp.example:8443,, ")
 	for raw, ok := range map[string]bool{
 		"https://hooks.corp.example/rotated":                      true,
-		"https://HOOKS.corp.example:9443/rotated?x=1":             true, // a host named alone is any port
+		"https://HOOKS.corp.example:9443/rotated":                 true, // a host named alone is any port
 		"https://ci.corp.example:8443/hook":                       true,
 		"https://ci.corp.example/hook":                            false, // named with a port: that port
 		"https://ci.corp.example:443/hook":                        false,
 		"http://hooks.corp.example/rotated":                       false,
 		"https://user:pw@hooks.corp.example/rotated":              false,
 		"https://hooks.corp.example/rotated#frag":                 false,
+		"https://hooks.corp.example/rotated?token=s3cret":         false, // FO: a token there stands in the trail
+		"https://hooks.corp.example/rotated?":                     false,
 		"https://evil.example/rotated":                            false,
 		"https://hooks.corp.example.evil.example/":                false,
 		"https://169.254.169.254/latest/meta-data":                false,

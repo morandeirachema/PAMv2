@@ -39,13 +39,22 @@ import (
 // enter is said, as a file it cannot read is: a scan as an unprivileged
 // account sees nothing behind a closed /root, and says so.
 //
+// A file reached through a link (the file, its .ssh, or the home) is read
+// only once readlink -f says where it lands, and never in /proc, /sys or
+// /dev: a link there to a device or a kernel file (/proc/kmsg, which a read
+// as root also empties) held the scan until its timeout (FK, the review of
+// 2026-12-16). Such a file, and one whose link cannot be resolved, is said as
+// unreadable, with where it points.
+//
 // A target whose sshd reads keys from elsewhere (AuthorizedKeysFile, an
 // AuthorizedKeysCommand) is not read there; the admin guide says so.
 const Command = `while IFS=: read -r u _ uid _ _ h _; do ` +
 	`[ -n "$h" ] || continue; ` +
 	`if [ -d "$h" ] && ! [ -x "$h" ]; then printf '\n` + headerUnreadable + ` %s %s %s\n' "$u" "$uid" "$h"; continue; fi; ` +
 	`for f in "$h/.ssh/authorized_keys" "$h/.ssh/authorized_keys2"; do ` +
-	`if [ -f "$f" ] && [ -r "$f" ]; then printf '\n` + headerKeys + ` %s %s %s\n' "$u" "$uid" "$f"; sed 's/^/=/' "$f"; ` +
+	`r=$f; if [ -L "$f" ] || [ -L "$h/.ssh" ] || [ -L "$h" ]; then r=$(readlink -f "$f" 2>/dev/null) || r=; ` +
+	`case "$r" in ""|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*) if [ -e "$f" ]; then printf '\n` + headerUnreadable + ` %s %s %s -> %s\n' "$u" "$uid" "$f" "${r:-?}"; fi; continue;; esac; fi; ` +
+	`if [ -f "$r" ] && [ -r "$r" ]; then printf '\n` + headerKeys + ` %s %s %s\n' "$u" "$uid" "$f"; sed 's/^/=/' "$r"; ` +
 	`elif [ -e "$f" ] || { [ -d "$h/.ssh" ] && ! [ -x "$h/.ssh" ]; }; then printf '\n` + headerUnreadable + ` %s %s %s\n' "$u" "$uid" "$f"; fi; ` +
 	`done; done < /etc/passwd`
 

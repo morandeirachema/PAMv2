@@ -1961,13 +1961,16 @@ func (s *PGStore) UpdateUserGroups(ctx context.Context, id int64, change func([]
 		return nil, nil, err
 	}
 	defer tx.Rollback(ctx)
-	var username string
-	err = tx.QueryRow(ctx, `SELECT username, groups FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&username, &before)
+	var username, role string
+	err = tx.QueryRow(ctx, `SELECT username, groups, role FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&username, &before, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, store.ErrNotFound
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if want, ok := store.GroupsRoleGuard(ctx); ok && role != want {
+		return nil, nil, store.ErrConflict
 	}
 	after = groupsOrEmpty(change(slices.Clone(before)))
 	removed := []string{}

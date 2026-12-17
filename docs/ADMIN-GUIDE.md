@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.0.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.0.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -1971,9 +1971,10 @@ What it does not do:
 - **It reads what the login can read.** Scanning as an unprivileged account leaves other
   accounts' files and closed homes (a `/root` of mode 0700) unknown, and says so: scan with
   root or an account that can read every `~/.ssh`.
-- **It follows a link in a home as sshd does.** An `authorized_keys` that is a link to a
-  device or a `/proc` file is read like any file, and can hold the scan until its timeout
-  (open: FK in `docs/SECURITY-GAPS.md`).
+- **It follows a link in a home only where it lands safely.** An `authorized_keys` reached
+  through a link (the file, its `.ssh` or the home) is resolved first (`readlink -f`), and
+  nothing in `/proc`, `/sys` or `/dev` is read: such a file is an unreadable entry that says
+  where it points, as is a link the target cannot resolve.
 - **It reads the default files only.** An sshd that takes keys from elsewhere
   (`AuthorizedKeysFile`, an `AuthorizedKeysCommand`) is not read there.
 - **A fleet's scale is unproven.** It is proven against real OpenSSH targets in CI, not
@@ -2120,7 +2121,10 @@ PAM_SSH_CA_TRANSIT_KEY=pam-ssh-ca              # a Transit key of type ecdsa-p25
   operator's certificate (`POST /api/ca/ssh/sign`), and the revocation list, which
   names the authority. `GET /api/ca/ssh` publishes the provider's public key.
 - **`pkcs11`**: an ECDSA P-256 key, made in the token at the first start (sensitive,
-  not extractable, able only to sign), found by its label after that. A key under
+  not extractable, able only to sign), found by its label after that. Replicas that start
+  together make one key between them (it is found or made under the store's leader lock), and
+  a session the token drops (a restart, a timeout) is opened again at the next signature,
+  held to the same key. A key under
   that label the token would let out is refused at start. The token signs; the
   process holds a session and a handle.
 - **`vault-transit`**: the key's newest version is read at start and **pinned**: every
@@ -2507,7 +2511,9 @@ account and that a subscription covers.
 | `agent-broker` | the agent broker (its own `POST /agents/api/credentials/{id}/rotate`) |
 
 **What an address must pass before PAMv2 will call it.** The host is one of
-`PAM_ROTATION_NOTICE_HOSTS`; the scheme is `https`; the address holds no credentials; the
+`PAM_ROTATION_NOTICE_HOSTS`; the scheme is `https`; the address holds no credentials and no
+query string (a token there would stand in the trail: the notice is signed, and the receiver
+checks the signature); the
 receiver's certificate verifies (the system's authorities, or `PAM_ROTATION_NOTICE_CA`;
 there is no switch that turns verification off); and a redirect is not followed. It is
 asked when the subscription is made and again before every notice, so taking a host off
@@ -2896,7 +2902,9 @@ A member's `value` is the `id` PAMv2 gave that person on `/scim/v2/Users`.
   and with `PUT /api/users/{id}`.
 - **It cannot touch a privileged person.** As on `/scim/v2/Users`, a person whose role or
   profile is an administrator's, or carries `manage_users` or `unlimited_vault_access`, is not
-  the key's: it cannot add or remove one, and does not list one. A request that names one is
+  the key's, and here neither is a person a live sign-in of theirs makes one (a directory's role
+  map gives it at sign-in, and the row does not record it); a person whose role changes while a
+  request is made is refused with `409`, to be judged again: it cannot add or remove one, and does not list one. A request that names one is
   refused whole (`400`, `invalidValue`) and changes nobody. Their groups are an
   administrator's to set (below). If your provider's group holds one of your PAMv2
   administrators, exclude them from what the provider pushes: an administrator already
@@ -6943,6 +6951,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-17 | The four findings the review left open, fixed: a key file reached through a link into `/proc`, `/sys` or `/dev` is not read; a notice address holds no query string; a SCIM key for groups leaves a person a live sign-in makes privileged; PKCS#11 replicas make one key and reopen a dropped session. |
 | 2026-12-16 | The review of Phases 23 to 29: checkpoints (the newest is the highest row, a cut needs a verified anchor, the restore procedure, the trust anchor), the key scan (a vaulted key is managed on its own account, a foreign authority's line is reported, closed homes), MySQL (the commands that pass, `KILL`, the rotation's quoting and errors, the agents' read-only), SCIM PATCH paths, a delegate's own groups, the agents' console in `pam-server`, a Transit key that can leave Vault, a dead receiver. |
 | 2026-12-16 | PAMv2's Phase 29: *Database targets (MySQL)*, the gateway (`PAM_MYSQL_ADDR`), what it records and refuses, rotation and verification of a MySQL account, and what it has been run against; `mysql` in the table of protocols. |
 | 2026-12-16 | PAMv2's Phase 28: *Standing SSH keys*, a scan of each target's `authorized_keys` (`POST /api/targets/{id}/scan-ssh-keys`, `GET /api/standing-ssh-keys`, menu 52, `PAM_SSH_KEY_SCAN_INTERVAL_HOURS`) and its five findings. |

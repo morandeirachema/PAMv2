@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.0.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.0.
 
 **On this page**
 
@@ -28,16 +28,9 @@
 
 ## Open findings
 
-The review of 2026-12-16 left four, each low; every other finding it made is fixed (below,
-[The review of Phases 23 to 29](#the-review-of-phases-23-to-29-2026-12-16)). The five open after
-the audit of 2026-12-12 (DM, DN, EB, EE, EF) were closed by [Phase 14](../ROADMAP.md).
-
-| # | Finding | What closing it takes |
-|---|---|---|
-| FK | The key scan reads an `authorized_keys` that is a link, as sshd does: a link to a device or a `/proc` file (`/proc/kmsg`, a FIFO) holds the scan until its timeout, and as root reading `/proc/kmsg` consumes kernel log lines. It needs an account that can write its own `~/.ssh` | Read a file only when it resolves to a regular file outside `/proc`, `/sys` and `/dev`, which needs `readlink -f` on the target, and say the others |
-| FL | Two replicas that start together against one PKCS#11 token with no key under the label both make one; every start after refuses the label as ambiguous until one is deleted by hand. A session is not reopened after the token restarts | Make the key under a lock (the leader lock the workers use), and reopen the session on `CKR_SESSION_HANDLE_INVALID` |
-| FM | A SCIM key for groups refuses a privileged person by the row's stored role: a row of role `user` whom the directory maps to an administrator at sign-in is still the key's to change, and the check is made before the row is locked | Refuse a row whose stored sign-in groups map to a privileged role too, and decide again inside the change, under the lock |
-| FO | A notice receiver's address may carry a token in its query string, which then stands in the trail (`rotation.subscription_create url:`) and in a notice's last error | Refuse a query string at subscription, or keep it sealed beside the secret and out of every row |
+None. The four the review of 2026-12-16 left open (FK, FL, FM, FO) were closed on 2026-12-17,
+each with a test that fails without its fix; they are in the
+[index of fixed findings](#fixed-findings) below. FN is a choice, written up with the review.
 
 ## Accepted trade-offs
 
@@ -129,7 +122,8 @@ After Phase 29, before a release: the code of Phases 23 to 29, read by four revi
 area, each told the area and the invariants it claims and not what to expect, each proving what
 it could with a test run beside the repository. Every finding was read again against the code
 before it was fixed, and every fix is held by a test that fails on the code before it. Thirty
-fixed (EG to FJ below), four open (FK to FO above; FN is a choice, below).
+fixed (EG to FJ below); the four it left open (FK, FL, FM, FO) were fixed the next day; FN is a
+choice, below.
 
 | Read | How | Found |
 |---|---|---|
@@ -264,7 +258,7 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-197 findings, one line each, grouped by the review that found them. Each was closed with a
+201 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
@@ -303,6 +297,10 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 | FH | The agent broker's console changed an administrator's groups without the server's change, leaving open what it took out of reach | fixed (`Options.ServerGroups` in `pam-server`; `TestInPamServerTheServerChangesTheGroups`) |
 | FI | A change of groups recorded itself and ended sessions on the request's context, which a caller hanging up cancelled | fixed (`context.WithoutCancel` after the commit) |
 | FJ | A dead notice receiver cost a timeout for each of its due notices, ahead of every other subscriber's | fixed (tried once a pass; `TestADeadReceiverCostsOneTry`) |
+| FK | The key scan read an `authorized_keys` that is a link wherever it pointed: a link into `/proc` (which reports itself as a regular file; `/proc/kmsg` would hold the scan and, read as root, be emptied) | fixed (2026-12-17: a link is resolved first and nothing in `/proc`, `/sys` or `/dev` is read, said as unreadable with where it points; `TestTheCommandInARealShell`) |
+| FL | Two replicas starting together against one PKCS#11 token each made a key, after which every start refused the label; a session the token dropped was never opened again | fixed (2026-12-17: found or made under the store's leader lock; a dropped session reopened once and held to the same key; `TestTwoReplicasMakeOneKey`, `TestADroppedSessionIsOpenedAgain`) |
+| FM | A SCIM key for groups judged a person by the row's stored role only, and before the row was held: a person the directory signs in as an administrator, or one promoted meanwhile, was still the key's | fixed (2026-12-17: the roles of the person's live sign-ins count too, on the groups path only, and each change is held to the role it was judged by, `store.WithGroupsRoleGuard`; `TestAKeyForGroupsLeavesWhoSignsInPrivileged`, both stores' contract) |
+| FO | A notice receiver's address could carry a token in its query, which then stood in the trail and in a notice's last error | fixed (2026-12-17: an address with a query is refused; `TestWhatAnAddressMustPass`) |
 
 <a id="tier-1--authorization--audit-integrity-fixed"></a>
 **Tier 1**
@@ -612,6 +610,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | The four findings the review left open, fixed: FK, FL, FM, FO. No finding is open. |
 | 2026-12-16 | The review of Phases 23 to 29: thirty findings fixed (EG to FJ), four open and low (FK, FL, FM, FO), one a choice (FN). |
 | 2026-12-16 | Deferred capabilities: MySQL sessions shipped (PAMv2's Phase 29); Oracle stays deferred. No finding opened. |
 | 2026-12-16 | Deferred capabilities: an SSH certificate authority whose key stays in an HSM or in Vault shipped (PAMv2's Phase 27). No finding opened. |

@@ -64,6 +64,43 @@ func (s *Server) scimManages(ctx context.Context, u *store.User) bool {
 	return err == nil && !prin.IsAdmin() && !prin.Can(auth.CapManageUsers) && !prin.Can(auth.CapUnlimitedVaultAccess)
 }
 
+// errRoleChanged is a member whose role changed between the request's check
+// and the change: the request is refused, and asked again it is judged anew.
+var errRoleChanged = errors.New("a member's role changed while the request was made: send it again")
+
+// scimGroupsManages is scimManages for the groups a key may change (FM, the
+// review of 2026-12-16): a person is privileged by their row's role, and
+// also by the role a live sign-in of theirs carries, which a directory gives
+// at sign-in and the row does not record. Only here: /scim/v2/Users keeps
+// the row's role, so that a provider can still deprovision a person its
+// directory makes an administrator.
+func (s *Server) scimGroupsManages(ctx context.Context, u *store.User) bool {
+	if !s.scimManages(ctx, u) {
+		return false
+	}
+	logins, err := s.store.ListSessions(ctx)
+	if err != nil {
+		return false // cannot tell: not the key's
+	}
+	name := auth.CanonicalName(u.Username)
+	for _, l := range logins {
+		if auth.CanonicalName(l.Username) != name {
+			continue
+		}
+		for _, role := range append([]string{l.Role}, strings.Split(l.Roles, ",")...) {
+			role = strings.TrimSpace(role)
+			if role == "" {
+				continue
+			}
+			caps, err := s.capsForGrant(ctx, role)
+			if err != nil || caps[auth.CapManageUsers] || caps[auth.CapUnlimitedVaultAccess] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // scimTypedError is scimWriteError with RFC 7644's scimType, which a provider
 // reads to tell a value it should correct from a failure it should retry.
 func scimTypedError(w http.ResponseWriter, status int, scimType, detail string) {
@@ -100,7 +137,7 @@ func (s *Server) scimMembers(ctx context.Context, g *store.ScimGroup) ([]store.U
 	}
 	out := rows[:0]
 	for i := range rows {
-		if s.scimManages(ctx, &rows[i]) {
+		if s.scimGroupsManages(ctx, &rows[i]) {
 			out = append(out, rows[i])
 		}
 	}
@@ -287,7 +324,7 @@ func (s *Server) scimMemberUser(ctx context.Context, m scimMemberIn) (*store.Use
 		return nil, err
 	}
 	// A group is of people, and the key manages only unprivileged ones.
-	if !groupsHolder(u) || !s.scimManages(ctx, u) {
+	if !groupsHolder(u) || !s.scimGroupsManages(ctx, u) {
 		return nil, errScimMember{m.Value}
 	}
 	return u, nil
@@ -332,7 +369,7 @@ func (s *Server) scimRemoval(ctx context.Context, g *store.ScimGroup, m scimMemb
 	if !slices.Contains(u.Groups, g.Name) {
 		return nil, nil
 	}
-	if !s.scimManages(ctx, u) {
+	if !s.scimGroupsManages(ctx, u) {
 		return nil, errScimMember{m.Value}
 	}
 	return u, nil
@@ -546,16 +583,21 @@ func (s *Server) applyScimGroupPlan(ctx context.Context, key *store.ScimKey, g *
 		g.DisplayName, g.ExternalID = display, external
 	}
 	actor := "scim:" + key.Name
+	// Each change holds the row to the role it was judged by: a person made
+	// privileged since is not the key's (FM, the review of 2026-12-16).
+	guarded := func(u *store.User) context.Context { return store.WithGroupsRoleGuard(ctx, u.Role) }
 	for _, id := range sortedIDs(plan.remove) {
-		if _, _, err := s.changeGroups(ctx, actor, plan.remove[id], func(cur []string) []string {
+		if _, _, err := s.changeGroups(guarded(plan.remove[id]), actor, plan.remove[id], func(cur []string) []string {
 			return slices.DeleteFunc(cur, func(x string) bool { return x == g.Name })
-		}); err != nil && !errors.Is(err, store.ErrNotFound) {
+		}); errors.Is(err, store.ErrConflict) {
+			return http.StatusConflict, "", errRoleChanged
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return http.StatusInternalServerError, "", err
 		}
 	}
 	for _, id := range sortedIDs(plan.add) {
 		tooMany := false
-		_, _, err := s.changeGroups(ctx, actor, plan.add[id], func(cur []string) []string {
+		_, _, err := s.changeGroups(guarded(plan.add[id]), actor, plan.add[id], func(cur []string) []string {
 			if slices.Contains(cur, g.Name) {
 				return cur
 			}
@@ -567,6 +609,9 @@ func (s *Server) applyScimGroupPlan(ctx context.Context, key *store.ScimKey, g *
 		})
 		if errors.Is(err, store.ErrNotFound) {
 			continue // deleted since the plan was read
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return http.StatusConflict, "", errRoleChanged
 		}
 		if err != nil {
 			return http.StatusInternalServerError, "", err

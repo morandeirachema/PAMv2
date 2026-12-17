@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
@@ -165,25 +166,84 @@ func TestTheCommandInARealShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "closed"), 0o700) })
+	// FK: a key file that is a link into /dev or /proc is said and not read:
+	// a /proc file reports itself as a regular file, and /proc/kmsg would
+	// hold the scan (and, read as root, be emptied). One that links to an
+	// ordinary file elsewhere is read, as sshd reads it. /proc is Linux's:
+	// where there is none, the /dev case stands for it.
+	procLink := false
+	if _, err := os.Stat("/proc/self/status"); err == nil {
+		procLink = true
+		if err := os.MkdirAll(filepath.Join(dir, "proclink", ".ssh"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("/proc/self/status", filepath.Join(dir, "proclink", ".ssh", "authorized_keys")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range []string{"devlink", "filelink"} {
+		if err := os.MkdirAll(filepath.Join(dir, h, ".ssh"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/dev/zero", filepath.Join(dir, "devlink", ".ssh", "authorized_keys")); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(dir, "keys-kept-elsewhere")
+	if err := os.WriteFile(elsewhere, []byte(l2+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(dir, "filelink", ".ssh", "authorized_keys")); err != nil {
+		t.Fatal(err)
+	}
 	passwd := filepath.Join(dir, "passwd")
 	body := "root:x:0:0:root:" + filepath.Join(dir, "root") + ":/bin/sh\n" +
 		"locked:x:1001:1001::" + filepath.Join(dir, "locked") + ":/bin/sh\n" +
 		"nobody:x:65534:65534::" + filepath.Join(dir, "absent") + ":/usr/sbin/nologin\n" +
 		"homeless:x:1002:1002:::/bin/sh\n" +
-		"closed:x:1003:1003::" + filepath.Join(dir, "closed") + ":/bin/sh\n"
+		"closed:x:1003:1003::" + filepath.Join(dir, "closed") + ":/bin/sh\n" +
+		"devlink:x:1004:1004::" + filepath.Join(dir, "devlink") + ":/bin/sh\n" +
+		"filelink:x:1005:1005::" + filepath.Join(dir, "filelink") + ":/bin/sh\n"
+	if procLink {
+		body += "proclink:x:1006:1006::" + filepath.Join(dir, "proclink") + ":/bin/sh\n"
+	}
 	if err := os.WriteFile(passwd, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("/bin/sh", "-c", strings.Replace(Command, "/etc/passwd", passwd, 1)).CombinedOutput()
+	cmd := exec.Command("/bin/sh", "-c", strings.Replace(Command, "/etc/passwd", passwd, 1))
+	done := make(chan struct{})
+	var out []byte
+	var err error
+	go func() { out, err = cmd.CombinedOutput(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("the command hung: a link to a device was read")
+	}
 	if err != nil {
 		t.Fatalf("the command in sh: %v\n%s", err, out)
 	}
 	r := Parse(string(out))
-	if len(r.Keys) != 2 || r.Keys[0].Fingerprint != fp1 || !r.Keys[0].Privileged || r.Keys[1].Fingerprint != fp2 || !r.Keys[1].From ||
-		!strings.HasSuffix(r.Keys[1].File, "authorized_keys2") {
+	if len(r.Keys) != 3 || r.Keys[0].Fingerprint != fp1 || !r.Keys[0].Privileged || r.Keys[1].Fingerprint != fp2 || !r.Keys[1].From ||
+		!strings.HasSuffix(r.Keys[1].File, "authorized_keys2") || r.Keys[2].Account != "filelink" || r.Keys[2].Fingerprint != fp2 {
 		t.Fatalf("keys: %+v\n%s", r.Keys, out)
 	}
-	if len(r.Unreadable) != 3 || r.Unreadable[0].Account != "locked" || r.Unreadable[2].Account != "closed" || r.Bad != 0 {
+	var devlink *Unreadable
+	for i := range r.Unreadable {
+		if r.Unreadable[i].Account == "devlink" {
+			devlink = &r.Unreadable[i]
+		}
+	}
+	want := 4
+	if procLink {
+		want = 5
+		if last := r.Unreadable[len(r.Unreadable)-1]; last.Account != "proclink" || !strings.Contains(last.File, "-> /proc/") {
+			t.Fatalf("a link into /proc: %+v\n%s", r.Unreadable, out)
+		}
+	}
+	if len(r.Unreadable) != want || r.Unreadable[0].Account != "locked" || r.Unreadable[2].Account != "closed" || r.Bad != 0 ||
+		devlink == nil || !strings.HasSuffix(devlink.File, "-> /dev/zero") {
 		t.Fatalf("unreadable: %+v bad %d\n%s", r.Unreadable, r.Bad, out)
 	}
 }

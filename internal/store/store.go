@@ -2419,6 +2419,9 @@ type UserStore interface {
 	// the next request, whatever last asserted it. It returns the row's groups
 	// before and after; ErrNotFound if absent. The caller gives names in their
 	// one spelling (auth.CanonicalGroups).
+	// With WithGroupsRoleGuard on ctx, the row's role is compared under the
+	// same hold, and a row whose role is no longer the one named is not
+	// changed (ErrConflict).
 	UpdateUserGroups(ctx context.Context, id int64, change func(current []string) []string) (before, after []string, err error)
 	// ListUsersInGroup returns the users whose row holds group (User.Groups;
 	// what a sign-in asserted is not membership a provider gave), by ID.
