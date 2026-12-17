@@ -1665,6 +1665,7 @@ func run() error {
 		PersonalTokenMaxDays:    cfg.PersonalTokenMaxDays,
 		LoginTTL:                time.Duration(cfg.LoginTTLHours) * time.Hour,
 		MFARescueFourEyes:       cfg.MFARescueFourEyes,
+		SSHKeyRemoval:           cfg.SSHKeyRemoval,
 		MFARememberWindow:       time.Duration(cfg.MFARememberMin) * time.Minute,
 		CheckoutMaxExtend:       cfg.CheckoutMaxExtend,
 		AllowedProtocols:        splitAndTrim(cfg.AllowedProtocols),

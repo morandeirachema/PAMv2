@@ -2,6 +2,8 @@ package pgstore
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -74,4 +76,106 @@ func (s *PGStore) ListDiscoveredSSHKeys(ctx context.Context, targetID int64) ([]
 			&k.Comment, &k.From, &k.Command, &k.CertAuthority, &k.Managed)
 		return k, err
 	})
+}
+
+const sshKeyRemovalCols = `r.id, r.target_id, t.name, r.account, r.file, r.fingerprint, r.reason, r.requested_by, r.requested_at,
+	r.decided_by, r.decided_at, r.state, r.result, r.finished_at`
+
+func scanSSHKeyRemoval(row pgx.Row) (store.SSHKeyRemoval, error) {
+	var r store.SSHKeyRemoval
+	err := row.Scan(&r.ID, &r.TargetID, &r.Target, &r.Account, &r.File, &r.Fingerprint, &r.Reason, &r.RequestedBy, &r.RequestedAt,
+		&r.DecidedBy, &r.DecidedAt, &r.State, &r.Result, &r.FinishedAt)
+	return r, err
+}
+
+// CreateSSHKeyRemoval inserts a pending removal; the open index makes a
+// second open removal of the same key from the same file ErrConflict.
+func (s *PGStore) CreateSSHKeyRemoval(ctx context.Context, r *store.SSHKeyRemoval) error {
+	err := s.pool.QueryRow(ctx, `WITH r AS (
+		INSERT INTO ssh_key_removals (target_id, account, file, fingerprint, reason, requested_by)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, requested_at, target_id)
+		SELECT r.id, r.requested_at, t.name FROM r JOIN targets t ON t.id = r.target_id`,
+		r.TargetID, r.Account, r.File, r.Fingerprint, r.Reason, r.RequestedBy).Scan(&r.ID, &r.RequestedAt, &r.Target)
+	switch pgCode(err) {
+	case pgForeignKeyViolation:
+		return store.ErrNotFound
+	case pgUniqueViolation:
+		return store.ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	r.State, r.DecidedBy, r.DecidedAt, r.Result, r.FinishedAt = store.SSHKeyRemovalPending, "", nil, "", nil
+	return nil
+}
+
+// GetSSHKeyRemoval returns one removal.
+func (s *PGStore) GetSSHKeyRemoval(ctx context.Context, id int64) (*store.SSHKeyRemoval, error) {
+	r, err := scanSSHKeyRemoval(s.pool.QueryRow(ctx, `SELECT `+sshKeyRemovalCols+`
+		FROM ssh_key_removals r JOIN targets t ON t.id = r.target_id WHERE r.id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, store.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// ListSSHKeyRemovals returns every removal, newest first.
+func (s *PGStore) ListSSHKeyRemovals(ctx context.Context) ([]store.SSHKeyRemoval, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+sshKeyRemovalCols+`
+		FROM ssh_key_removals r JOIN targets t ON t.id = r.target_id ORDER BY r.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.SSHKeyRemoval, error) { return scanSSHKeyRemoval(row) })
+}
+
+// DecideSSHKeyRemoval approves or refuses a pending removal, in one
+// conditional update.
+func (s *PGStore) DecideSSHKeyRemoval(ctx context.Context, id int64, decider string, approve bool, now time.Time) error {
+	state := store.SSHKeyRemovalRefused
+	if approve {
+		state = store.SSHKeyRemovalApproved
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE ssh_key_removals SET state = $2, decided_by = $3, decided_at = $4
+		WHERE id = $1 AND state = 'pending'`, id, state, decider, now.UTC())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return s.sshKeyRemovalMissing(ctx, id)
+	}
+	return nil
+}
+
+// FinishSSHKeyRemoval records what an approved removal did.
+func (s *PGStore) FinishSSHKeyRemoval(ctx context.Context, id int64, state, result string, now time.Time) error {
+	if state != store.SSHKeyRemovalRemoved && state != store.SSHKeyRemovalFailed {
+		return store.ErrConflict
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE ssh_key_removals SET state = $2, result = $3, finished_at = $4
+		WHERE id = $1 AND state = 'approved'`, id, state, result, now.UTC())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return s.sshKeyRemovalMissing(ctx, id)
+	}
+	return nil
+}
+
+// sshKeyRemovalMissing is ErrNotFound for a removal that is not there and
+// ErrConflict for one in another state.
+func (s *PGStore) sshKeyRemovalMissing(ctx context.Context, id int64) error {
+	var one int
+	err := s.pool.QueryRow(ctx, `SELECT 1 FROM ssh_key_removals WHERE id = $1`, id).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return store.ErrConflict
 }

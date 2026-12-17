@@ -3289,6 +3289,7 @@ type Store interface {
 	SSHKeyStore
 	DirectoryGroupStore
 	MySQLAccountStore
+	SSHKeyRemovalStore
 	SessionIndexStore
 	TargetStore
 	CredentialStore

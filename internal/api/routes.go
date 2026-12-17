@@ -112,6 +112,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/standing-ssh-keys", s.authz(auth.CapReadAudit, s.listSSHKeys))
 	// A web session (PAMv2's Phase 30): a link to the web session listener.
 	s.mux.Handle("POST /api/web-token", s.authz(auth.CapConnect, s.webToken))
+	// PAMv2's Phase 35: a standing key removed on a finding, four eyes always.
+	s.mux.Handle("POST /api/standing-ssh-keys/{id}/removal", s.authz(auth.CapManageTargets, s.requestSSHKeyRemoval))
+	s.mux.Handle("GET /api/ssh-key-removals", s.authz(auth.CapManageTargets, s.listSSHKeyRemovals))
+	s.mux.Handle("POST /api/ssh-key-removals/{id}/approve", s.authz(auth.CapManageTargets, s.approveSSHKeyRemoval))
+	s.mux.Handle("POST /api/ssh-key-removals/{id}/refuse", s.authz(auth.CapManageTargets, s.refuseSSHKeyRemoval))
 
 	// Safes (Phase 17): named containers grouping targets with delegated members.
 	// Membership management is open to inventory readers so a delegated can_manage
