@@ -106,10 +106,12 @@ func TestAStoreIsReadAsADirectoryIs(t *testing.T) {
 		t.Fatalf("a name with two different versions verified: %v %v\n%s", ok, err, out.String())
 	}
 
-	// A store that does not answer for the newest fails the read.
+	// An object that cannot be read is passed over and named, never a refusal
+	// of the check: the newest that can be read is the answer.
 	s.failing = second
-	if _, _, _, err := NewestIn(ctx, s, keys); err == nil || !strings.Contains(err.Error(), "did not answer") {
-		t.Fatalf("an unreadable newest: %v", err)
+	if e, ok, passed, err := NewestIn(ctx, s, keys); err != nil || !ok || e.File.Head.LastID != es[0].File.Head.LastID ||
+		!strings.Contains(strings.Join(passed, " "), second+" (could not be read") {
+		t.Fatalf("an unreadable newest: %+v %v %v %v", e.Name, ok, passed, err)
 	}
 	// ... and offline it is a failure named, not a crash.
 	out.Reset()

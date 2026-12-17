@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,7 +18,9 @@ import (
 // each time, and one that still fails, or that cannot be tried again, is said
 // through OnFail (the trail's recording.bucket_failed, and an alert). The
 // local file stays where it is either way: retention removes it only once the
-// bucket holds it.
+// bucket holds it, and the server's sweep (api.RunRecordingSweep) sends at
+// start and on a schedule what the keeper did not, so the queue living in
+// memory loses nothing a restart or a long outage would.
 type Keeper struct {
 	b     *Bucket
 	log   *slog.Logger
@@ -30,6 +33,8 @@ type Keeper struct {
 
 	mu     sync.Mutex
 	onFail func(ctx context.Context, name, sum string, err error)
+	// waiting counts the tries scheduled for later and not yet queued.
+	waiting atomic.Int64
 }
 
 type keepJob struct {
@@ -77,6 +82,10 @@ func (k *Keeper) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			left := int64(len(k.queue)) + k.waiting.Load()
+			if left > 0 {
+				k.log.Warn("recordings not yet sent to the evidence bucket at shutdown; the sweep sends them at the next start", "count", left)
+			}
 			return
 		case j := <-k.queue:
 			k.send(ctx, j)
@@ -107,7 +116,11 @@ func (k *Keeper) send(ctx context.Context, j keepJob) {
 		wait = k.maxWait
 	}
 	k.log.Warn("a recording did not reach the evidence bucket; trying again", "file", name, "try", j.tries, "in", wait.String(), "err", err)
-	time.AfterFunc(wait, func() { k.enqueue(j) })
+	k.waiting.Add(1)
+	time.AfterFunc(wait, func() {
+		k.waiting.Add(-1)
+		k.enqueue(j)
+	})
 }
 
 // refused reports a bucket's answer that trying again will not change: a 4xx

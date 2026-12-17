@@ -223,6 +223,7 @@ data:
   # PAM_EVIDENCE_S3_STORE: "checkpoints,archive,recordings"
   # PAM_EVIDENCE_S3_ENDPOINT: "https://s3.eu-west-1.amazonaws.com"
   # PAM_EVIDENCE_S3_REGION: "eu-west-1"
+  # PAM_EVIDENCE_S3_ALLOW_HTTP: "false"   # true only for an http store on loopback or a test's
   # PAM_EVIDENCE_S3_PREFIX: "pam/prod"
 
   # --- Audit → SIEM forwarding ---------------------------------------------

@@ -57,6 +57,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"one evidence key of two", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ACCESS_KEY": "AKIA"}, "the access key and the secret key are set together"},
 		{"an evidence endpoint with a path", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ENDPOINT": "https://minio:9000/pam"}, "PAM_EVIDENCE_S3_*: endpoint"},
 		{"checkpoints in the bucket, interval", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN": "0"}, "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN"},
+		{"an evidence endpoint over http", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ENDPOINT": "http://minio:9000"}, "PAM_EVIDENCE_S3_ALLOW_HTTP=true"},
+		{"a lock shorter than the recordings' retention", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_RECORDING_RETENTION_DAYS": "90"}, "is shorter than PAM_RECORDING_RETENTION_DAYS"},
 		{"an evidence bucket on AWS, air-gapped", map[string]string{"PAM_OT_AIRGAP": "true", "PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30"}, "PAM_EVIDENCE_S3_BUCKET with no PAM_EVIDENCE_S3_ENDPOINT is AWS S3"},
 		{"an evidence endpoint not allowed, air-gapped", map[string]string{"PAM_OT_AIRGAP": "true", "PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ENDPOINT": "https://minio.ot.local"}, "add PAM_EVIDENCE_S3_ENDPOINT to PAM_OT_AIRGAP_ALLOW"},
 	}
@@ -113,6 +115,7 @@ func TestLoadAcceptsRichValidConfig(t *testing.T) {
 		"PAM_SSH_CERT_TTL_MIN":           "15",
 		"PAM_EVIDENCE_S3_BUCKET":         "pam-evidence",
 		"PAM_EVIDENCE_S3_ENDPOINT":       "http://minio:9000",
+		"PAM_EVIDENCE_S3_ALLOW_HTTP":     "true",
 		"PAM_EVIDENCE_S3_PREFIX":         "pam/prod",
 		"PAM_EVIDENCE_S3_ACCESS_KEY":     "pam-writer",
 		"PAM_EVIDENCE_S3_SECRET_KEY":     "pam-writer-secret-0123456789",

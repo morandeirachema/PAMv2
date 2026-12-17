@@ -465,6 +465,9 @@ type Config struct {
 	EvidenceS3SecretKey  string
 	EvidenceS3RetainDays int
 	EvidenceS3Store      string
+	// EvidenceS3AllowHTTP accepts an http:// endpoint: refused otherwise,
+	// since local evidence is removed on the bucket's answer.
+	EvidenceS3AllowHTTP bool
 	// Rotation notices (PAMv2's Phase 26). RotationNoticeHosts names the
 	// hosts ("host", or "host:port") a notice may be sent to: set, an
 	// administrator may subscribe an https address on one of them to the
@@ -1026,6 +1029,7 @@ func Load() (*Config, error) {
 		EvidenceS3SecretKey:        os.Getenv("PAM_EVIDENCE_S3_SECRET_KEY"),
 		EvidenceS3RetainDays:       integer("PAM_EVIDENCE_S3_RETAIN_DAYS", 0),
 		EvidenceS3Store:            os.Getenv("PAM_EVIDENCE_S3_STORE"),
+		EvidenceS3AllowHTTP:        boolean("PAM_EVIDENCE_S3_ALLOW_HTTP", false),
 		RequireDBClientTLS:         boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
 		DBUpstreamCA:               os.Getenv("PAM_DB_UPSTREAM_CA"),
 		DBUpstreamTLSVerify:        boolean("PAM_DB_UPSTREAM_TLS_VERIFY", false),
@@ -1956,7 +1960,7 @@ func (c *Config) EvidenceConfig() worm.Config {
 	kinds, _ := worm.ParseKinds(c.EvidenceS3Store)
 	return worm.Config{Endpoint: c.EvidenceS3Endpoint, Bucket: c.EvidenceS3Bucket, Region: c.EvidenceS3Region,
 		Prefix: c.EvidenceS3Prefix, AccessKey: c.EvidenceS3AccessKey, SecretKey: c.EvidenceS3SecretKey,
-		RetainDays: c.EvidenceS3RetainDays, Keep: kinds}
+		RetainDays: c.EvidenceS3RetainDays, Keep: kinds, AllowHTTP: c.EvidenceS3AllowHTTP}
 }
 
 // EvidenceKeeps reports whether the evidence bucket is set and keeps kind k.
@@ -1988,6 +1992,9 @@ func validateEvidence(cfg *Config) []string {
 				return []string{name + " needs PAM_EVIDENCE_S3_BUCKET, the bucket with Object Lock the evidence is written to"}
 			}
 		}
+		if cfg.EvidenceS3AllowHTTP {
+			return []string{"PAM_EVIDENCE_S3_ALLOW_HTTP needs PAM_EVIDENCE_S3_BUCKET, the bucket with Object Lock the evidence is written to"}
+		}
 		if cfg.EvidenceS3RetainDays != 0 {
 			return []string{"PAM_EVIDENCE_S3_RETAIN_DAYS needs PAM_EVIDENCE_S3_BUCKET, the bucket with Object Lock the evidence is written to"}
 		}
@@ -2001,6 +2008,12 @@ func validateEvidence(cfg *Config) []string {
 	}
 	if _, err := worm.ParseKinds(cfg.EvidenceS3Store); err != nil {
 		errs = append(errs, "PAM_EVIDENCE_S3_STORE: "+err.Error())
+	}
+	// A recording is sent to the bucket as it closes and removed from disk by
+	// retention: the copy kept must still be locked when the other goes.
+	if cfg.EvidenceKeeps(worm.Recordings) && cfg.RecordingRetentionDays > 0 && cfg.EvidenceS3RetainDays > 0 &&
+		cfg.EvidenceS3RetainDays < cfg.RecordingRetentionDays {
+		errs = append(errs, fmt.Sprintf("PAM_EVIDENCE_S3_RETAIN_DAYS (%d) is shorter than PAM_RECORDING_RETENTION_DAYS (%d): a recording's lock in the bucket would end before its copy on disk is removed; lock it at least as long", cfg.EvidenceS3RetainDays, cfg.RecordingRetentionDays))
 	}
 	check := cfg.EvidenceConfig()
 	check.RetainDays = 1

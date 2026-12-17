@@ -1756,6 +1756,9 @@ func run() error {
 	if evidenceKeeper != nil {
 		evidenceKeeper.OnFail(handler.RecordingNotKept)
 		go evidenceKeeper.Run(ctx)
+		// What the keeper could not send, the sweep does: at start and every
+		// ten minutes, on one replica.
+		go handler.RunRecordingSweep(ctx, 10*time.Minute)
 	}
 	// Audit checkpoints (PAMv2's Phase 25): with no directory and no evidence
 	// bucket that keeps them (Phase 32), nothing.

@@ -31,7 +31,7 @@ func TestASessionRecordingLandsInTheBucket(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	b, err := worm.Open(ctx, worm.Config{Endpoint: s.URL, Bucket: "evidence", AccessKey: s.AccessKey, SecretKey: s.SecretKey,
-		RetainDays: 90, Keep: []worm.Kind{worm.Recordings}, HTTPClient: s.Client()})
+		RetainDays: 90, Keep: []worm.Kind{worm.Recordings}, HTTPClient: s.Client(), AllowHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -111,6 +111,15 @@ type Config struct {
 	RetainDays int
 	// Keep is the kinds of evidence this server writes there.
 	Keep []Kind
+	// AllowHTTP accepts an http:// endpoint (PAM_EVIDENCE_S3_ALLOW_HTTP): a
+	// store on loopback or a test's. Refused otherwise, because the server
+	// deletes local evidence on the bucket's word, and over plain http
+	// anyone on the path can give that word.
+	AllowHTTP bool
+	// Timeout bounds one call to the bucket (default 60 s; a file's upload
+	// gets ten times as long), so a bucket that never answers holds no pass,
+	// and no leader lock, for ever.
+	Timeout time.Duration
 	// HTTPClient and Now are for tests.
 	HTTPClient *http.Client
 	Now        func() time.Time
@@ -128,7 +137,14 @@ type Bucket struct {
 	signer   *v4.Signer
 	client   *http.Client
 	now      func() time.Time
+	timeout  time.Duration
+	// cache is the checkpoints listed so far (Checkpoints): each call lists
+	// only the keys after the last one it saw, and all of them again hourly.
+	cache checkpointCache
 }
+
+// DefaultTimeout bounds one call to the bucket.
+const DefaultTimeout = 60 * time.Second
 
 // bucketRE is an S3 bucket's name (the general-purpose rules).
 var bucketRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -170,6 +186,9 @@ func normalized(c Config) (*url.URL, string, string, error) {
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return nil, "", "", fmt.Errorf("endpoint %q is not an http or https address with nothing after its host", endpoint)
 	}
+	if u.Scheme == "http" && !c.AllowHTTP {
+		return nil, "", "", fmt.Errorf("endpoint %q is plain http: the server removes local evidence on the bucket's answer, which anyone on the path could give; use https, or set PAM_EVIDENCE_S3_ALLOW_HTTP=true for a store on loopback or a test's", endpoint)
+	}
 	u.Path = ""
 	prefix := c.Prefix
 	if !prefixRE.MatchString(prefix) || strings.HasPrefix(prefix, "/") || strings.Contains(prefix, "//") || strings.Contains(prefix, "..") {
@@ -195,7 +214,10 @@ func Open(ctx context.Context, c Config) (*Bucket, error) {
 	}
 	b := &Bucket{endpoint: u, bucket: c.Bucket, region: region, prefix: prefix,
 		retain: time.Duration(c.RetainDays) * 24 * time.Hour, keep: map[Kind]bool{},
-		signer: v4.NewSigner(), client: c.HTTPClient, now: c.Now}
+		signer: v4.NewSigner(), client: c.HTTPClient, now: c.Now, timeout: c.Timeout}
+	if b.timeout <= 0 {
+		b.timeout = DefaultTimeout
+	}
 	for _, k := range c.Keep {
 		b.keep[k] = true
 	}
@@ -217,6 +239,7 @@ func Open(ctx context.Context, c Config) (*Bucket, error) {
 	if b.client == nil {
 		t := http.DefaultTransport.(*http.Transport).Clone()
 		t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		t.ResponseHeaderTimeout = b.timeout
 		// A redirect is never followed: a signed request goes to the endpoint
 		// the operator named and nowhere else (S3 answers a wrong region with
 		// one, which is an error to fix in the settings).
@@ -318,6 +341,36 @@ func escape(s string, keepSlash bool) string {
 // do sends one signed request for key ("" for the bucket itself) and returns
 // the response. payload is the hex SHA-256 of body, which S3 checks.
 func (b *Bucket) do(ctx context.Context, method, key string, query url.Values, hdr http.Header, body io.ReadSeeker, size int64, payload string) (*http.Response, error) {
+	// Every call is bounded, its body's reading included: the deadline is
+	// cancelled when the body is closed.
+	limit := b.timeout
+	if size > 0 && body != nil {
+		limit = 10 * b.timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	resp, err := b.send(ctx, method, key, query, hdr, body, size, payload)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose ends a call's deadline when its body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
+}
+
+// send is do without the deadline.
+func (b *Bucket) send(ctx context.Context, method, key string, query url.Values, hdr http.Header, body io.ReadSeeker, size int64, payload string) (*http.Response, error) {
 	u := *b.endpoint
 	u.Path, u.RawPath = "/"+b.bucket, "/"+escape(b.bucket, false)
 	if key != "" {
@@ -453,19 +506,39 @@ func (b *Bucket) PutFile(ctx context.Context, key, path, want string) error {
 	return b.put(ctx, key, f, n, sum, md)
 }
 
+// held is what the bucket's newest version of a name is to a write.
+type held int
+
+const (
+	absent   held = iota // no version, or a delete marker
+	locked               // these bytes, locked in compliance mode past now
+	unlocked             // these bytes, with no lock that holds past now
+)
+
 // put is Put and PutFile: a name already held is looked at first, then the
 // write is made with If-None-Match, so that two replicas, or a pass that
-// stopped half way, never write one name twice.
+// stopped half way, never write one name twice. The same bytes held with no
+// lock that runs past now (a lock that has expired, or an object somebody
+// put without one) are written again as a new, locked version: what the
+// caller removes locally on this answer must still be locked in the bucket.
+// A write is believed only when the bucket then says it holds those bytes,
+// locked: a store that ignored the lock is not taken at its 200.
 func (b *Bucket) put(ctx context.Context, key string, body io.ReadSeeker, size int64, sum, md []byte) error {
 	if b.retain <= 0 {
 		return errReadOnly
 	}
-	if held, err := b.holds(ctx, key, sum); err != nil || held {
+	state, err := b.holds(ctx, key, sum)
+	if err != nil {
 		return err
+	}
+	if state == locked {
+		return nil
 	}
 	hdr := http.Header{}
 	hdr.Set("Content-Type", "application/octet-stream")
-	hdr.Set("If-None-Match", "*")
+	if state == absent {
+		hdr.Set("If-None-Match", "*")
+	}
 	hdr.Set("X-Amz-Object-Lock-Mode", "COMPLIANCE")
 	hdr.Set("X-Amz-Object-Lock-Retain-Until-Date", b.RetainUntil().Format("2006-01-02T15:04:05.000Z"))
 	hdr.Set("X-Amz-Sdk-Checksum-Algorithm", "SHA256")
@@ -478,58 +551,62 @@ func (b *Bucket) put(ctx context.Context, key string, body io.ReadSeeker, size i
 		return fmt.Errorf("worm: put %s: %w", key, err)
 	}
 	switch resp.StatusCode {
-	case http.StatusOK:
+	case http.StatusOK, http.StatusPreconditionFailed, http.StatusConflict:
+		// Written, or written between the look and the write (by another
+		// replica, with the same bytes, or it is taken): either way the
+		// bucket is asked what it now holds.
 		resp.Body.Close()
-		return nil
-	case http.StatusPreconditionFailed, http.StatusConflict:
-		// Written between the look and the write: by another replica, with
-		// the same bytes, or it is taken.
-		resp.Body.Close()
-		held, err := b.holds(ctx, key, sum)
-		if err != nil {
-			return err
-		}
-		if !held {
-			return fmt.Errorf("%w: %s", ErrTaken, key)
-		}
-		return nil
+	default:
+		return answer("put "+key, resp)
 	}
-	return answer("put "+key, resp)
+	state, err = b.holds(ctx, key, sum)
+	if err != nil {
+		return err
+	}
+	if state != locked {
+		return fmt.Errorf("%w: %s was written and the bucket does not hold it locked past now", ErrNotLocked, key)
+	}
+	return nil
 }
 
-// holds reports whether the bucket's newest version of key holds the bytes
-// whose SHA-256 is sum: false when there is none, ErrTaken when it holds
-// others. The checksum the write stored answers; a store that keeps none is
-// read and hashed.
-func (b *Bucket) holds(ctx context.Context, key string, sum []byte) (bool, error) {
+// holds says what the bucket's newest version of key is to bytes whose
+// SHA-256 is sum: absent, locked or unlocked, or ErrTaken when it holds
+// other bytes. The checksum the write stored answers; a store that keeps
+// none is read and hashed. Locked is compliance mode with a retention date
+// after now, by this server's clock.
+func (b *Bucket) holds(ctx context.Context, key string, sum []byte) (held, error) {
 	hdr := http.Header{}
 	hdr.Set("X-Amz-Checksum-Mode", "ENABLED")
 	resp, err := b.do(ctx, http.MethodHead, key, nil, hdr, nil, 0, emptySHA256)
 	if err != nil {
-		return false, fmt.Errorf("worm: head %s: %w", key, err)
+		return absent, fmt.Errorf("worm: head %s: %w", key, err)
 	}
 	resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusNotFound:
-		return false, nil
+		return absent, nil
 	case http.StatusOK:
 	default:
-		return false, &Error{Op: "head " + key, Status: resp.StatusCode}
+		return absent, &Error{Op: "head " + key, Status: resp.StatusCode}
 	}
+	same := false
 	if cs := resp.Header.Get("X-Amz-Checksum-Sha256"); cs != "" {
-		if cs == base64.StdEncoding.EncodeToString(sum) {
-			return true, nil
+		same = cs == base64.StdEncoding.EncodeToString(sum)
+	} else {
+		got, err := b.digest(ctx, key)
+		if err != nil {
+			return absent, err
 		}
-		return false, fmt.Errorf("%w: %s", ErrTaken, key)
+		same = bytes.Equal(got, sum)
 	}
-	got, err := b.digest(ctx, key)
-	if err != nil {
-		return false, err
+	if !same {
+		return absent, fmt.Errorf("%w: %s", ErrTaken, key)
 	}
-	if bytes.Equal(got, sum) {
-		return true, nil
+	until, err := time.Parse(time.RFC3339, resp.Header.Get("X-Amz-Object-Lock-Retain-Until-Date"))
+	if resp.Header.Get("X-Amz-Object-Lock-Mode") != "COMPLIANCE" || err != nil || !until.After(b.now()) {
+		return unlocked, nil
 	}
-	return false, fmt.Errorf("%w: %s", ErrTaken, key)
+	return locked, nil
 }
 
 // digest is the SHA-256 of the newest version of key, read whole.
@@ -594,17 +671,24 @@ type Object struct {
 	Latest    bool
 }
 
-// maxListPages bounds a listing: a million versions at a thousand a page.
-const maxListPages = 1000
-
 // List lists every version of every object whose key starts with keyPrefix
 // (ListObjectVersions): a version a delete marker stands in front of is
 // listed too, so a marker someone placed hides nothing from this server.
 // Delete markers themselves are not objects, and are left out.
+//
+// It has no bound on pages: a bound would be a refusal anyone who can write
+// to the bucket could reach. Each call has its deadline (Timeout), and a
+// listing that does not move on is an error.
 func (b *Bucket) List(ctx context.Context, keyPrefix string) ([]Object, error) {
+	return b.ListAfter(ctx, keyPrefix, "")
+}
+
+// ListAfter is List of the keys after afterKey (S3's key-marker: every
+// version of the keys that sort after it).
+func (b *Bucket) ListAfter(ctx context.Context, keyPrefix, afterKey string) ([]Object, error) {
 	var out []Object
-	keyMarker, versionMarker := "", ""
-	for page := 0; page < maxListPages; page++ {
+	keyMarker, versionMarker := afterKey, ""
+	for {
 		q := url.Values{"versions": {""}, "prefix": {keyPrefix}, "max-keys": {"1000"}}
 		if keyMarker != "" {
 			q.Set("key-marker", keyMarker)
@@ -651,5 +735,4 @@ func (b *Bucket) List(ctx context.Context, keyPrefix string) ([]Object, error) {
 		}
 		keyMarker, versionMarker = res.NextKeyMarker, res.NextVersionIDMarker
 	}
-	return nil, fmt.Errorf("worm: the listing of %s is longer than %d pages", keyPrefix, maxListPages)
 }
