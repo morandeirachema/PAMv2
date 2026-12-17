@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–31 are shipped. Phases 32–35 are planned.**
+**Phases 0–32 are shipped. Phases 33–35 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1844,7 +1844,7 @@ target exists to remove.
   session's token found in the cluster's log, and an unbound or long TokenRequest by the minter
   refused by the example's admission policy.
 
-## Phase 32 — Evidence on write-once storage ⬜
+## Phase 32 — Evidence on write-once storage ✅
 
 From the admin guide's advice (*a WORM bucket*), which PAMv2 does not follow itself: checkpoints
 (Phase 25), the archive retention writes before it cuts (Phase 17) and sealed recordings are
@@ -1861,6 +1861,36 @@ written to a directory, and a directory is as safe as whoever can delete in it.
   back that verifies.
 - **Done when** a checkpoint, an archive and a recording each land in a locked bucket, and
   removing one before its date is refused by the bucket itself.
+- **Shipped (2026-12-18).** `PAM_EVIDENCE_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_PREFIX`,
+  `_ACCESS_KEY`, `_SECRET_KEY`, `_RETAIN_DAYS`, `_STORE`, `_ALLOW_HTTP`; `internal/worm` (the few
+  S3 calls PAMv2 makes, signed SigV4, path-style, with no call that removes; `Keeper`;
+  `worm/wormtest`, a bucket in process); `recording.bucket_failed`,
+  `audit.checkpoint_failed stage:bucket`. No migration. Decided here:
+  - **The start refuses a bucket that does not lock**: one whose Object Lock configuration is
+    not `Enabled`, that is not there, or that does not answer in 30 seconds.
+    `PAM_EVIDENCE_S3_RETAIN_DAYS` has no default, and may not be shorter than
+    `PAM_RECORDING_RETENTION_DAYS` when recordings go to the bucket.
+  - **Each object is written once** (`If-None-Match`), in compliance mode until now plus the
+    retention, with a SHA-256 the bucket checks; a write is believed only when the bucket then
+    holds it locked past now. Plain http is refused unless `PAM_EVIDENCE_S3_ALLOW_HTTP=true`.
+  - **The directories stay**: the bucket is written beside them, and the trail is held to the
+    newest checkpoint of both places, each read on its own, so one that cannot be read silences
+    neither the other nor the check. Retention cuts the trail behind the bucket's archive alone
+    and removes a local recording only once the bucket holds the same bytes; a sweep, leader-held,
+    sends what the keeper did not, and retention now sweeps at start.
+  - **Read back by the checks that read a directory**: the trail's check at start and at
+    `GET /api/audit/verify`, `-verify-checkpoints` and `-verify-export`, which take `s3://`
+    addresses and read a bucket's versions, which a delete marker cannot hide.
+  - Under `PAM_OT_AIRGAP` the endpoint must be allowed, and AWS S3 itself is refused.
+
+  For agents: none; no route lists or removes what is in the bucket. Held by
+  `TestEvidenceLandsInALockedBucket`, `TestASessionRecordingLandsInTheBucket`,
+  `TestTheStartRefusesABucketThatDoesNotLock`, `TestTheBucketCannotRemove`,
+  `TestOnlyALockedObjectIsKept`, `TestABucketThatCannotKeepPrunesNothing`,
+  `TestAPlaceThatCannotBeReadSilencesNoOther`, `TestTheSweepSendsWhatTheKeeperDidNot`,
+  `TestTheOfflineChecksReadTheBucket`, `TestAnUnsignedOrWronglySignedRequestIsRefused`, and in
+  CI's `real-software`, `evidence-worm.sh`: a real MinIO with Object Lock, which refuses the
+  delete itself.
 
 ## Phase 33 — Just-in-time directory groups ⬜
 
@@ -2058,6 +2088,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-17 | Phases 30 to 35 planned: web sessions to self-hosted consoles, Kubernetes exec sessions for people, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per session, a standing key removed on a finding. |
 | 2026-12-17 | Phase 30 shipped: web sessions to self-hosted consoles. |
 | 2026-12-17 | Phase 31 shipped: Kubernetes exec sessions for people. |
+| 2026-12-18 | Phase 32 shipped: evidence on write-once storage. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

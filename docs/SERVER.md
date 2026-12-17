@@ -878,9 +878,9 @@ signed head on a schedule, Phase 26 sends a signed notice when a secret rotates,
 keeps the SSH authority's key in an HSM or in Vault, Phase 28 finds the SSH keys standing
 on targets (Tier 4), [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sessions
 (Tier 3's connector breadth), and [Phase 30](../ROADMAP.md#after-phase-29) web sessions to
-self-hosted consoles (Tier 3's web session proxying, without SaaS), and Phase 31 shells in
-Kubernetes pods with a token made for the session. Phases 32 to 35 are planned: evidence on
-write-once storage, just-in-time directory groups, MySQL accounts made per
+self-hosted consoles (Tier 3's web session proxying, without SaaS), Phase 31 shells in
+Kubernetes pods with a token made for the session, and Phase 32 the evidence in an S3 bucket
+with Object Lock. Phases 33 to 35 are planned: just-in-time directory groups, MySQL accounts made per
 session, and a standing key removed on a finding. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is

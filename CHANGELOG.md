@@ -12,6 +12,20 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 32: evidence on write-once storage (2026-12-18)
+
+- **An S3 bucket with Object Lock** for the trail's checkpoints, the archive retention writes
+  before it cuts, and session recordings, with `PAM_EVIDENCE_S3_BUCKET`: each object written once
+  and locked in compliance mode for `PAM_EVIDENCE_S3_RETAIN_DAYS`, so nobody, the bucket's
+  administrators included, removes it before then.
+- **The start refuses a bucket that does not lock.** Off unless the bucket is named; the
+  directories go on being written as before.
+- **Read back from the bucket** by the trail's check, `-verify-checkpoints` and `-verify-export`
+  (`s3://` addresses). Retention removes a local recording only once the bucket holds it.
+- No agent reaches the bucket, and nothing in PAMv2 can remove from it.
+- **Proven on a real MinIO** with Object Lock in CI's `real-software` job, which refuses the
+  delete itself.
+
 ### Phase 31: Kubernetes exec sessions for people (2026-12-17)
 
 - **A shell, or one command, in a pod** through the SSH gateway and the portal's terminal, with
