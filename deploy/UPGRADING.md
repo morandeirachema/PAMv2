@@ -837,7 +837,7 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Nothing changes in the directory until you name a group** (`PAM_DIRECTORY_GROUPS_FILE`,
   which needs `PAM_LDAP_URL`). Unset, a request that names a group is refused, the
   `/api/directory-groups` routes are absent and no group is read or changed.
-- **Migration 0105 changes `access_requests`**: `target_id` may now be NULL (a request for a
+- **Migration 0103 changes `access_requests`**: `target_id` may now be NULL (a request for a
   group names none), held by the check `access_requests_one_subject` (a target or a group,
   never both); new `group_*` columns, and a table `directory_group_reconciles`. Every request
   from before reads as it did. A query of your own that joins `access_requests` to `targets`

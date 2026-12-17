@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-18 · Reflects: PAMv2 v0.4.1.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -298,7 +298,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 61 tables, 102 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
+| **Database** | PostgreSQL, 62 tables, 103 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
@@ -366,6 +366,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-18 | Phase 33: 62 tables and 103 migrations of the server's (`directory_group_reconciles` and the group columns of `access_requests`, whose `target_id` may be empty, 0103). Phases 31 and 32 changed no schema. |
 | 2026-12-17 | Phase 30: 102 migrations (`targets.web_login`, 0102); the web session listener among the listeners. |
 | 2026-12-16 | Phase 29: ten CI jobs (`mysql`); the MySQL gateway among the listeners. No schema change. |
 | 2026-12-16 | Phase 28: 61 tables and 101 migrations of the server's (`ssh_key_scans` and `discovered_ssh_keys`, 0101). Phase 27 changed no schema. |
