@@ -483,6 +483,9 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
 | `PAM_ESCROW_INTERVAL_HOURS` | | `24` | How often an export is written (1 to 744); the first at start |
 | `PAM_SSH_KEY_SCAN_INTERVAL_HOURS` | | `0` (off) | Scan every ssh target's `authorized_keys` this often, on one replica (PAMv2's Phase 28; 0–744). With 0 no target is contacted for it; a scan on demand still works. See [Standing SSH keys](#standing-ssh-keys-what-authorized_keys-holds) |
+| `PAM_DIRECTORY_GROUPS_FILE` | | (off) | The directory groups a person may ask to be put in for a window (PAMv2's Phase 33): a YAML file naming each group, its DN, who approves and the longest window. Needs `PAM_LDAP_URL`. Unset, a request for a group is refused and no group is ever changed. See [Just-in-time directory groups](#just-in-time-directory-groups) |
+| `PAM_DIRECTORY_GROUP_BIND_DN` / `_PASSWORD` | | (the sign-in's service account) | The account PAMv2 binds as to read and change those groups: give it the right to write `member` on them and nothing else. Set together, and only with the file |
+| `PAM_DIRECTORY_GROUP_RECONCILE_MIN` | | `15` | How often every group is read back (1–1440): a member PAMv2 did not put there is a finding |
 | `PAM_SSH_CA_PROVIDER` | | `local` | Where the SSH authority's key lives (PAMv2's Phase 27): `local` (`PAM_SSH_CA_KEY`), `pkcs11` (made inside a token, never leaving it) or `vault-transit` (Vault signs); either of the last two turns the authority on. See [Zero Standing Privilege](#zero-standing-privilege-ephemeral-ssh-certificates) |
 | `PAM_SSH_CA_PKCS11_KEY_LABEL` | | `pamv2-ssh-ca` | The token's key; `PAM_SSH_CA_PKCS11_MODULE`, `_PIN` and `_TOKEN_LABEL` default to the vault's `PAM_KEK_PKCS11_*` |
 | `PAM_SSH_CA_TRANSIT_KEY` | | (none) | The Transit key (ecdsa-p256 or ed25519); `PAM_SSH_CA_TRANSIT_ADDR` and `_TOKEN` default to the vault's `PAM_KEK_TRANSIT_*` |
@@ -4496,6 +4499,100 @@ Things to know before you turn it on:
 - With session ids on the trail the reason is one of the
   rows a recording's summary lists for its session.
 
+#### Just-in-time directory groups
+
+(PAMv2's Phase 33.) A grant can be just in time; a directory group cannot. Membership of a
+domain's administrators is standing until somebody takes it away, and every Kerberos ticket,
+every RDP sign-in and every tool that reads group membership honours it whether PAMv2 is in
+the path or not. With **just-in-time directory groups** a person asks, through an access
+request, to be put in a group for a window; once approved, PAMv2 adds **their own directory
+account** to the group, and takes it out at the window's end, on a cancel, and when their
+access is cut.
+
+Name the groups in a file, and point PAMv2 at it. The directory is the one people sign in with
+(`PAM_LDAP_URL`, `PAM_LDAP_BASE_DN`, `PAM_LDAP_USER_FILTER`):
+
+```yaml
+# /etc/pam/directory-groups.yaml
+groups:
+  - name: tier0-admins                       # what a request names
+    dn: CN=Tier0 Admins,OU=PAM,DC=corp,DC=example
+    approvers: "approver:2"                  # an approval chain, a target's syntax (manager; user=carol; ...)
+    min_approvers: 2                         # a floor of distinct approvers, as a safe's
+    max_minutes: 120                         # the longest window (default 60, at most a week)
+  - name: dmz-operators
+    dn: CN=DMZ Operators,OU=PAM,DC=corp,DC=example
+```
+
+```bash
+export PAM_DIRECTORY_GROUPS_FILE=/etc/pam/directory-groups.yaml
+export PAM_DIRECTORY_GROUP_BIND_DN='CN=pam-groups,OU=Service,DC=corp,DC=example'   # optional; else PAM_LDAP_BIND_DN
+export PAM_DIRECTORY_GROUP_BIND_PASSWORD=...                                         # set together
+# A person asks (console: menu 53, F6; or menu 5, F6):
+curl -H "X-API-Key: $ALICE_TOKEN" -X POST http://localhost:8080/api/access-requests \
+  -d '{"directory_group":"tier0-admins","reason":"CHG0012345 patch the DCs","not_after":"2026-12-17T18:00:00Z"}'
+# Approvers decide it as any access request (menu 5): /api/access-requests/{id}/approve, deny, cancel.
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/directory-groups                 # read_inventory: what may be asked for
+curl -H "X-API-Key: $PAM_API_KEY" "http://localhost:8080/api/directory-groups/memberships?open=true"   # read_audit
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/directory-groups/reconcile         # manage_users: read every group back now
+```
+
+**Make the group one PAMv2 owns.** Every member of a group named here should be somebody an
+approved request put there: a member anybody else added is a finding. A group such as Domain
+Admins always holds its built-in Administrator, so name a group of your own (*Tier0 Admins*)
+and nest it in the privileged group; a person in it for the window holds what the privileged
+group holds, and nothing outside PAMv2 should add to it. Give the account PAMv2 binds as the
+right to write `member` on those groups and nothing else.
+
+How a request for a group is decided and carried out:
+
+- **Approved as any access request**: four eyes always, the reason and ticket rules
+  (`PAM_REQUIRE_REASON`, the ITSM gate), `PAM_APPROVALS_REQUIRED`, comments, a granted duration
+  shorter than asked, the approval timeout, Slack and magic links. Its approvers are the group's
+  rule's: `approvers` is an ordered chain (an approver the chain does not name is refused, a
+  person it names by `user=` decides at their tier whatever their role), and `min_approvers` a
+  floor. With neither, any approver decides it. A group the file no longer names can only be
+  denied.
+- **The person's own account, only.** The account is the one the directory's sign-in finds for
+  the requester's name, never one a request names; a person with no account there, or with two,
+  is refused when they ask. Only a person signed in as themselves may ask: not the bootstrap
+  key, not break-glass, not an agent (an agent holds no directory account; no tool of the agent
+  broker's reaches this). One open request per person and group at a time. A request names a
+  target or a group, never both; it is neither single-use nor recurring.
+- **The window** runs from `not_before` (or now) to `not_after`, by default the approval window
+  (`PAM_APPROVAL_WINDOW_MIN`) and never longer than the rule's `max_minutes`. As for a target, it
+  is fixed when the request is filed: an approval that arrives late grants what is left.
+- **Carried out by one replica**, every second: once approved and the window has begun the
+  account is added; at the window's end, when the request is cancelled (menu 5, option 9), and
+  when the person is locked, deactivated, deleted or reported disabled by the directory, it is
+  taken out at once. A window that ends while the directory is down is retried until the
+  directory answers, and the first failed removal is an alert.
+- **On record before the directory is changed**: `directory.group_add` before the account is
+  added, `directory.group_remove` before it is taken out (with why), each failure
+  `directory.group_add_failed` / `_remove_failed`, and an approved request that put nobody in
+  `directory.group_add_refused`. If the trail cannot take the row, the directory is not changed.
+- **What the directory holds is read back** every `PAM_DIRECTORY_GROUP_RECONCILE_MIN` minutes
+  and on demand. A member PAMv2 did not put there is `directory.group_member_outside`, an alert,
+  and the hygiene report's `directory_group_member_outside` (theme `directory_groups`, also
+  `directory_group_findings` in the administration MCP's `pam___findings`); a group that cannot
+  be read is `directory_group_unread`. A member PAMv2 put there that somebody took out is said
+  (`directory.group_removed_outside`) and no longer held: PAMv2 does not put them back.
+- Each request shows what PAMv2 did (`group_added_at`, `group_removed_at`, `group_end_reason`,
+  `group_member_dn`) in the request list and on menu **53**.
+
+What it does not do:
+
+- **It changes direct membership only**, and reads a group's direct members: a member that
+  reaches the group through another group is that other group's business.
+- **It does not end a sign-in made while the person was in the group.** A Kerberos ticket or a
+  Windows logon session issued during the window keeps the groups it was issued with until it
+  expires or the session ends (as it does on any domain): keep the ticket lifetime of the
+  accounts that use such groups short, or end their sessions with the window.
+- **It does not create groups or accounts**, and with the file unset it changes nothing. Before
+  you take a group out of the file, let its windows end or cancel them: PAMv2 takes out only
+  the groups it manages, and says at start when it still holds somebody in one it no longer
+  does.
+
 ### 7.5 Vendors, AI agents and applications
 
 Identities that are not employees at a keyboard: a third party under contract, an AI agent calling brokered tools, and an application fetching a secret.
@@ -7269,6 +7366,7 @@ entitlement.
 | 2026-12-17 | The review of Phase 31: only the grants that admit a session widen an exec session's namespaces, and the brokered kubectl door is held to them too; a session that ends while its token is made opens no exec; a minting token is never revealed, checked out, delivered to an application or exported; a pod login may name its minter (`<pod>@<minter>@<target>`); the example's admission policy holds the minter's tokens to a bound Secret and ten minutes. |
 | 2026-12-17 | PAMv2's Phase 31: *Kubernetes exec sessions*, a person's shell in a pod through the SSH gateway and the portal's terminal (`PAM_K8S_EXEC_SESSIONS`), on a token made for the session from a `k8s_token_request` credential and bound to a Secret deleted at its end; a person's grant names namespaces on a `kubernetes` target. |
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-17 | PAMv2's Phase 33: *Just-in-time directory groups*, a request for a directory group decided as any access request and carried out in the directory for its window (`PAM_DIRECTORY_GROUPS_FILE`, `PAM_DIRECTORY_GROUP_BIND_DN`/`_PASSWORD`, `PAM_DIRECTORY_GROUP_RECONCILE_MIN`, `/api/directory-groups`, menu 53): what it changes and when, what it records first, what reading the groups back finds, and what it does not do. |
 | 2026-12-17 | PAMv2's Phase 30: *Web targets (self-hosted consoles)*, the web session listener (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, `PAM_WEB_UPSTREAM_CA`), `web_login`, what a session records and refuses; `web` in the table of protocols. |
 | 2026-12-17 | The four findings the review left open, fixed: a key file reached through a link into `/proc`, `/sys` or `/dev` is not read; a notice address holds no query string; a SCIM key for groups leaves a person a live sign-in makes privileged; PKCS#11 replicas make one key and reopen a dropped session. |
 | 2026-12-16 | The review of Phases 23 to 29: checkpoints (the newest is the highest row, a cut needs a verified anchor, the restore procedure, the trust anchor), the key scan (a vaulted key is managed on its own account, a foreign authority's line is reported, closed homes), MySQL (the commands that pass, `KILL`, the rotation's quoting and errors, the agents' read-only), SCIM PATCH paths, a delegate's own groups, the agents' console in `pam-server`, a Transit key that can leave Vault, a dead receiver. |

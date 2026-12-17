@@ -832,6 +832,28 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 33: just-in-time directory groups
+
+- **Nothing changes in the directory until you name a group** (`PAM_DIRECTORY_GROUPS_FILE`,
+  which needs `PAM_LDAP_URL`). Unset, a request that names a group is refused, the
+  `/api/directory-groups` routes are absent and no group is read or changed.
+- **Migration 0105 changes `access_requests`**: `target_id` may now be NULL (a request for a
+  group names none), held by the check `access_requests_one_subject` (a target or a group,
+  never both); new `group_*` columns, and a table `directory_group_reconciles`. Every request
+  from before reads as it did. A query of your own that joins `access_requests` to `targets`
+  on `target_id` leaves the requests for a group out; one that reads `target_id` as never NULL
+  should read `COALESCE(target_id, 0)`, as PAMv2 does.
+- **Audit details**: the `access.*` rows of a request for a group name `group:<name>` where a
+  target's name `target:<id>`. A SIEM rule that parses `target:` from every `access.request`
+  sees no target on those.
+- **Give PAMv2 an account for groups** (`PAM_DIRECTORY_GROUP_BIND_DN`/`_PASSWORD`) allowed to
+  write `member` on the groups you name and nothing else; without one PAMv2 binds as the
+  sign-in's service account, which then needs that right.
+- **Name groups PAMv2 owns**: a member it did not put there is a finding at the first reading.
+  Nest a group of your own in the privileged one rather than naming Domain Admins itself.
+- **Before you take a group out of the file, or unset it**, let the windows end or cancel
+  them: PAMv2 takes people out only of the groups it manages, and warns at start when it
+  still holds somebody in a group it no longer does.
 ## Phase 32: evidence on write-once storage
 
 - **Nothing reaches a bucket until you name one.** With `PAM_EVIDENCE_S3_BUCKET` unset no
@@ -865,6 +887,7 @@ was in a release; a deployment that ran `main` in between should read this.
   `PAM_EVIDENCE_S3_*` from the environment.
 - **Leave recordings out** of `PAM_EVIDENCE_S3_STORE` if a locked copy of each costs more
   than it is worth to you, and turn on `PAM_RECORDING_ENCRYPT` if you keep them there.
+
 ## Phase 31: Kubernetes exec sessions for people
 
 - **Nothing changes until you set `PAM_K8S_EXEC_SESSIONS=true`.** Off, a login that names a pod
