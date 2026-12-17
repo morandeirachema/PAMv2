@@ -185,6 +185,9 @@ func TestAStandingKeyIsRemovedOnASecondPersonsApproval(t *testing.T) {
 			if c, d := do(t, srv, http.MethodPost, approve, testAPIKey, nil); c != http.StatusForbidden {
 				t.Fatalf("the one who asked approving: %d %s", c, d)
 			}
+			if c, d := do(t, srv, http.MethodPost, approve, testAPIKey, nil); c != http.StatusForbidden || !strings.Contains(string(d), "not the bootstrap") {
+				t.Fatalf("the bootstrap key approving: %d %s", c, d)
+			}
 			if got, _ := os.ReadFile(rootKeys); string(got) != before {
 				t.Fatal("the file changed before a second person approved")
 			}
@@ -250,7 +253,8 @@ func TestAStandingKeyIsRemovedOnASecondPersonsApproval(t *testing.T) {
 			if c, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/ssh-key-removals/%d/refuse", rem.ID), bob, nil); c != http.StatusOK {
 				t.Fatalf("withdrawing: %d %s", c, d)
 			}
-			if c, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/ssh-key-removals/%d/approve", rem.ID), testAPIKey, nil); c != http.StatusConflict {
+			carol := seedUser(t, srv, "carol", "admin")
+			if c, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/ssh-key-removals/%d/approve", rem.ID), carol, nil); c != http.StatusConflict {
 				t.Fatalf("approving a refused removal: %d %s", c, d)
 			}
 			if got, _ := os.ReadFile(deployKeys); string(got) != stranger+"\n" {
