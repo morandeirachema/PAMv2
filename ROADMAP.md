@@ -1863,6 +1863,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-07 | **Phase 3 shipped: one database, one migration history.** The inventory moves with Phase 5, where the agent broker's calls come under the server's governance (decided from the code: sharing it sooner would let each program use the other's credentials under its own rules). |
 | 2026-12-07 | **Phase 3, step 4: the server's inventory tables carry the agent broker's columns** (migration `0078`), ready for its rows. |
 | 2026-12-17 | **Release v0.4.0**: Phases 23 to 29 and the thirty fixes of their review. |
+| 2026-12-17 | **Release v0.4.1**: the four findings the review left open, fixed, and a session id with one spelling. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

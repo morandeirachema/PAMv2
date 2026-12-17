@@ -80,15 +80,15 @@ says how an existing deployment moves, or keeps them.
 
 ### The image and how to verify it
 
-The manifests pin `ghcr.io/morandeirachema/pamv2:0.4.0`. It is signed without a long-lived key
+The manifests pin `ghcr.io/morandeirachema/pamv2:0.4.1`. It is signed without a long-lived key
 and carries an SBOM and build provenance, and anyone can check both:
 
 ```bash
 cosign verify \
-  --certificate-identity https://github.com/morandeirachema/PAMv2/.github/workflows/release.yml@refs/tags/v0.4.0 \
+  --certificate-identity https://github.com/morandeirachema/PAMv2/.github/workflows/release.yml@refs/tags/v0.4.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/morandeirachema/pamv2@sha256:224911e65d119a59e5ebd9f843bfb44cfd3211fdd8b592f94e6ba1bfcd6589c3
-gh attestation verify oci://ghcr.io/morandeirachema/pamv2@sha256:224911e65d119a59e5ebd9f843bfb44cfd3211fdd8b592f94e6ba1bfcd6589c3 \
+  ghcr.io/morandeirachema/pamv2@sha256:8bebbd435ad5ce0f012d58031da3cebb92e767840ebd3f1cf5b6a1b9c8c1e245
+gh attestation verify oci://ghcr.io/morandeirachema/pamv2@sha256:8bebbd435ad5ce0f012d58031da3cebb92e767840ebd3f1cf5b6a1b9c8c1e245 \
   --repo morandeirachema/PAMv2
 ```
 

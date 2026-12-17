@@ -62,8 +62,8 @@ español.
   programada, un aviso firmado cuando rota un secreto, una clave de CA de SSH que no sale de
   un HSM ni de Vault, las claves SSH que hay en los objetivos, encontradas, y sesiones de
   MySQL. No hay ninguna fase planificada. La última
-  versión es la v0.4.0, firmada y atestiguada ([changelog](CHANGELOG.md)): las fases 23 a 29 y
-  las correcciones de su revisión, con su imagen FIPS. `pam-server` es el único binario, y ejecuta el bróker de
+  versión es la v0.4.1, firmada y atestiguada ([changelog](CHANGELOG.md)): las correcciones de lo
+  que la revisión de las fases 23 a 29 dejó abierto, sobre la v0.4.0, que lleva esas fases. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
@@ -166,7 +166,7 @@ Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 Para que nadie lo dé por hecho:
 
-- La v0.4.0 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
+- La v0.4.1 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
   decisión del mantenedor. La v0.1.0 fue la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).

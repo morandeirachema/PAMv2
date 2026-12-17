@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
+PAMv2's seventh release: the fixes of the four findings the review of Phases 23 to 29 left open
+(FK, FL, FM, FO), and a session id with one spelling. No finding of
+[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is open. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.1`, `pam-server` with the agent broker in it | `sha256:8bebbd435ad5ce0f012d58031da3cebb92e767840ebd3f1cf5b6a1b9c8c1e245` |
+| `ghcr.io/morandeirachema/pamv2:0.4.1-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:f300a5ac20893fabaf78785721dc6cb0015990eaf6069c110cd82f9964759f89` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.1) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.0 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, under "The four open findings, fixed": a rotation
+notice address with a query string must be made again without it. No migration.
+
 ### Fixed: the four findings the review left open (2026-12-17)
 
 - **FK**: the key scan resolves a key file reached through a link and reads nothing in `/proc`,
@@ -24,6 +41,13 @@ kept as it was written:
   trail.
 
 No finding of `docs/SECURITY-GAPS.md` is open.
+
+### Fixed: a session id has one spelling (2026-12-17)
+
+- The agent broker's MCP session ids are decoded strictly: the unused low bits of the last
+  character were ignored, so another spelling decoded to the same id, and what is keyed by the
+  string (the client provenance a `DELETE` forgets) could be missed by it. Found by the release
+  rehearsal of v0.4.1, through a test that failed about once in a few hundred runs.
 
 ## [0.4.0] - 2026-12-17
 

@@ -4,7 +4,7 @@
 > whenever the VNC path (the guacd handshake, the tunnel prelude, the token
 > endpoint, or the in-portal viewer) changes.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.4.0.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.4.1.
 
 This is the procedure to verify PAMv2's **VNC function** end to end: an operator
 opens a VNC target from the 5250 portal, the credential is injected server-side

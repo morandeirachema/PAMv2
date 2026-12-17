@@ -54,8 +54,8 @@ target and never the requester, and every action leaves a record the requester c
   more proofs on real software in CI, the trail's signed head exported on a schedule, and a
   signed notice when a secret rotates, an SSH CA key that stays in an HSM or in Vault, and the
   SSH keys standing on targets found, and MySQL sessions. No phase is planned. The
-  latest release is v0.4.0, signed and attested ([changelog](CHANGELOG.md)): Phases 23 to 29
-  and the fixes of their review, with its FIPS image. `pam-server` is the one binary, and it runs the agent broker in its process
+  latest release is v0.4.1, signed and attested ([changelog](CHANGELOG.md)): the fixes of the
+  findings the review of Phases 23 to 29 left open, over v0.4.0, which carries those phases. `pam-server` is the one binary, and it runs the agent broker in its process
   when the agent broker's policy file is set.
 - **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
@@ -158,7 +158,7 @@ Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 So nobody assumes it:
 
-- v0.4.0 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
+- v0.4.1 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
   maintainer's decision. v0.1.0 was the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
