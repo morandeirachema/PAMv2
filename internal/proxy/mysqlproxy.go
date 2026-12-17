@@ -103,7 +103,7 @@ func NewMySQL(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg MySQL
 		requireRec:   cfg.RequireRecording,
 		dialTimeout:  cfg.DialTimeout,
 		clientTLS:    cfg.ClientTLS,
-		chain:        newRecordChain(cfg.RecordingDir),
+		chain:        newRecordChain(cfg.RecordingDir).keeping(cfg.Keeper),
 		authLimiter:  ratelimit.New(cfg.AuthRatePerMin),
 		upstreamTLS:  cfg.UpstreamTLS,
 		maxRecBytes:  cfg.MaxRecordingBytes,
@@ -331,7 +331,7 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	defer func() {
 		if rec != nil {
 			path, sum, n := rec.Close()
-			chainHash := m.chain.append(sum)
+			chainHash := m.chain.append(path, sum)
 			m.auditClosing(ctx, actor, "session.record",
 				fmt.Sprintf("proto:mysql target:%s file:%s sha256:%s bytes:%d chain:%s", target.Name, filepath.Base(path), sum, n, chainHash))
 		}

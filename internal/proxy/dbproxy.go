@@ -115,6 +115,9 @@ type DBConfig struct {
 	StepUpGuard *cmdguard.Guard
 	StepUp      *session.StepUp
 	StepUpTTL   time.Duration
+	// Keeper sends each finished recording to the evidence bucket (PAMv2's
+	// Phase 32); nil sends none.
+	Keeper recording.Keeper
 }
 
 // DBProxy brokers PostgreSQL sessions with just-in-time credential injection.
@@ -193,7 +196,7 @@ func NewDB(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg DBConfig
 		guard:        cfg.CommandGuard,
 		allowGuard:   cfg.CommandAllowGuard,
 		live:         cfg.Live,
-		chain:        newRecordChain(cfg.RecordingDir),
+		chain:        newRecordChain(cfg.RecordingDir).keeping(cfg.Keeper),
 		authLimiter:  ratelimit.New(cfg.AuthRatePerMin),
 		upstreamTLS:  cfg.UpstreamTLS,
 		maxRecBytes:  cfg.MaxRecordingBytes,
@@ -472,7 +475,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	defer func() {
 		if rec != nil {
 			path, sum, n := rec.Close()
-			chainHash := d.chain.append(sum)
+			chainHash := d.chain.append(path, sum)
 			d.auditClosing(ctx, actor, "session.record",
 				fmt.Sprintf("proto:postgres target:%s file:%s sha256:%s bytes:%d chain:%s", target.Name, filepath.Base(path), sum, n, chainHash))
 		}

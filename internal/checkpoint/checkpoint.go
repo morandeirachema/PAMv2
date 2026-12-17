@@ -13,10 +13,13 @@
 //
 // The package reads and writes the files and checks them offline. It knows
 // nothing of the trail: whether a trail still reaches a head is the chain's to
-// say (auditchain.Chain.Reaches).
+// say (auditchain.Chain.Reaches). Nor of a bucket: a place other than a
+// directory where checkpoints are kept is a Store (PAMv2's Phase 32, a bucket
+// with Object Lock, internal/worm), read as a directory is.
 package checkpoint
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -84,12 +87,10 @@ func Write(dir, name string, f File) (sum string, err error) {
 	if !nameRE.MatchString(name) {
 		return "", fmt.Errorf("checkpoint: %q is not a checkpoint's name", name)
 	}
-	f.Format = Format
-	data, err := json.MarshalIndent(f, "", "  ")
+	data, err := Encode(f)
 	if err != nil {
 		return "", err
 	}
-	data = append(data, '\n')
 	out, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the operator's checkpoint directory and a name nameRE matched
 	if err != nil {
 		return "", err
@@ -113,11 +114,25 @@ func Write(dir, name string, f File) (sum string, err error) {
 	return hex.EncodeToString(digest[:]), nil
 }
 
-// Entry is one file of a directory: its checkpoint, or why it is not one.
+// Encode is a checkpoint's bytes, as Write writes them to a file and a
+// bucket keeps them (PAMv2's Phase 32).
+func Encode(f File) ([]byte, error) {
+	f.Format = Format
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// Entry is one file of a directory, or one object of a Store: its
+// checkpoint, or why it is not one. Version is the object's version in a
+// store that keeps them (a bucket), "" for a file.
 type Entry struct {
-	Name string
-	File File
-	Err  error
+	Name    string
+	Version string
+	File    File
+	Err     error
 }
 
 // List reads every checkpoint in dir, ordered by the row its signed head
@@ -153,6 +168,13 @@ func List(dir string) ([]Entry, error) {
 		}
 		out = append(out, e)
 	}
+	sortEntries(out)
+	return out, nil
+}
+
+// sortEntries orders entries by the row each names, then by name: the order
+// List gives a directory and ListStore a store.
+func sortEntries(out []Entry) {
 	sort.SliceStable(out, func(i, j int) bool {
 		ri, rj := entryRow(out[i]), entryRow(out[j])
 		if ri != rj {
@@ -160,7 +182,6 @@ func List(dir string) ([]Entry, error) {
 		}
 		return out[i].Name < out[j].Name
 	})
-	return out, nil
 }
 
 // nameRow is the row a checkpoint's name names.
@@ -207,6 +228,12 @@ func Read(path string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	return Parse(raw)
+}
+
+// Parse reads one checkpoint from its bytes, of at most MaxSize: what Read
+// does with a file's, and a Store's reader with an object's.
+func Parse(raw []byte) (File, error) {
 	if len(raw) > MaxSize {
 		return File{}, fmt.Errorf("not a checkpoint: more than %d bytes", MaxSize)
 	}
@@ -324,6 +351,28 @@ func Check(path string, trust []string, out io.Writer) (bool, error) {
 		f, rerr := Read(path)
 		entries = []Entry{{Name: filepath.Base(path), File: f, Err: rerr}}
 	}
+	return checkEntries(entries, info.IsDir(), trust, out), nil
+}
+
+// CheckStore is Check for the checkpoints a Store keeps (pam-server
+// -verify-checkpoints s3://BUCKET/…): every one of them, each version of a
+// name that holds other bytes than the one before it included, checked as a
+// directory is.
+func CheckStore(ctx context.Context, s Store, trust []string, out io.Writer) (bool, error) {
+	entries, err := ListStore(ctx, s)
+	if err != nil {
+		return false, err
+	}
+	if len(entries) == 0 {
+		fmt.Fprintf(out, "%s holds no checkpoint\nNOT VERIFIED: nothing to check\n", s)
+		return false, nil
+	}
+	return checkEntries(entries, true, trust, out), nil
+}
+
+// checkEntries checks entries as Check does, in a series (a directory, a
+// store) or alone (one file), and writes the report.
+func checkEntries(entries []Entry, series bool, trust []string, out io.Writer) bool {
 	ok := true
 	bad := func(name, format string, a ...any) {
 		ok = false
@@ -348,7 +397,7 @@ func Check(path string, trust []string, out io.Writer) (bool, error) {
 		}
 		line := fmt.Sprintf("row %d, head %s, signed by kid %s at %s, anchored by kid %s", f.Head.LastID, short(f.Head.Head), f.Head.KID, f.Head.TS, anchor)
 		switch p := f.Previous; {
-		case info.IsDir() && prior != nil && (p == nil || p.File != prior.Name):
+		case series && prior != nil && (p == nil || p.File != prior.Name):
 			was := "none"
 			if p != nil {
 				was = p.File
@@ -369,11 +418,123 @@ func Check(path string, trust []string, out io.Writer) (bool, error) {
 	}
 	if !ok {
 		fmt.Fprintln(out, "NOT VERIFIED")
-		return false, nil
+		return false
 	}
 	last := entries[len(entries)-1].File.Head
 	fmt.Fprintf(out, "VERIFIED: %d checkpoint(s); the newest names row %d, head %s\n", len(entries), last.LastID, last.Head)
-	return true, nil
+	return true
+}
+
+// Ref names one checkpoint a Store keeps: its name, and which version of it
+// (a bucket with Object Lock is versioned, and keeps every version of a name;
+// "" where there are none).
+type Ref struct {
+	Name    string
+	Version string
+}
+
+// Store is a place other than a directory where checkpoints are kept: a
+// bucket with Object Lock (PAMv2's Phase 32, internal/worm). Checkpoints
+// lists every checkpoint it holds, every version of each, and none hidden
+// (a bucket's delete marker hides nothing from it); ReadCheckpoint reads one,
+// at most MaxSize+1 bytes of it; String names the place, with no secret in it.
+type Store interface {
+	Checkpoints(ctx context.Context) ([]Ref, error)
+	ReadCheckpoint(ctx context.Context, r Ref) ([]byte, error)
+	String() string
+}
+
+// readRef reads one checkpoint of a store as List reads a file. An error
+// reading it is returned apart: the store could not be read, which is not
+// the same as an object that is not a checkpoint.
+func readRef(ctx context.Context, s Store, r Ref) (Entry, [32]byte, error) {
+	e := Entry{Name: r.Name, Version: r.Version}
+	raw, err := s.ReadCheckpoint(ctx, r)
+	if err != nil {
+		return e, [32]byte{}, err
+	}
+	e.File, e.Err = Parse(raw)
+	if e.Err == nil {
+		if row := nameRow(r.Name); row != e.File.Head.LastID {
+			e.Err = fmt.Errorf("its name says row %d, and its head row %d: the object was renamed or altered", row, e.File.Head.LastID)
+		}
+	}
+	return e, sha256.Sum256(raw), nil
+}
+
+// ListStore reads every checkpoint s keeps, ordered as List orders a
+// directory. Versions of one name that hold the same bytes are one entry
+// (a checkpoint written twice); a version that holds other bytes is an entry
+// of its own, which the series check then names. An object that could not be
+// read is an entry with that error, so that the offline check says which.
+func ListStore(ctx context.Context, s Store) ([]Entry, error) {
+	refs, err := s.Checkpoints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]map[[32]byte]bool{}
+	var out []Entry
+	for _, r := range refs {
+		if !nameRE.MatchString(r.Name) {
+			continue
+		}
+		e, digest, rerr := readRef(ctx, s, r)
+		if rerr != nil {
+			e.Err = fmt.Errorf("could not be read: %w", rerr)
+			out = append(out, e)
+			continue
+		}
+		if seen[r.Name] == nil {
+			seen[r.Name] = map[[32]byte]bool{}
+		}
+		if seen[r.Name][digest] {
+			continue
+		}
+		seen[r.Name][digest] = true
+		out = append(out, e)
+	}
+	sortEntries(out)
+	return out, nil
+}
+
+// NewestIn is Newest for a Store, and reads only what it must: the names
+// from the highest row down, until one parses, names in its head the row its
+// name names, and verifies under keys. A checkpoint whose head names another
+// row than its name is passed over, so no checkpoint further down can be
+// newer than the one found, which is the answer List and Newest would give.
+// A bucket keeps a checkpoint a year after a year of them, and this is read
+// at every verification. An object that cannot be read fails the call: a
+// bucket that does not answer is not a reason to check the trail against an
+// older checkpoint.
+func NewestIn(ctx context.Context, s Store, keys map[string]ed25519.PublicKey) (newest Entry, ok bool, passedOver []string, err error) {
+	refs, err := s.Checkpoints(ctx)
+	if err != nil {
+		return Entry{}, false, nil, err
+	}
+	var named []Ref
+	for _, r := range refs {
+		if nameRE.MatchString(r.Name) {
+			named = append(named, r)
+		}
+	}
+	sort.SliceStable(named, func(i, j int) bool {
+		ri, rj := nameRow(named[i].Name), nameRow(named[j].Name)
+		if ri != rj {
+			return ri > rj
+		}
+		return named[i].Name > named[j].Name
+	})
+	for _, r := range named {
+		e, _, rerr := readRef(ctx, s, r)
+		if rerr != nil {
+			return Entry{}, false, nil, fmt.Errorf("%s: %s: %w", s, r.Name, rerr)
+		}
+		if e.Err == nil && SignedBy(e.File, keys) {
+			return e, true, passedOver, nil
+		}
+		passedOver = append(passedOver, r.Name)
+	}
+	return Entry{}, false, passedOver, nil
 }
 
 func short(head string) string {

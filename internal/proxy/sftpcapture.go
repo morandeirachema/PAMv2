@@ -697,7 +697,7 @@ func (c *sftpCapture) finalizeLocked(handle string, cf *sftpCaptureFile, reason 
 	cf.f.Close()
 	c.open--
 	sum := fmt.Sprintf("%x", cf.hasher.Sum(nil))
-	chain := c.chain.append(sum)
+	chain := c.chain.append(filepath.Join(c.dir, cf.name), sum)
 	detail := fmt.Sprintf("path:%s file:%s open_mode:%s bytes_up:%d bytes_down:%d sha256:%s chain:%s",
 		auditPath(cf.remote), cf.name, cf.mode, cf.upBytes, cf.downBytes, sum, chain)
 	if cf.capped {

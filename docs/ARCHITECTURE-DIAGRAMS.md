@@ -122,6 +122,8 @@ flowchart LR
     n_vendor[vendor]
     n_webproxy[webproxy]
     n_webtest[webtest]
+    n_worm[worm]
+    n_wormtest[wormtest]
   end
   n_alert --> n_auditfmt
   n_alert --> n_logging
@@ -181,6 +183,7 @@ flowchart LR
   n_api --> n_web
   n_api --> n_webproxy
   n_api --> n_winrm
+  n_api --> n_worm
   n_auditfwd --> n_auditfmt
   n_auditfwd --> n_ocsf
   n_auditfwd --> n_store
@@ -191,6 +194,7 @@ flowchart LR
   n_checkpoint --> n_auditchain
   n_config --> n_clientcert
   n_config --> n_fips
+  n_config --> n_worm
   n_conjur --> n_logging
   n_endpointagent --> n_fips
   n_endpointagent --> n_probe
@@ -263,6 +267,7 @@ flowchart LR
   n_pam_server --> n_vault
   n_pam_server --> n_vendor
   n_pam_server --> n_winrm
+  n_pam_server --> n_worm
   n_pgstore --> n_auditchain
   n_pgstore --> n_logging
   n_pgstore --> n_session
@@ -318,6 +323,8 @@ flowchart LR
   n_vaulttest --> n_aesgcm
   n_vault --> n_aesgcm
   n_winrm --> n_fips
+  n_worm --> n_checkpoint
+  n_worm --> n_fips
 ```
 
 ## 2. Domain data model

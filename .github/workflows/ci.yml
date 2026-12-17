@@ -582,6 +582,14 @@ jobs:
         # the vaulted password, driven by the runner's Chrome through the
         # image's web session listener.
         run: ./.github/scripts/real-software/web-session.sh pamv2:ci
+      - name: evidence on a real MinIO with Object Lock
+        # PAMv2's Phase 32: a sealed recording, a checkpoint and the archive
+        # retention writes land in a bucket made with Object Lock, locked in
+        # compliance mode, and MinIO itself refuses to delete them before the
+        # date; a bucket without Object Lock stops the start; the trail is
+        # checked against the checkpoint read back from the bucket, and
+        # -verify-checkpoints and -verify-export read it too.
+        run: ./.github/scripts/real-software/evidence-worm.sh pamv2:ci
       - name: the browser extension in a real browser
         # PAMv2's Phase 24: extension/ loaded unpacked into the runner's
         # Chrome, configured through its own settings page, in front of login

@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/checkpoint"
+	"github.com/morandeirachema/pamv2/internal/worm"
 )
 
 // PAMv2's Phase 25: checkpoints that leave the building. The trail's hash
@@ -24,8 +27,15 @@ import (
 // This is not a control at a door, so there is no door to decide it at. The
 // agent broker's rows are the trail's rows since Phase 6, and one export
 // covers both.
+//
+// PAMv2's Phase 32: with a bucket with Object Lock that keeps checkpoints
+// (PAM_EVIDENCE_S3_*), each checkpoint is written there too, locked until its
+// retention date, and the trail is held to the newest checkpoint of the two
+// places: a directory, which whoever can delete in it can empty, and the
+// bucket, which nobody can before the date. Either may be set alone.
 
-// CheckpointPolicy is where and how often the trail's signed head is written.
+// CheckpointPolicy is where and how often the trail's signed head is
+// written: Dir, and the server's evidence bucket when it keeps checkpoints.
 type CheckpointPolicy struct {
 	Dir      string
 	Interval time.Duration
@@ -50,10 +60,10 @@ const checkpointActor = "system-checkpoint"
 // into an outage of every session, and would give whoever can delete rows a
 // way to take the PAM down.
 func (s *Server) RunCheckpointWorker(ctx context.Context, p CheckpointPolicy) {
-	if p.Dir == "" || p.Interval <= 0 || s.trail == nil {
+	if !s.checkpointsKept(p.Dir) || p.Interval <= 0 || s.trail == nil {
 		return
 	}
-	s.log.Info("audit checkpoints started", "dir", p.Dir, "interval", p.Interval.String())
+	s.log.Info("audit checkpoints started", "dir", p.Dir, "bucket", s.checkpointBucket(), "interval", p.Interval.String())
 	pass := func() {
 		ran, err := s.store.WithLeaderLock(systemContext(ctx), checkpointLockKey, func(c context.Context) error {
 			_, err := s.exportCheckpoint(c, p.Dir, time.Now())
@@ -93,12 +103,29 @@ func (s *Server) trailKeys(ctx context.Context) ([]auditchain.LineageEntry, map[
 	return lineage, keys, nil
 }
 
-// CheckpointState is what the trail says of the newest checkpoint in the
-// directory: the answer GET /api/audit/verify gives beside the chain's own.
+// checkpointsKept reports whether checkpoints are written anywhere: dir, or
+// the evidence bucket.
+func (s *Server) checkpointsKept(dir string) bool {
+	return dir != "" || s.evidence.Keeps(worm.Checkpoints)
+}
+
+// checkpointBucket names the bucket checkpoints are kept in, "" for none.
+func (s *Server) checkpointBucket() string {
+	if !s.evidence.Keeps(worm.Checkpoints) {
+		return ""
+	}
+	return s.evidence.String()
+}
+
+// CheckpointState is what the trail says of the newest checkpoint kept: the
+// answer GET /api/audit/verify gives beside the chain's own.
 type CheckpointState struct {
-	// File is the newest checkpoint this server's signers signed; "" when the
-	// directory holds none.
-	File   string `json:"file,omitempty"`
+	// File is the newest checkpoint this server's signers signed; "" when
+	// none is kept.
+	File string `json:"file,omitempty"`
+	// Source is where it was read: "directory" or "bucket" (PAMv2's Phase
+	// 32); the bucket's when both hold it.
+	Source string `json:"source,omitempty"`
 	LastID int64  `json:"last_id,omitempty"`
 	Head   string `json:"head,omitempty"`
 	TS     string `json:"ts,omitempty"`
@@ -110,19 +137,39 @@ type CheckpointState struct {
 	PassedOver []string `json:"passed_over,omitempty"`
 }
 
-// checkpointState reads the newest checkpoint of dir and asks the trail
-// whether it reaches it.
+// checkpointState reads the newest checkpoint of dir and of the evidence
+// bucket, and asks the trail whether it reaches the newer of the two: a
+// checkpoint taken out of one place still holds the trail from the other.
 func (s *Server) checkpointState(ctx context.Context, dir string) (CheckpointState, *checkpoint.Entry, error) {
 	_, keys, err := s.trailKeys(ctx)
 	if err != nil {
 		return CheckpointState{}, nil, err
 	}
-	newest, found, passedOver, err := checkpoint.Newest(dir, keys)
-	if err != nil {
-		return CheckpointState{}, nil, err
+	var st CheckpointState
+	var newest checkpoint.Entry
+	found := false
+	if dir != "" {
+		e, ok, passedOver, err := checkpoint.Newest(dir, keys)
+		if err != nil {
+			return CheckpointState{}, nil, err
+		}
+		st.PassedOver = append(st.PassedOver, passedOver...)
+		if ok {
+			newest, found, st.Source = e, true, "directory"
+		}
 	}
-	st := CheckpointState{PassedOver: passedOver}
+	if s.evidence.Keeps(worm.Checkpoints) {
+		e, ok, passedOver, err := checkpoint.NewestIn(ctx, s.evidence.Checkpoints(), keys)
+		if err != nil {
+			return CheckpointState{}, nil, err
+		}
+		st.PassedOver = append(st.PassedOver, passedOver...)
+		if ok && (!found || e.File.Head.LastID >= newest.File.Head.LastID) {
+			newest, found, st.Source = e, true, "bucket"
+		}
+	}
 	if !found {
+		st.Source = ""
 		return st, nil, nil
 	}
 	h := newest.File.Head
@@ -134,8 +181,9 @@ func (s *Server) checkpointState(ctx context.Context, dir string) (CheckpointSta
 }
 
 // exportCheckpoint is one pass: the trail is checked against the checkpoint
-// before, and its head is written as the next one. It returns the name of the
-// file it wrote, or "" when nothing happened in the trail since the last.
+// before, and its head is written as the next one, into dir and into the
+// evidence bucket, whichever are set. It returns the name of the checkpoint
+// it wrote, or "" when nothing happened in the trail since the last.
 //
 // The checkpoint is on record before it is written (audit.checkpoint, with
 // the signed head itself), so the stream to a SIEM carries every head too:
@@ -189,8 +237,26 @@ func (s *Server) exportCheckpoint(ctx context.Context, dir string, now time.Time
 		return fail("audit", err)
 	}
 	f := checkpoint.File{Head: head, PublicKey: hex.EncodeToString(s.trail.PublicKey()), Lineage: lineage, Previous: link}
-	if _, err := checkpoint.Write(dir, name, f); err != nil {
-		return fail("write", err)
+	// The bucket first, the place nobody can empty; a place that failed is
+	// said, and the other is written all the same.
+	var failed []string
+	var errs []error
+	if s.evidence.Keeps(worm.Checkpoints) {
+		raw, err := checkpoint.Encode(f)
+		if err == nil {
+			err = s.evidence.Put(ctx, s.evidence.KeyOf(worm.Checkpoints, name), raw)
+		}
+		if err != nil {
+			failed, errs = append(failed, "bucket"), append(errs, err)
+		}
+	}
+	if dir != "" {
+		if _, err := checkpoint.Write(dir, name, f); err != nil {
+			failed, errs = append(failed, "write"), append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return fail(strings.Join(failed, ","), errors.Join(errs...))
 	}
 	s.metrics.Checkpoint(head.LastID)
 	return name, nil

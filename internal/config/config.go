@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/fips"
+	"github.com/morandeirachema/pamv2/internal/worm"
 	"net"
 	"net/url"
 	"os"
@@ -446,6 +447,24 @@ type Config struct {
 	// GET /api/audit/verify. Empty, nothing is written and nothing is read.
 	AuditCheckpointDir         string
 	AuditCheckpointIntervalMin int
+	// Evidence on write-once storage (PAMv2's Phase 32). With
+	// EvidenceS3Bucket set, the kinds of evidence EvidenceS3Store names
+	// (checkpoints, archive, recordings; all three when empty) are written
+	// to that S3 bucket with Object Lock, each locked in compliance mode for
+	// EvidenceS3RetainDays from its write, beside any directory set for them.
+	// The server does not start against a bucket without Object Lock.
+	// EvidenceS3Endpoint is https://s3.<region>.amazonaws.com when empty;
+	// with neither key set, the AWS default credential chain signs. Never
+	// a stored setting: who could change it could send the evidence
+	// elsewhere.
+	EvidenceS3Endpoint   string
+	EvidenceS3Bucket     string
+	EvidenceS3Region     string
+	EvidenceS3Prefix     string
+	EvidenceS3AccessKey  string
+	EvidenceS3SecretKey  string
+	EvidenceS3RetainDays int
+	EvidenceS3Store      string
 	// Rotation notices (PAMv2's Phase 26). RotationNoticeHosts names the
 	// hosts ("host", or "host:port") a notice may be sent to: set, an
 	// administrator may subscribe an https address on one of them to the
@@ -999,6 +1018,14 @@ func Load() (*Config, error) {
 		RotationNoticeCA:           os.Getenv("PAM_ROTATION_NOTICE_CA"),
 		AuditCheckpointDir:         os.Getenv("PAM_AUDIT_CHECKPOINT_DIR"),
 		AuditCheckpointIntervalMin: integer("PAM_AUDIT_CHECKPOINT_INTERVAL_MIN", 60),
+		EvidenceS3Endpoint:         strings.TrimSpace(os.Getenv("PAM_EVIDENCE_S3_ENDPOINT")),
+		EvidenceS3Bucket:           strings.TrimSpace(os.Getenv("PAM_EVIDENCE_S3_BUCKET")),
+		EvidenceS3Region:           strings.TrimSpace(os.Getenv("PAM_EVIDENCE_S3_REGION")),
+		EvidenceS3Prefix:           strings.TrimSpace(os.Getenv("PAM_EVIDENCE_S3_PREFIX")),
+		EvidenceS3AccessKey:        strings.TrimSpace(os.Getenv("PAM_EVIDENCE_S3_ACCESS_KEY")),
+		EvidenceS3SecretKey:        os.Getenv("PAM_EVIDENCE_S3_SECRET_KEY"),
+		EvidenceS3RetainDays:       integer("PAM_EVIDENCE_S3_RETAIN_DAYS", 0),
+		EvidenceS3Store:            os.Getenv("PAM_EVIDENCE_S3_STORE"),
 		RequireDBClientTLS:         boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
 		DBUpstreamCA:               os.Getenv("PAM_DB_UPSTREAM_CA"),
 		DBUpstreamTLSVerify:        boolean("PAM_DB_UPSTREAM_TLS_VERIFY", false),
@@ -1347,9 +1374,13 @@ func validate(cfg *Config) []string {
 	case cfg.EscrowIntervalHours < 1 || cfg.EscrowIntervalHours > 24*31:
 		errs = append(errs, "PAM_ESCROW_INTERVAL_HOURS must be between 1 and 744")
 	}
+	// Evidence on write-once storage (PAMv2's Phase 32): off unless the
+	// bucket is named, and then every setting is checked before the start
+	// asks the bucket whether it locks.
+	errs = append(errs, validateEvidence(cfg)...)
 	// Audit checkpoints (PAMv2's Phase 25): a head a day old vouches for
 	// nothing written since, so the interval is a day at most.
-	if cfg.AuditCheckpointDir != "" && (cfg.AuditCheckpointIntervalMin < 1 || cfg.AuditCheckpointIntervalMin > 24*60) {
+	if (cfg.AuditCheckpointDir != "" || cfg.EvidenceKeeps(worm.Checkpoints)) && (cfg.AuditCheckpointIntervalMin < 1 || cfg.AuditCheckpointIntervalMin > 24*60) {
 		errs = append(errs, "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN must be between 1 and 1440")
 	}
 	if cfg.SSHKeyScanIntervalHours < 0 || cfg.SSHKeyScanIntervalHours > 24*31 {
@@ -1830,6 +1861,9 @@ func airGapConflicts(cfg *Config) []string {
 		{"PAM_CONJUR_URL", os.Getenv("PAM_CONJUR_URL")},
 		{"PAM_ALERT_WEBHOOK", cfg.AlertWebhook},
 		{"PAM_REPORT_DIGEST_TO", cfg.ReportDigestTo},
+		// The evidence bucket (PAMv2's Phase 32): an S3 store inside the
+		// enclave, MinIO say, is named by its endpoint.
+		{"PAM_EVIDENCE_S3_ENDPOINT", cfg.EvidenceS3Endpoint},
 	} {
 		if c.value != "" && !allowed[c.name] {
 			errs = append(errs, fmt.Sprintf(
@@ -1844,6 +1878,9 @@ func airGapConflicts(cfg *Config) []string {
 	}
 	if cfg.EntraTenantID != "" {
 		errs = append(errs, "PAM_OT_AIRGAP is set but PAM_ENTRA_TENANT_ID requires reaching Microsoft Entra; use LDAP against an in-enclave directory instead")
+	}
+	if cfg.EvidenceS3Bucket != "" && cfg.EvidenceS3Endpoint == "" {
+		errs = append(errs, "PAM_OT_AIRGAP is set but PAM_EVIDENCE_S3_BUCKET with no PAM_EVIDENCE_S3_ENDPOINT is AWS S3; name an in-enclave S3 store's endpoint, and PAM_EVIDENCE_S3_ENDPOINT in PAM_OT_AIRGAP_ALLOW")
 	}
 	return errs
 }
@@ -1911,6 +1948,71 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// EvidenceConfig is the evidence bucket's client configuration (PAMv2's
+// Phase 32); its Bucket is "" when none is set.
+func (c *Config) EvidenceConfig() worm.Config {
+	kinds, _ := worm.ParseKinds(c.EvidenceS3Store)
+	return worm.Config{Endpoint: c.EvidenceS3Endpoint, Bucket: c.EvidenceS3Bucket, Region: c.EvidenceS3Region,
+		Prefix: c.EvidenceS3Prefix, AccessKey: c.EvidenceS3AccessKey, SecretKey: c.EvidenceS3SecretKey,
+		RetainDays: c.EvidenceS3RetainDays, Keep: kinds}
+}
+
+// EvidenceKeeps reports whether the evidence bucket is set and keeps kind k.
+func (c *Config) EvidenceKeeps(k worm.Kind) bool {
+	if c.EvidenceS3Bucket == "" {
+		return false
+	}
+	kinds, err := worm.ParseKinds(c.EvidenceS3Store)
+	if err != nil {
+		return false
+	}
+	for _, x := range kinds {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
+// validateEvidence checks the evidence bucket's settings (PAMv2's Phase 32).
+func validateEvidence(cfg *Config) []string {
+	if cfg.EvidenceS3Bucket == "" {
+		for name, v := range map[string]string{
+			"PAM_EVIDENCE_S3_ENDPOINT": cfg.EvidenceS3Endpoint, "PAM_EVIDENCE_S3_REGION": cfg.EvidenceS3Region,
+			"PAM_EVIDENCE_S3_PREFIX": cfg.EvidenceS3Prefix, "PAM_EVIDENCE_S3_ACCESS_KEY": cfg.EvidenceS3AccessKey,
+			"PAM_EVIDENCE_S3_SECRET_KEY": cfg.EvidenceS3SecretKey, "PAM_EVIDENCE_S3_STORE": cfg.EvidenceS3Store,
+		} {
+			if v != "" {
+				return []string{name + " needs PAM_EVIDENCE_S3_BUCKET, the bucket with Object Lock the evidence is written to"}
+			}
+		}
+		if cfg.EvidenceS3RetainDays != 0 {
+			return []string{"PAM_EVIDENCE_S3_RETAIN_DAYS needs PAM_EVIDENCE_S3_BUCKET, the bucket with Object Lock the evidence is written to"}
+		}
+		return nil
+	}
+	var errs []string
+	if cfg.EvidenceS3RetainDays < 1 || cfg.EvidenceS3RetainDays > worm.MaxRetainDays {
+		// No default: a lock in compliance mode cannot be shortened, by
+		// anyone, so how long it lasts is the operator's to say.
+		errs = append(errs, fmt.Sprintf("PAM_EVIDENCE_S3_RETAIN_DAYS must be between 1 and %d: how long each object is locked, which nobody can shorten afterwards", worm.MaxRetainDays))
+	}
+	if _, err := worm.ParseKinds(cfg.EvidenceS3Store); err != nil {
+		errs = append(errs, "PAM_EVIDENCE_S3_STORE: "+err.Error())
+	}
+	check := cfg.EvidenceConfig()
+	check.RetainDays = 1
+	if err := worm.ValidateConfig(check); err != nil {
+		errs = append(errs, "PAM_EVIDENCE_S3_*: "+err.Error())
+	}
+	// SigV4's first key is "AWS4" and the secret: the FIPS build's module
+	// refuses an HMAC key under 112 bits (PAMv2's Phase 22).
+	if cfg.EvidenceS3SecretKey != "" && fips.HMACKeyTooShort("AWS4"+cfg.EvidenceS3SecretKey) {
+		errs = append(errs, fmt.Sprintf("PAM_EVIDENCE_S3_SECRET_KEY is too short for the FIPS build: SigV4's first key, \"AWS4\" followed by it, must be %d bytes at least", fips.MinHMACKeyBytes))
+	}
+	return errs
 }
 
 // SSHCAEnabled reports whether the SSH certificate authority is on: a local

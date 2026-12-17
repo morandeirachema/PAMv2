@@ -83,6 +83,6 @@ func (a *probeArtifact) Close() string {
 	defer a.mu.Unlock()
 	_ = a.f.Close()
 	sum := hex.EncodeToString(a.hasher.Sum(nil))
-	chain := a.p.chain.append(sum)
+	chain := a.p.chain.append(a.path, sum)
 	return fmt.Sprintf("file:%s bytes:%d sha256:%s chain:%s", a.path, a.n, sum, chain)
 }

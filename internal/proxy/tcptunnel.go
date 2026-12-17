@@ -81,7 +81,7 @@ func (p *Proxy) serveTCP(ctx context.Context, sconn *ssh.ServerConn, chans <-cha
 	defer func() {
 		if capture != nil {
 			path, sum, n := capture.Close()
-			chainHash := p.chain.append(sum)
+			chainHash := p.chain.append(path, sum)
 			p.auditClosing(ctx, actor, "session.record",
 				fmt.Sprintf("proto:tcp target:%s file:%s sha256:%s bytes:%d chain:%s", target.Name, filepath.Base(path), sum, n, chainHash))
 		}
