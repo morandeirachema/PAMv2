@@ -42,7 +42,7 @@ look for it, once.
 | **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval) · [Magic-link approval](#96d-magic-link-approval) · [Recurring access requests](#96c-recurring-access-requests) · [A justification before connecting](#a-justification-before-connecting) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used) |
 | **AI agents** | [AI agents: the agent broker](#ai-agents-the-agent-broker) |
 | **Watch a session while it happens** | [Supervising live sessions & command control](#94-supervising-live-sessions--command-control) · [Mandatory live supervision](#94b-mandatory-live-supervision) · [Sharing a live session](#94c-sharing-a-live-session) · [Suspending a live session](#94d-suspending-a-live-session) · [Session watermarking](#94e-session-watermarking) · [Login banner and recording consent](#91a-login-banner-and-recording-consent) |
-| **Evidence afterwards: recordings, audit, reports** | [9. Logs & audit](#9-logs--audit) · [Audit trail (database)](#92-audit-trail-database) · [Session recordings](#93-session-recordings) · [What actually RAN: post-session forensic reconstruction](#93b-what-actually-ran-post-session-forensic-reconstruction) · [Recording and watching RDP/VNC desktops](#93c-recording-and-watching-rdpvnc-desktops) · [Recording collections: the evidence for one case](#93d-recording-collections-the-evidence-for-one-case) · [What is in a recording, without replaying it](#93e-what-is-in-a-recording-without-replaying-it) · [Reports, critical targets and the daily digest](#92c-reports-critical-targets-and-the-daily-digest) · [A live NIS2 compliance report](#92b-a-live-nis2-compliance-report) · [Access certification campaigns](#96-access-certification-campaigns) · [Privileged threat analytics](#97-privileged-threat-analytics) · [Identity blast radius / CIEM](#98-identity-blast-radius--ciem) · [What can this subject reach?](#99-what-can-this-subject-reach) |
+| **Evidence afterwards: recordings, audit, reports** | [9. Logs & audit](#9-logs--audit) · [Audit trail (database)](#92-audit-trail-database) · [Evidence on write-once storage](#92a-evidence-on-write-once-storage) · [Session recordings](#93-session-recordings) · [What actually RAN: post-session forensic reconstruction](#93b-what-actually-ran-post-session-forensic-reconstruction) · [Recording and watching RDP/VNC desktops](#93c-recording-and-watching-rdpvnc-desktops) · [Recording collections: the evidence for one case](#93d-recording-collections-the-evidence-for-one-case) · [What is in a recording, without replaying it](#93e-what-is-in-a-recording-without-replaying-it) · [Reports, critical targets and the daily digest](#92c-reports-critical-targets-and-the-daily-digest) · [A live NIS2 compliance report](#92b-a-live-nis2-compliance-report) · [Access certification campaigns](#96-access-certification-campaigns) · [Privileged threat analytics](#97-privileged-threat-analytics) · [Identity blast radius / CIEM](#98-identity-blast-radius--ciem) · [What can this subject reach?](#99-what-can-this-subject-reach) |
 | **Emergencies, keys and when something is wrong** | [8. Break-glass procedure](#8-break-glass-procedure) · [Break-glass v2: M-of-N quorum unseal](#break-glass-v2-m-of-n-quorum-unseal) · [Rotating the vault key](#rotating-the-vault-key) · [On-prem HSM (PKCS#11 KEK)](#on-prem-hsm-pkcs11-kek) · [10. Security & hardening notes](#10-security--hardening-notes) · [11. Troubleshooting](#11-troubleshooting) |
 
 ---
@@ -466,7 +466,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_CLIENT_CERT_HEADER` | | (off) | Header a TLS-terminating proxy forwards the client certificate in, as URL-escaped PEM (nginx's `$ssl_client_escaped_cert`); read only from a TCP peer in `PAM_CLIENT_CERT_PROXIES`, with `PAM_TRUSTED_PROXY_HOPS` above 0, at the server's API and the agents' door, and the certificate is verified either way |
 | `PAM_CLIENT_CERT_PROXIES` | | (off) | The addresses of the proxies that may set `PAM_CLIENT_CERT_HEADER`: a comma-separated list of IP addresses and CIDR prefixes, matched against the request's TCP peer. A header proves no key, only the proxy's handshake does, so a header from any other peer is ignored. Required with the header |
 | `PAM_VENDOR_SWEEP_INTERVAL_MIN` | | `0` (off) | How often the sweeper cuts a vendor's **live** session once its contract grant's window closes (`vendor.session_expired`), so access ends with the contract rather than at the next connect. |
-| `PAM_OT_AIRGAP` | | `false` | Air-gapped sites. Forces the no-op alerter **and refuses to start** alongside anything that would call out of the enclave — the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook and the report digest (for SAML, use `PAM_SAML_IDP_METADATA_FILE` inside the enclave), each unless named in `PAM_OT_AIRGAP_ALLOW` — and rejects `PAM_KEK_PROVIDER=aws-kms` and `PAM_ENTRA_TENANT_ID` outright. It is a fail-closed startup gate, not a mute switch. |
+| `PAM_OT_AIRGAP` | | `false` | Air-gapped sites. Forces the no-op alerter **and refuses to start** alongside anything that would call out of the enclave — the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook, the report digest and the evidence bucket's `PAM_EVIDENCE_S3_ENDPOINT` (for SAML, use `PAM_SAML_IDP_METADATA_FILE` inside the enclave), each unless named in `PAM_OT_AIRGAP_ALLOW` — and rejects `PAM_KEK_PROVIDER=aws-kms`, `PAM_ENTRA_TENANT_ID` and an evidence bucket with no endpoint (AWS S3) outright. It is a fail-closed startup gate, not a mute switch. |
 | `PAM_OT_AIRGAP_ALLOW` | | — | Comma-separated variable names you certify resolve **inside** the enclave, re-permitting them under air-gap. Without this the gate has no escape hatch, which is why an air-gapped site with an internal SIEM could not start. |
 | `PAM_ALERT_WEBHOOK` | | (off) | HTTP endpoint POSTed a JSON alert on break-glass access/unseal and newly flagged risk (Slack/PagerDuty/…). Use HTTPS — a plaintext or non-loopback `http://` URL is warned about at startup. Deliveries queue (256) for one worker, so a slow endpoint never holds up a request; an event that finds the queue full is dropped and logged. |
 | `PAM_ALERT_WEBHOOK_SECRET` | | (off) | Signs each webhook delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`, so your receiver can refuse a POST that is not PAMv2's. The agent broker's deliveries (`PAM_ALERT_WEBHOOK_URL`) are signed with the same secret. |
@@ -477,7 +477,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_AUDIT_HMAC_KEY` | | (custody) | base64 32-byte key: seeds the audit trail's chain key in shared custody (`audit_hmac_key`) when it holds none, and verifies the keyed chain written before PAMv2's Phase 6. The trail is chained whether or not it is set (`GET /api/audit/verify`). |
 | `PAM_AUDIT_SIGN_SEED` | | (custody) | base64 32-byte ed25519 seed: seeds the trail's head signer in shared custody (`audit_sign_seed`) when it holds none. The signed head is `GET /api/audit/head`. |
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
-| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. The chained trail is cut only behind an archive (`PAM_RETENTION_ARCHIVE_DIR`): its aged rows are sealed as a signed evidence pack beside the head they end at, the cut is recorded (`audit.trail_cut`) and they go, and `GET /api/audit/verify` verifies from that anchor (PAMv2's Phase 17). Without an archive directory no row is deleted. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
+| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. The chained trail is cut only behind an archive (`PAM_RETENTION_ARCHIVE_DIR`, or an evidence bucket that keeps the archive, PAMv2's Phase 32): its aged rows are sealed as a signed evidence pack beside the head they end at, the cut is recorded (`audit.trail_cut`) and they go, and `GET /api/audit/verify` verifies from that anchor (PAMv2's Phase 17). Without an archive no row is deleted. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence; the first sweep is at start (since Phase 32). See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
 | `PAM_ESCROW_RECIPIENT_FILE` | | (off) | PEM public key (RSA, 3072 bits or more) every escrow export is sealed to (PAMv2's Phase 20); set, every current secret is exported on a schedule; unset, nothing is written. See [BACKUP-AND-RESTORE](BACKUP-AND-RESTORE.md#secrets-that-survive-the-pam-the-escrow-export) |
 | `PAM_ESCROW_DIR` | | (off) | Where exports are written (its own volume, write-once); needed with the recipient |
@@ -488,8 +488,15 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_SSH_CA_TRANSIT_KEY` | | (none) | The Transit key (ecdsa-p256 or ed25519); `PAM_SSH_CA_TRANSIT_ADDR` and `_TOKEN` default to the vault's `PAM_KEK_TRANSIT_*` |
 | `PAM_ROTATION_NOTICE_HOSTS` | | (off) | Hosts (`host`, or `host:port`) a rotation notice may be sent to (PAMv2's Phase 26); set, an administrator may subscribe an https address on one of them to the rotations of a target or of a label. See [Rotation notices](#rotation-notices-telling-what-else-depends-on-a-secret) |
 | `PAM_ROTATION_NOTICE_CA` | | (system roots) | PEM bundle a receiver's certificate must chain to; needs the hosts |
-| `PAM_AUDIT_CHECKPOINT_DIR` | | (off) | Where the trail's signed head is written on a schedule (PAMv2's Phase 25), its own volume, out of reach of the database's administrators; set, the trail is also checked against the newest one at start, before each export and at `GET /api/audit/verify`. See [Audit trail](#92-audit-trail-database) |
+| `PAM_AUDIT_CHECKPOINT_DIR` | | (off) | Where the trail's signed head is written on a schedule (PAMv2's Phase 25), its own volume, out of reach of the database's administrators; set, the trail is also checked against the newest one at start, before each export and at `GET /api/audit/verify`. An evidence bucket that keeps checkpoints (below) does the same without it. See [Audit trail](#92-audit-trail-database) |
 | `PAM_AUDIT_CHECKPOINT_INTERVAL_MIN` | | `60` | How often a checkpoint is written (1 to 1440), the first at start; nothing is written while nothing has happened in the trail |
+| `PAM_EVIDENCE_S3_BUCKET` | | (off) | An S3 bucket **with Object Lock** the server's evidence is written to (PAMv2's Phase 32): each object once, locked in compliance mode until its retention date, so nobody, the bucket's administrators included, removes it before then. Set, the server does not start against a bucket that does not say Object Lock is on. Environment only, never a stored setting. See [Evidence on write-once storage](#92a-evidence-on-write-once-storage) |
+| `PAM_EVIDENCE_S3_RETAIN_DAYS` | with the bucket | (none) | How long each object is locked from its write (1 to 36500). No default: nobody can shorten a compliance-mode lock afterwards, so how long is yours to say |
+| `PAM_EVIDENCE_S3_STORE` | | `checkpoints,archive,recordings` | Which evidence goes to the bucket, comma-separated: the trail's checkpoints, the archive retention writes before it cuts, the session recordings. Each beside any directory set for it |
+| `PAM_EVIDENCE_S3_ENDPOINT` | | `https://s3.<region>.amazonaws.com` | The S3 service, addressed by path (`<endpoint>/<bucket>/<key>`), so MinIO and other S3-compatible stores work: `http://minio:9000`. Plain http is logged as a warning |
+| `PAM_EVIDENCE_S3_REGION` | | `us-east-1` | The region requests are signed for (SigV4) |
+| `PAM_EVIDENCE_S3_PREFIX` | | (none) | Put before every key (`pam/prod/` gives `pam/prod/checkpoints/…`), so one bucket can hold more than one deployment's evidence |
+| `PAM_EVIDENCE_S3_ACCESS_KEY` / `_SECRET_KEY` | | (the AWS default chain) | The keys requests are signed with, both or neither; neither is the AWS SDK's default chain (environment, web identity, an instance's role). Never logged. Give them no permission to delete: see the policy in §9.2a |
 | `PAM_ESCROW_EXCLUDE` | | (none) | Targets whose secrets never leave, comma-separated, in any capitals; the export lists what it left out, and a name that matches no target is logged and recorded. DoubleLocked credentials are always left out |
 | `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable as a record (`GET /v1/audit`, `/verify`, `/head`, `/jwks`), and the one trail names its head since Phase 6. Loaded only when that chain holds a row. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
@@ -5183,7 +5190,9 @@ already there. The audit list takes the same kind of filters: `actor`, `action` 
 ends in `*`), `since`, `until`, and `before_id` to page.
 
 **Retention.** Recordings and audit rows grow without bound unless you
-prune them. A leader-locked worker (one replica per tick) sweeps on a schedule:
+prune them. A leader-locked worker (one replica per tick) sweeps when the server
+starts and then on a schedule (the sweep at start since PAMv2's Phase 32: until then a
+server restarted more often than the interval never swept at all):
 
 ```bash
 export PAM_RECORDING_RETENTION_DAYS=90    # delete recordings older than 90 days
@@ -5207,8 +5216,9 @@ pam-server -verify-export audit-cut-1234-20270101T000000Z.pack.json \
   -head audit-cut-1234-20270101T000000Z.head.json -trust <signer kid>
 ```
 
-Without an archive directory the worker deletes nothing and logs why. Both windows
-default to `0` (keep forever).
+Without an archive, a directory or an evidence bucket that keeps the archive
+([§9.2a](#92a-evidence-on-write-once-storage)), the worker deletes nothing and logs why.
+Both windows default to `0` (keep forever).
 
 **Archive to WORM before pruning.** Deleting evidence is only
 acceptable once it is safely somewhere else. Point the worker at an archive
@@ -5233,6 +5243,114 @@ export PAM_RETENTION_ARCHIVE_DIR=/mnt/worm/pamv1
   an archived artifact.
 - **With the HMAC chain on you now still get the scheduled export**; only the
   delete stays manual (re-anchor the chain, then reclaim the space).
+
+### 9.2a Evidence on write-once storage
+
+PAMv2's Phase 32. The advice above, *a WORM bucket*, is now something the server follows
+itself. Checkpoints, the archive retention writes and sealed recordings went to a
+directory, and a directory is as safe as whoever can delete in it. Name an **S3 bucket
+with Object Lock** and the server writes each of them there too, once, locked in
+**compliance mode** until a retention date: nobody removes it before that date, not the
+bucket's administrators, not the account's root, not this server's own credentials.
+
+```bash
+export PAM_EVIDENCE_S3_BUCKET=pam-evidence
+export PAM_EVIDENCE_S3_RETAIN_DAYS=2555            # seven years; required, and final for each object
+export PAM_EVIDENCE_S3_STORE=checkpoints,archive,recordings   # the default: all three
+export PAM_EVIDENCE_S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com   # or http://minio:9000
+export PAM_EVIDENCE_S3_REGION=eu-west-1
+export PAM_EVIDENCE_S3_PREFIX=pam/prod             # optional
+export PAM_EVIDENCE_S3_ACCESS_KEY=…  PAM_EVIDENCE_S3_SECRET_KEY=…   # or neither: the AWS default chain
+```
+
+**What goes there, and what stays on disk.** Each kind is a choice (`PAM_EVIDENCE_S3_STORE`),
+and the bucket is added beside the directories, never instead of a local write:
+
+| Kind | Key | When | The local copy |
+|---|---|---|---|
+| `checkpoints` | `<prefix>checkpoints/checkpoint-<UTC>-<row>.json` | every checkpoint (Phase 25), the same bytes as the file | `PAM_AUDIT_CHECKPOINT_DIR` is optional with the bucket. Set both and both are written, and the trail is held to the newest checkpoint of the two |
+| `archive` | `<prefix>archive/audit-before-….jsonl`, `audit-cut-<id>-<UTC>.pack.json`, `.head.json` | each retention sweep, before anything is deleted | `PAM_RETENTION_ARCHIVE_DIR` is optional with the bucket: the trail is cut behind the bucket's archive alone. Set both and both are written; either failing deletes nothing |
+| `recordings` | `<prefix>recordings/<file name>` | as each recording is closed, sent off the session's path | Always written: a session streams to disk and is played back from there. The bucket gets the finished file, as it is on disk (sealed when `PAM_RECORDING_ENCRYPT` is on). Retention removes a local recording only once the bucket holds the same bytes |
+
+With `archive` but not `recordings`, an aged recording still goes to
+`recordings/<name>` before retention removes it from disk.
+
+**What the server does, and refuses.**
+
+- **It does not start** against a bucket that does not say Object Lock is on
+  (`GetObjectLockConfiguration`), that is not there, or that does not answer: what it
+  wrote there could be removed. This is unlike a trail that no longer reaches its
+  checkpoint, which does not stop the start (Phase 25): that is evidence the server
+  reports, this is a setting that is wrong.
+- **Each object is written once**: `If-None-Match: *`, with the retention date and mode on
+  the write itself (not the bucket's default), a SHA-256 checksum the bucket checks
+  (and `Content-MD5`, except in the [FIPS build](FIPS.md), which sends the
+  checksum alone). A name the bucket already holds with the same bytes is left as it is; with
+  other bytes it is refused and said. A recording is sent only while its bytes are those
+  its row in the trail names.
+- **Reading back lists every version** (`ListObjectVersions`): a delete marker, which S3
+  lets anyone with `s3:DeleteObject` place even on a locked bucket, hides no checkpoint
+  from the server. Only checkpoints this server's signers signed are believed, as from a
+  directory. `GET /api/audit/verify` says where the newest came from:
+  `"checkpoint":{"file":"…","source":"bucket","reach":"reached",…}`.
+- **When the bucket fails a write**: a checkpoint is `audit.checkpoint_failed`
+  (`stage:bucket`) and an alert; the archive is an error in the log and nothing is
+  pruned; a recording is tried again with a growing wait, and one that still cannot be
+  sent (or that the bucket refuses for what it is) is `recording.bucket_failed` and an
+  alert, and its local file stays.
+- **Nothing else reaches the bucket.** No route lists, reads or removes what is there; the
+  client the server holds has no call that removes (`TestTheBucketCannotRemove`); the
+  settings are environment only, never a stored setting a console could change. AI agents
+  get nothing: no tool, no route.
+
+**Making the bucket.** Object Lock is chosen when a bucket is made:
+
+```bash
+aws s3api create-bucket --bucket pam-evidence --object-lock-enabled-for-bucket \
+  --create-bucket-configuration LocationConstraint=eu-west-1
+mc mb --with-lock local/pam-evidence          # MinIO
+```
+
+Give the server's credentials what it uses and nothing that removes:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": [
+   "s3:GetBucketObjectLockConfiguration", "s3:ListBucket", "s3:ListBucketVersions",
+   "s3:PutObject", "s3:PutObjectRetention", "s3:GetObject", "s3:GetObjectVersion"],
+ "Resource": ["arn:aws:s3:::pam-evidence", "arn:aws:s3:::pam-evidence/*"]}]}
+```
+
+Not `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:BypassGovernanceRetention` or
+`s3:PutBucketObjectLockConfiguration`. A compliance-mode lock refuses a delete of a
+locked version whatever the policy says; the policy keeps the delete markers away too.
+
+**Checked without the server.** The offline checks read the bucket by an `s3://` address,
+with the endpoint, region, prefix and keys of `PAM_EVIDENCE_S3_*` in the environment (keys
+that can only read are enough):
+
+```bash
+pam-server -verify-checkpoints s3://pam-evidence -trust <public key or kid>
+#   (the prefix's checkpoints/, every version of each; or s3://pam-evidence/<key> for one)
+pam-server -verify-export s3://pam-evidence/pam/prod/archive/audit-cut-1234-20270101T000000Z.pack.json \
+  -head s3://pam-evidence/pam/prod/archive/audit-cut-1234-20270101T000000Z.head.json -trust <kid>
+#   an object's version by ?versionId=…
+```
+
+**Worth knowing.**
+
+- The retention date is fixed at the write: a compliance-mode lock can be extended, never
+  shortened, by anyone. Recordings are the large kind; leave them out of
+  `PAM_EVIDENCE_S3_STORE` if a locked copy of each costs more than it is worth to you.
+- The bucket does not encrypt what the server sends: turn on `PAM_RECORDING_ENCRYPT`
+  (the start warns without it when recordings go there) and the bucket's own encryption.
+- `http://` endpoints work and are warned about: the requests are signed, not hidden.
+  A private CA for an https endpoint is the system's trust store (`SSL_CERT_FILE`).
+- In the FIPS build the secret key must be 10 characters at least: SigV4's first key is
+  `AWS4` and it, and the module refuses an HMAC key under 112 bits.
+- Proven on a real MinIO with Object Lock in CI (`real-software`,
+  `evidence-worm.sh`): a checkpoint, an archive and a recording each land locked, a
+  delete before the date is refused by MinIO itself, and the trail is checked against the
+  checkpoint read back from it.
 
 ### 9.2b A live NIS2 compliance report
 
@@ -7126,6 +7244,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | PAMv2's Phase 32: *Evidence on write-once storage* (§9.2a), an S3 bucket with Object Lock (`PAM_EVIDENCE_S3_*`) for checkpoints, the archive and recordings, read back by the checks and the offline tools (`s3://`); retention sweeps at start. |
 | 2026-12-17 | The review of Phase 31: only the grants that admit a session widen an exec session's namespaces, and the brokered kubectl door is held to them too; a session that ends while its token is made opens no exec; a minting token is never revealed, checked out, delivered to an application or exported; a pod login may name its minter (`<pod>@<minter>@<target>`); the example's admission policy holds the minter's tokens to a bound Secret and ten minutes. |
 | 2026-12-17 | PAMv2's Phase 31: *Kubernetes exec sessions*, a person's shell in a pod through the SSH gateway and the portal's terminal (`PAM_K8S_EXEC_SESSIONS`), on a token made for the session from a `k8s_token_request` credential and bound to a Secret deleted at its end; a person's grant names namespaces on a `kubernetes` target. |
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
