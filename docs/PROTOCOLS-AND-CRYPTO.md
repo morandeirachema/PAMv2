@@ -3,7 +3,7 @@
 > Every protocol PAMv2 speaks or brokers, and every cryptographic mechanism it
 > relies on — with the file that implements each one.
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.3.1.
+> Last updated: 2026-12-13 · Reflects: PAMv2 v0.4.0.
 
 **The FIPS build and the cipher profile** (PAMv2's Phase 22) have a page of their own,
 [FIPS](FIPS.md): every algorithm below marked approved or not by the Go Cryptographic Module

@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+PAMv2's sixth release: Phases 23 to 29, and the thirty fixes of their review, each with a test
+that fails without it. Every planned phase has shipped. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.0`, `pam-server` with the agent broker in it | `sha256:224911e65d119a59e5ebd9f843bfb44cfd3211fdd8b592f94e6ba1bfcd6589c3` |
+| `ghcr.io/morandeirachema/pamv2:0.4.0-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:d1b4fb837f0ebcaa920e20a3ee09500b9df8a66656478a9d01769b14d5197813` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.0) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.3.1 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, phase by phase from Phase 23 and then under "The
+review of 2026-12-16": migrations 0099, 0100 and 0101 apply at the first start, and nothing new
+is on until it is set.
+
 ### Fixed: the review of Phases 23 to 29 (2026-12-16)
 
 Four reviewers read the code of Phases 23 to 29 before a release; thirty findings are fixed,
