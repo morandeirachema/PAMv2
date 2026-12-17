@@ -80,9 +80,11 @@ kubectl -n ledger run shell-2 --image=busybox:1.37 --restart=Never -- sleep 3600
 kubectl -n payments wait --for=condition=Ready pod/shell-1 --timeout=180s >/dev/null || fail "the pod did not start"
 kubectl apply -f deploy/k8s/k8s-exec-session-rbac.example.yaml >/dev/null
 can() { kubectl auth can-i "$@" 2>/dev/null || true; }
-[ "$(can create pods/exec --as=$EXEC_SA -n payments)" = yes ] || fail "pamv2-exec cannot exec in payments"
-[ "$(can create pods/exec --as=$EXEC_SA -n ledger)" = no ] || fail "pamv2-exec can exec in ledger"
-[ "$(can create pods/exec --as=$MINTER -n payments)" = no ] || fail "the minter can exec"
+# A subresource is asked for as one: "pods/exec" would be a pod named exec.
+for _ in $(seq 1 20); do [ "$(can create pods --subresource=exec --as=$EXEC_SA -n payments)" = yes ] && break; sleep 1; done
+[ "$(can create pods --subresource=exec --as=$EXEC_SA -n payments)" = yes ] || fail "pamv2-exec cannot exec in payments"
+[ "$(can create pods --subresource=exec --as=$EXEC_SA -n ledger)" = no ] || fail "pamv2-exec can exec in ledger"
+[ "$(can create pods --subresource=exec --as=$MINTER -n payments)" = no ] || fail "the minter can exec"
 [ "$(can get secrets --as=$MINTER -n pamv2-exec)" = no ] || fail "the minter can read secrets"
 [ "$(can create serviceaccounts/pamv2-exec --subresource=token --as=$MINTER -n pamv2-exec)" = yes ] || fail "the minter cannot mint for pamv2-exec"
 [ "$(can create serviceaccounts/default --subresource=token --as=$MINTER -n pamv2-exec)" = no ] || fail "the minter can mint for another account"
