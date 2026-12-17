@@ -14,6 +14,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/recording"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -26,6 +27,10 @@ type credentialIn struct {
 	Secret      string `json:"secret"`
 	SecretType  string `json:"secret_type"`
 	Provisioner bool   `json:"provisioner"`
+	// Template is a k8s_token_request credential's "namespace/name": the
+	// service account the tokens it mints are for (PAMv2's Phase 31). No
+	// other type takes one.
+	Template string `json:"template"`
 }
 
 // createCredential vaults a secret for a target, encrypting it under the target's
@@ -45,7 +50,13 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "username "+validName(in.Username).Error())
 		return
 	case !validSecret[in.SecretType]:
-		writeError(w, http.StatusUnprocessableEntity, `secret_type must be "password", "ssh_key", "ssh_ca", "db_zsp", "file", "k8s_token" or "totp"`)
+		writeError(w, http.StatusUnprocessableEntity, `secret_type must be "password", "ssh_key", "ssh_ca", "db_zsp", "file", "k8s_token", "k8s_token_request" or "totp"`)
+		return
+	case in.SecretType == store.SecretTypeK8sTokenRequest && !validTokenTemplate(in.Template):
+		writeError(w, http.StatusUnprocessableEntity, "a k8s_token_request credential names the service account its tokens are minted for: template namespace/name")
+		return
+	case in.SecretType != store.SecretTypeK8sTokenRequest && in.Template != "":
+		writeError(w, http.StatusUnprocessableEntity, "only a k8s_token_request credential takes a template")
 		return
 	case !zsp && in.Secret == "":
 		writeError(w, http.StatusUnprocessableEntity, "secret is required")
@@ -94,7 +105,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	// Insert first so the row has an ID, then bind the ciphertext to (target,
 	// credential) via the AAD and store it. Roll the row back if either fails.
-	c := store.Credential{TargetID: target.ID, Username: in.Username, SecretType: in.SecretType, Provisioner: in.Provisioner}
+	c := store.Credential{TargetID: target.ID, Username: in.Username, SecretType: in.SecretType, Provisioner: in.Provisioner, Template: in.Template}
 	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
 		storeError(w, err)
 		return
@@ -141,10 +152,17 @@ func protocolsFor(secretType string) []string {
 		return []string{"ssh"}
 	case store.SecretTypeDBZSP:
 		return []string{"postgres", "mssql"}
-	case store.SecretTypeK8sToken:
+	case store.SecretTypeK8sToken, store.SecretTypeK8sTokenRequest:
 		return []string{"kubernetes"}
 	}
 	return nil
+}
+
+// validTokenTemplate is a k8s_token_request credential's template rule:
+// namespace/name, each by its Kubernetes rule (PAMv2's Phase 31).
+func validTokenTemplate(t string) bool {
+	ns, sa, ok := strings.Cut(t, "/")
+	return ok && k8s.ValidNamespace(ns) && k8s.ValidServiceAccount(sa)
 }
 
 // secretTypeFitsProtocol reports whether a credential of this secret type may

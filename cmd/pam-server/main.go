@@ -1667,6 +1667,7 @@ func run() error {
 		EndpointAgents:            endpointAgents,
 		ProbeHub:                  probeHub,
 		K8s:                       k8sCfg,
+		K8sExecSessions:           cfg.K8sExecSessions,
 		SessionForensics:          cfg.SessionForensics,
 		SessionForensicsMaxEvents: cfg.SessionForensicsMaxEvents,
 		SessionForensicsTimeout:   time.Duration(cfg.SessionForensicsTimeoutSec) * time.Second,
@@ -1911,6 +1912,8 @@ func run() error {
 			PortForward:          cfg.SSHPortForward,
 			TCPCapture:           cfg.TCPCapture,
 			TCPCaptureMaxBytes:   int64(cfg.TCPCaptureMaxMB) << 20,
+			K8sExec:              cfg.K8sExecSessions,
+			K8s:                  k8sCfg,
 			ICAPClient:           icapClient,
 		})
 		if err != nil {

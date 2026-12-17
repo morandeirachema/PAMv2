@@ -526,6 +526,14 @@ const (
 	// CLUSTER's own RBAC; PAMv1 brokers and audits the call, it does not
 	// re-implement Kubernetes authorization.
 	SecretTypeK8sToken = "k8s_token"
+	// SecretTypeK8sTokenRequest is the token of a minting service account,
+	// whose only rights are to ask TokenRequest for tokens of the service
+	// account its Template names ("namespace/name") and to make and delete
+	// the Secrets those tokens are bound to. The agent broker mints with it
+	// per call (PAMvMCP Phase 60); the SSH gateway mints with it per exec
+	// session (PAMv2's Phase 31), a token bound to a Secret made for the
+	// session and deleted when it ends. Nobody is ever handed a minted token.
+	SecretTypeK8sTokenRequest = "k8s_token_request"
 	// SecretTypeTOTP (Phase 298) holds the seed of a time-based one-time
 	// password — the second factor of a shared account on a console PAMv1
 	// does not broker. It is the one secret PAMv1 never hands out, to anyone:

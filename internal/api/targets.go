@@ -14,6 +14,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/expect"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/timeframe"
 )
@@ -28,7 +29,7 @@ var (
 	// extended to databases in Phase 129): neither stores a secret — the proxy
 	// mints a short-lived certificate, or provisions-and-drops an ephemeral
 	// database role, just-in-time instead.
-	validSecret = map[string]bool{store.SecretTypePassword: true, store.SecretTypeSSHKey: true, store.SecretTypeSSHCA: true, store.SecretTypeDBZSP: true, store.SecretTypeFile: true, store.SecretTypeK8sToken: true, store.SecretTypeTOTP: true}
+	validSecret = map[string]bool{store.SecretTypePassword: true, store.SecretTypeSSHKey: true, store.SecretTypeSSHCA: true, store.SecretTypeDBZSP: true, store.SecretTypeFile: true, store.SecretTypeK8sToken: true, store.SecretTypeK8sTokenRequest: true, store.SecretTypeTOTP: true}
 )
 
 // validOverride reports whether v is "" (inherit) or a mode the rank map knows.
@@ -388,12 +389,18 @@ type grantIn struct {
 	// Rights narrows the target's sub-protocol set for this subject (Phase
 	// 270); empty is the target's own set.
 	Rights string `json:"rights,omitempty"`
-	// Justification and Namespaces belong to a grant to an AI agent (subject
-	// type "agent", PAMv2's Phase 5): why it was given, and the Kubernetes
-	// namespaces it reaches on a kubernetes target.
+	// Justification belongs to a grant to an AI agent (subject type "agent",
+	// PAMv2's Phase 5): why it was given. Namespaces are the Kubernetes
+	// namespaces a grant on a kubernetes target reaches: an agent's k8s_*
+	// tools, and since PAMv2's Phase 31 a person's exec sessions (none named
+	// is every namespace).
 	Justification string   `json:"justification,omitempty"`
 	Namespaces    []string `json:"namespaces,omitempty"`
 }
+
+// maxGrantNamespaces bounds the namespaces one grant names, as the agent
+// broker bounds its own.
+const maxGrantNamespaces = 32
 
 // agentNameRe is an agent's name, as the agent broker makes one: it is part
 // of an upstream tool's name (<target>__<tool>), so no underscore.
@@ -447,8 +454,11 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 	case in.SubjectType == store.GrantSubjectAgent && !agentNameRe.MatchString(in.Subject):
 		writeError(w, http.StatusUnprocessableEntity, "an agent's name is lower-case letters, digits and hyphens, 63 at most")
 		return
-	case in.SubjectType != store.GrantSubjectAgent && (in.Justification != "" || len(in.Namespaces) > 0):
-		writeError(w, http.StatusUnprocessableEntity, "justification and namespaces belong to a grant to an agent")
+	case in.SubjectType != store.GrantSubjectAgent && in.Justification != "":
+		writeError(w, http.StatusUnprocessableEntity, "justification belongs to a grant to an agent")
+		return
+	case len(in.Namespaces) > maxGrantNamespaces:
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("a grant names %d namespaces at most", maxGrantNamespaces))
 		return
 	case len(in.Justification) > 500:
 		writeError(w, http.StatusUnprocessableEntity, "justification is 500 characters at most")
@@ -458,6 +468,26 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 		if validName(ns) != nil {
 			writeError(w, http.StatusUnprocessableEntity, "namespace "+validName(ns).Error())
 			return
+		}
+	}
+	// A person's grant names namespaces only on a kubernetes target, where
+	// they bound the pods an exec session reaches (PAMv2's Phase 31); each is
+	// a namespace name, or it would bound nothing.
+	if len(in.Namespaces) > 0 && in.SubjectType != store.GrantSubjectAgent {
+		t, err := s.store.GetTarget(r.Context(), id)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		if t.Protocol != "kubernetes" {
+			writeError(w, http.StatusUnprocessableEntity, "a person's grant names namespaces only on a kubernetes target")
+			return
+		}
+		for _, ns := range in.Namespaces {
+			if !k8s.ValidNamespace(ns) {
+				writeError(w, http.StatusUnprocessableEntity, "namespace "+strconv.Quote(ns)+" is not a Kubernetes namespace name")
+				return
+			}
 		}
 	}
 	if in.SubjectType == "role" {
@@ -501,6 +531,9 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 	rightsDetail := ""
 	if rights != "" {
 		rightsDetail = " rights:" + rights
+	}
+	if len(g.Namespaces) > 0 {
+		rightsDetail += " namespaces:" + auditField(strings.Join(g.Namespaces, ","), 400)
 	}
 	s.audit(r.Context(), "grant.create", fmt.Sprintf("target:%d %s:%s", id, g.SubjectType, g.Subject)+credDetail+lifetimeDetail(in.ExpiresAt, frame)+rightsDetail)
 	writeJSON(w, http.StatusCreated, g)

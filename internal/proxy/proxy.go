@@ -38,6 +38,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/icap"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/oncall"
 	"github.com/morandeirachema/pamv2/internal/posture"
@@ -239,6 +240,18 @@ type Config struct {
 	// security key (sk-), as their sign-in (PAM_PROXY_PUBLICKEY_LOGIN,
 	// PAMv2's Phase 12); the token as a password works either way.
 	PublicKeyLogin bool
+	// K8sExec lets the gateway open a shell, or one command, in a pod of a
+	// kubernetes target for a person (PAM_K8S_EXEC_SESSIONS, PAMv2's Phase
+	// 31): the login names the pod, <namespace>/<pod>[/<container>]@<target>,
+	// and the session runs on a token TokenRequest makes for it, bound to a
+	// Secret made for the session and deleted when it ends. Off, no pod login
+	// is brokered.
+	K8sExec bool
+	// K8s is how the API servers are reached: their trust and bounds
+	// (PAM_K8S_CA_FILE, PAM_K8S_INSECURE_SKIP_VERIFY, PAM_K8S_TIMEOUT_SEC), the
+	// brokered operations' own. A session sets the URL (the target's) and the
+	// bearer.
+	K8s k8s.Config
 }
 
 // SessionForensics describes one finished interactive session to the
@@ -325,6 +338,10 @@ type Proxy struct {
 	// onForensics is the post-session reconstruction hook (Phase 157); nil =
 	// disabled.
 	onForensics func(SessionForensics)
+	// k8sExec and k8sCfg are PAMv2's Phase 31: exec sessions in pods, and how
+	// an API server is reached.
+	k8sExec bool
+	k8sCfg  k8s.Config
 
 	// pending carries the resolved *auth.Principal from authenticate (where the
 	// SSH password is available) to handleConn (which runs the gates), keyed by a
@@ -426,6 +443,8 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		ticketCheck:    cfg.TicketCheck,
 		posture:        cfg.PostureAttestor,
 		oncall:         cfg.OnCallAttestor,
+		k8sExec:        cfg.K8sExec,
+		k8sCfg:         cfg.K8s,
 	}
 	// The probe's metadata artifacts land beside the session recordings
 	// (Phase 271) — sealed and chained like them — so the hub is given the
@@ -1102,6 +1121,12 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// to the registry so the id a supervisor watches and kills by is the id in
 	// the trail.
 	ctx = session.WithID(ctx, session.NewID())
+	// A login that names a pod (PAMv2's Phase 31): <namespace>/<pod>[/<container>]
+	// before the target. It means a pod only on a kubernetes target, which
+	// lookupTargetCred and the hooks below decide; its namespace is held to
+	// the grants inside admit, before anything is spent.
+	pod, podErr := k8s.ParsePodRef(ext["cred_user"])
+	podLogin := podErr == nil
 	res := p.gate.admit(ctx, admitRequest{
 		principal:  principal,
 		targetName: ext["target"],
@@ -1109,17 +1134,26 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 		reason:     ext["reason"],
 		remoteAddr: remote,
 		serving:    serving,
+		namespace:  pod.Namespace,
 		// The SSH gateway brokers ssh always and winrm only with a runner
 		// configured, so it has no single expected protocol; it uses proxyable
 		// rather than expectProtocol (which the DB proxies use). serveWinRM
 		// re-checks defensively.
-		proxyable: func(t *store.Target) bool {
+		proxyable: func(t *store.Target, c *store.Credential) bool {
+			if t.Protocol == "kubernetes" {
+				return p.k8sRefusal(c, podLogin) == ""
+			}
 			return t.Protocol == "ssh" || (t.Protocol == "winrm" && p.winrm != nil) || (t.Protocol == "telnet" && p.telnet) || t.Protocol == "tcp"
 		},
 		// A Zero Standing Privilege ("ssh_ca") credential has no stored secret;
 		// the proxy mints a short-lived certificate at dial time (dialUpstream)
 		// instead, so admit must not try to decrypt one.
-		skipDecrypt: func(c *store.Credential) bool { return c.IsZSP() || c.ID == 0 }, // ID 0: a tcp target's placeholder (PAMv2's Phase 21)
+		// ID 0: a tcp target's placeholder (PAMv2's Phase 21). A minting
+		// credential (PAMv2's Phase 31) is opened only where it mints and where
+		// the session's Secret is deleted, not for the session's whole life.
+		skipDecrypt: func(c *store.Credential) bool {
+			return c.IsZSP() || c.ID == 0 || c.SecretType == store.SecretTypeK8sTokenRequest
+		},
 		startAudit: func(t *store.Target, c *store.Credential) (string, string) {
 			mode := "interactive"
 			if observe {
@@ -1131,6 +1165,9 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 			detail := fmt.Sprintf("target:%s host:%s:%d cred_user:%s mode:%s", t.Name, auditField(t.Host, 255), t.Port, c.Username, mode)
 			if t.Protocol != "ssh" {
 				detail += " protocol:" + t.Protocol
+			}
+			if t.Protocol == "kubernetes" && podLogin {
+				detail += " pod:" + pod.String()
 			}
 			// A target bound to an endpoint agent is reached through it, never
 			// dialed — say so on the session.start row. A store error here fails
@@ -1145,6 +1182,10 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 		},
 	})
 	if res.outcome != admitOK {
+		if res.gate == gateProtocolProxyable && res.target != nil && res.target.Protocol == "kubernetes" {
+			p.refuseK8s(ctx, chans, actor, res.target, p.k8sRefusal(res.cred, podLogin))
+			return
+		}
 		p.refuse(ctx, chans, res, actor, login, role, remote)
 		return
 	}
@@ -1184,6 +1225,10 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// refused.
 	if target.Protocol == "tcp" {
 		p.serveTCP(ctx, sconn, chans, target, actor, remote, observeMode, res.bounds)
+		return
+	}
+	if target.Protocol == "kubernetes" {
+		p.serveK8sExec(ctx, sconn, chans, target, cred, pod, actor, remote, observeMode, principal.BreakGlass, res.bounds, res.rights, res.restrictions)
 		return
 	}
 	if target.Protocol == "telnet" {
@@ -1413,6 +1458,10 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 		p.log.Warn("session denied: target policy", "actor", actor, "target", res.target.Name, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:target-policy")
 		rejectAll(chans, ssh.Prohibited, "PAMv2: not authorized for this target")
+	case gateNamespace:
+		p.log.Warn("session denied: namespace not granted", "actor", actor, "target", res.target.Name, "namespace", res.reason, "remote", remote)
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" namespace:"+res.reason+" reason:namespace-not-granted") // checked by k8s.ParsePodRef: an RFC 1123 label
+		rejectAll(chans, ssh.Prohibited, "PAMv2: your grants on this target do not reach namespace "+res.reason)
 	case gateTerminalTarget:
 		p.log.Warn("session denied: terminal token for another target", "actor", actor, "target", res.target.Name, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" protocol:"+res.target.Protocol+" reason:terminal-token-target")

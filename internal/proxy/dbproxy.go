@@ -37,6 +37,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/oncall"
 	"github.com/morandeirachema/pamv2/internal/posture"
@@ -972,6 +973,29 @@ func lookupTargetCred(ctx context.Context, st store.Store, targetName, credUser 
 	creds, err := st.ListCredentials(ctx, target.ID, 0, 0)
 	if err != nil {
 		return nil, nil, errors.New("credential lookup failed")
+	}
+	// A pod login (PAMv2's Phase 31): on a kubernetes target the part before
+	// the target names a pod, <namespace>/<pod>[/<container>], not an account,
+	// and the session runs on a token minted for it by the target's one
+	// k8s_token_request credential. A standing k8s_token never opens one.
+	if target.Protocol == "kubernetes" && strings.Contains(credUser, "/") {
+		if _, perr := k8s.ParsePodRef(credUser); perr != nil {
+			return nil, nil, errors.New("a pod is named <namespace>/<pod>[/<container>]")
+		}
+		var minting []int
+		for i := range creds {
+			if creds[i].SecretType == store.SecretTypeK8sTokenRequest {
+				minting = append(minting, i)
+			}
+		}
+		switch len(minting) {
+		case 0:
+			return nil, nil, fmt.Errorf("target %q has no k8s_token_request credential to mint a session's token with", targetName)
+		case 1:
+			return target, &creds[minting[0]], nil
+		default:
+			return nil, nil, fmt.Errorf("target %q has %d k8s_token_request credentials; an exec session needs exactly one", targetName, len(minting))
+		}
 	}
 	// Only a credential that is a way to log in (Phase 298): a vaulted file or
 	// a TOTP seed on the same target is never a candidate, by position or by

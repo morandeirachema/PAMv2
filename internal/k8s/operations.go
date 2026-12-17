@@ -14,9 +14,10 @@ package k8s
 // ordinary synchronous HTTPS requests — one call in, one audited result out —
 // which is exactly the shape `POST /api/targets/{id}/winrm` already proves out
 // end to end. Those are brokered here. `exec`, `attach` and `port-forward`
-// upgrade the connection to a multiplexed SPDY/WebSocket stream whose framing
-// would need its own audit parser (nothing in this codebase generalizes to it);
-// they are deliberately out of scope, documented rather than half-built.
+// upgrade the connection to a multiplexed SPDY/WebSocket stream; none of them
+// is an operation here. Since PAMv2's Phase 31 exec is a person's SESSION
+// instead (exec.go, opened by the SSH gateway on a token made for the session,
+// recorded as a session is); attach and port-forward stay out of scope.
 //
 // # No discovery: the caller names the API version
 //

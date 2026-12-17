@@ -276,6 +276,7 @@ flowchart LR
   n_proxy --> n_expect
   n_proxy --> n_fips
   n_proxy --> n_icap
+  n_proxy --> n_k8s
   n_proxy --> n_logging
   n_proxy --> n_mysqlwire
   n_proxy --> n_oncall

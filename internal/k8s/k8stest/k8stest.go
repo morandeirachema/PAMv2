@@ -10,14 +10,29 @@
 // nothing else (403, as RBAC granting only serviceaccounts/token answers);
 // each token it issues is accepted until it expires, by the server's clock
 // (SetNow).
+//
+// Since PAMv2's Phase 31 it binds and execs: a minting bearer allowed to bind
+// in a namespace (AllowBinding) may make and delete Secrets there, a token may
+// be bound to one of them and is refused once it is gone, as the API server
+// refuses a bound token whose object was deleted, and a token minted for a
+// service account allowed to exec (AllowExec) may open pods/exec over
+// WebSocket (v5.channel.k8s.io or v4.channel.k8s.io) on a pod the server
+// holds. Behind the stream is a small shell: an interactive /bin/sh prints
+// "$ " and answers each line with "ran:<line>"; `/bin/sh -c CMD` writes
+// "ran:CMD" to stdout and "err:CMD" to stderr; "exit N" ends with code N;
+// "cat" echoes stdin until it is closed, and "sleep" waits for the stream to
+// end. Every exec is recorded (Execs).
 package k8stest
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +43,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/morandeirachema/pamv2/internal/k8s"
 )
@@ -58,6 +75,15 @@ type Server struct {
 	minters map[string][]string
 	issued  map[string]Minted
 	now     func() time.Time
+	// Phase 31: who may make binding Secrets where ("namespace"), the
+	// Secrets ("namespace/name" → object), the service accounts whose minted
+	// tokens may exec, and every exec.
+	binders map[string][]string
+	secrets map[string]Secret
+	execSAs map[string]bool
+	execs   []ExecCall
+	// protocols are the subprotocols the exec endpoint offers (nil: v5, v4).
+	protocols []string
 }
 
 // Minted is one token the server issued through TokenRequest.
@@ -66,6 +92,29 @@ type Minted struct {
 	ServiceAccount string // namespace/name
 	Seconds        int
 	ExpiresAt      time.Time
+	// BoundSecret is "namespace/name" of the Secret the token is bound to,
+	// "" for none; BoundUID its uid.
+	BoundSecret string
+	BoundUID    string
+}
+
+// Secret is one Secret the server holds.
+type Secret struct {
+	Namespace, Name, UID, Type string
+	Labels, Annotations        map[string]string
+	HasData                    bool
+}
+
+// ExecCall is one pods/exec the server opened.
+type ExecCall struct {
+	Namespace, Pod, Container string
+	Command                   []string
+	TTY                       bool
+	Bearer                    string
+	ServiceAccount            string // the bearer's, namespace/name
+	Protocol                  string
+	Resizes                   [][2]int
+	Stdin                     string
 }
 
 // AllowMinting lets bearer ask TokenRequest for the named service accounts
@@ -77,6 +126,79 @@ func (s *Server) AllowMinting(bearer string, serviceAccounts ...string) {
 		s.minters = map[string][]string{}
 	}
 	s.minters[bearer] = append(s.minters[bearer], serviceAccounts...)
+}
+
+// AllowBinding lets a minting bearer make and delete Secrets in the named
+// namespaces, to bind tokens to (PAMv2's Phase 31).
+func (s *Server) AllowBinding(bearer string, namespaces ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.binders == nil {
+		s.binders = map[string][]string{}
+	}
+	s.binders[bearer] = append(s.binders[bearer], namespaces...)
+}
+
+// AllowExec lets the tokens minted for a service account ("namespace/name")
+// open pods/exec.
+func (s *Server) AllowExec(serviceAccount string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.execSAs == nil {
+		s.execSAs = map[string]bool{}
+	}
+	s.execSAs[serviceAccount] = true
+}
+
+// SetExecProtocols sets the subprotocols the exec endpoint offers.
+func (s *Server) SetExecProtocols(p ...string) { s.mu.Lock(); s.protocols = p; s.mu.Unlock() }
+
+// Secrets returns every Secret the server holds, by namespace/name.
+func (s *Server) Secrets() []Secret {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Secret, 0, len(s.secrets))
+	for _, sec := range s.secrets {
+		out = append(out, sec)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Namespace+"/"+out[i].Name < out[j].Namespace+"/"+out[j].Name })
+	return out
+}
+
+// Execs returns every exec the server opened, oldest first.
+func (s *Server) Execs() []ExecCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]ExecCall, len(s.execs))
+	for i, e := range s.execs {
+		e.Command = append([]string(nil), e.Command...)
+		e.Resizes = append([][2]int(nil), e.Resizes...)
+		out[i] = e
+	}
+	return out
+}
+
+// TokenValid reports whether the server would accept tok now: issued, not
+// expired, and its bound object still there.
+func (s *Server) TokenValid(tok string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.issued[tok]
+	return ok && s.liveLocked(m, s.clock())
+}
+
+// liveLocked is a minted token's validity; s.mu is held.
+func (s *Server) liveLocked(m Minted, now time.Time) bool {
+	if !now.Before(m.ExpiresAt) {
+		return false
+	}
+	if m.BoundSecret != "" {
+		sec, ok := s.secrets[m.BoundSecret]
+		if !ok || sec.UID != m.BoundUID {
+			return false
+		}
+	}
+	return true
 }
 
 // Minted returns every token issued, in order.
@@ -220,8 +342,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	token := s.token
 	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	mints, minter := s.minters[bearer]
+	binds := s.binders[bearer]
 	issued, isIssued := s.issued[bearer]
 	now := s.clock()
+	issuedLive := isIssued && s.liveLocked(issued, now)
 	s.mu.Unlock()
 
 	prefix, segs, ok := route(r.URL.EscapedPath())
@@ -241,15 +365,35 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		// Phase 31: a binder may make and delete Secrets where it binds.
+		if ok && prefix == "/api/v1" && len(segs) >= 3 && segs[0] == "namespaces" && segs[2] == "secrets" && contains(binds, segs[1]) {
+			switch {
+			case r.Method == http.MethodPost && len(segs) == 3:
+				s.createSecret(w, segs[1], body)
+				return
+			case r.Method == http.MethodDelete && len(segs) == 4:
+				s.deleteSecret(w, segs[1], segs[3], body)
+				return
+			}
+		}
 		status(w, http.StatusForbidden, "Forbidden", "the minting service account may only create tokens for its service accounts")
 		return
 	case isIssued:
-		if !now.Before(issued.ExpiresAt) {
-			status(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized: the token has expired")
+		if !issuedLive {
+			status(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized: the token has expired or its bound object is gone")
+			return
+		}
+		if ok && len(segs) == 5 && segs[0] == "namespaces" && prefix == "/api/v1" && segs[2] == "pods" && segs[4] == "exec" {
+			s.exec(w, r, segs[1], segs[3], bearer, issued.ServiceAccount)
 			return
 		}
 	case bearer != token:
 		status(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized")
+		return
+	}
+	if ok && len(segs) == 5 && segs[2] == "pods" && segs[4] == "exec" {
+		// The vaulted bearer of Phase 40 holds no right to exec.
+		status(w, http.StatusForbidden, "Forbidden", "pods/exec is forbidden for this token")
 		return
 	}
 	if !ok {
@@ -497,6 +641,9 @@ func (s *Server) tokenRequest(w http.ResponseWriter, sa string, body []byte, now
 		Kind       string `json:"kind"`
 		Spec       struct {
 			ExpirationSeconds int `json:"expirationSeconds"`
+			BoundObjectRef    *struct {
+				Kind, APIVersion, Name, UID string
+			} `json:"boundObjectRef"`
 		} `json:"spec"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil || in.Kind != "TokenRequest" || in.APIVersion != "authentication.k8s.io/v1" {
@@ -512,11 +659,30 @@ func (s *Server) tokenRequest(w http.ResponseWriter, sa string, body []byte, now
 	m := Minted{Token: "minted-" + hex.EncodeToString(b), ServiceAccount: sa, Seconds: in.Spec.ExpirationSeconds,
 		ExpiresAt: now.Add(time.Duration(in.Spec.ExpirationSeconds) * time.Second).UTC().Truncate(time.Second)}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ref := in.Spec.BoundObjectRef; ref != nil {
+		// Bound to an object in the service account's namespace, which must
+		// exist with that uid; the token dies with it.
+		if ref.Kind != "Secret" || ref.APIVersion != "v1" {
+			status(w, http.StatusBadRequest, "BadRequest", "a token may be bound to a Secret only, in this server")
+			return
+		}
+		key := strings.SplitN(sa, "/", 2)[0] + "/" + ref.Name
+		sec, ok := s.secrets[key]
+		switch {
+		case !ok:
+			status(w, http.StatusNotFound, "NotFound", fmt.Sprintf("secrets %q not found", ref.Name))
+			return
+		case ref.UID != "" && ref.UID != sec.UID:
+			status(w, http.StatusConflict, "Conflict", "the uid of the bound object does not match")
+			return
+		}
+		m.BoundSecret, m.BoundUID = key, sec.UID
+	}
 	if s.issued == nil {
 		s.issued = map[string]Minted{}
 	}
 	s.issued[m.Token] = m
-	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest",
@@ -532,4 +698,246 @@ func status(w http.ResponseWriter, code int, reason, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]any{"kind": "Status", "status": "Failure", "reason": reason, "message": message, "code": code})
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// createSecret answers POST …/namespaces/<ns>/secrets.
+func (s *Server) createSecret(w http.ResponseWriter, ns string, body []byte) {
+	var in struct {
+		Type     string `json:"type"`
+		Metadata struct {
+			Name        string            `json:"name"`
+			Labels      map[string]string `json:"labels"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil || !k8s.ValidName(in.Metadata.Name) {
+		status(w, http.StatusBadRequest, "BadRequest", "a Secret with a valid name is required")
+		return
+	}
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	sec := Secret{Namespace: ns, Name: in.Metadata.Name, UID: hex.EncodeToString(b), Type: in.Type,
+		Labels: in.Metadata.Labels, Annotations: in.Metadata.Annotations, HasData: len(in.Data) > 0}
+	s.mu.Lock()
+	if s.secrets == nil {
+		s.secrets = map[string]Secret{}
+	}
+	if _, dup := s.secrets[ns+"/"+sec.Name]; dup {
+		s.mu.Unlock()
+		status(w, http.StatusConflict, "AlreadyExists", fmt.Sprintf("secrets %q already exists", sec.Name))
+		return
+	}
+	s.secrets[ns+"/"+sec.Name] = sec
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "v1", "kind": "Secret", "type": sec.Type,
+		"metadata": map[string]any{"name": sec.Name, "namespace": ns, "uid": sec.UID, "labels": sec.Labels, "annotations": sec.Annotations}})
+}
+
+// deleteSecret answers DELETE …/namespaces/<ns>/secrets/<name>, honouring a
+// uid precondition.
+func (s *Server) deleteSecret(w http.ResponseWriter, ns, name string, body []byte) {
+	var opts struct {
+		Preconditions struct {
+			UID string `json:"uid"`
+		} `json:"preconditions"`
+	}
+	_ = json.Unmarshal(body, &opts)
+	s.mu.Lock()
+	sec, ok := s.secrets[ns+"/"+name]
+	switch {
+	case !ok:
+		s.mu.Unlock()
+		notFound(w)
+		return
+	case opts.Preconditions.UID != "" && opts.Preconditions.UID != sec.UID:
+		s.mu.Unlock()
+		status(w, http.StatusConflict, "Conflict", "Precondition failed: UID in precondition does not match the object")
+		return
+	}
+	delete(s.secrets, ns+"/"+name)
+	s.mu.Unlock()
+	writeJSON(w, map[string]any{"kind": "Status", "status": "Success"})
+}
+
+// exec answers GET …/pods/<pod>/exec: a WebSocket remote-command stream to
+// the small shell the package comment describes.
+func (s *Server) exec(w http.ResponseWriter, r *http.Request, ns, pod, bearer, sa string) {
+	s.mu.Lock()
+	allowed := s.execSAs[sa]
+	exists := false
+	for _, o := range s.objects {
+		if o.prefix == "/api/v1" && o.kind == "pods" && nsOf(o.obj) == ns && nameOf(o.obj) == pod {
+			exists = true
+		}
+	}
+	protocols := s.protocols
+	s.mu.Unlock()
+	switch {
+	case !allowed:
+		status(w, http.StatusForbidden, "Forbidden", fmt.Sprintf("User %q cannot create resource \"pods/exec\" in namespace %q", sa, ns))
+		return
+	case !exists:
+		status(w, http.StatusNotFound, "NotFound", fmt.Sprintf("pods %q not found", pod))
+		return
+	}
+	if protocols == nil {
+		protocols = []string{k8s.StreamProtocolV5, k8s.StreamProtocolV4}
+	}
+	q := r.URL.Query()
+	call := ExecCall{Namespace: ns, Pod: pod, Container: q.Get("container"), Command: q["command"], TTY: q.Get("tty") == "true",
+		Bearer: bearer, ServiceAccount: sa}
+	stderr := q.Get("stderr") == "true"
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: protocols})
+	if err != nil {
+		return
+	}
+	call.Protocol = ws.Subprotocol()
+	s.mu.Lock()
+	idx := len(s.execs)
+	s.execs = append(s.execs, call)
+	s.mu.Unlock()
+	note := func(f func(*ExecCall)) { s.mu.Lock(); f(&s.execs[idx]); s.mu.Unlock() }
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	var wmu sync.Mutex
+	send := func(ch byte, p []byte) {
+		wmu.Lock()
+		defer wmu.Unlock()
+		_ = ws.Write(ctx, websocket.MessageBinary, append([]byte{ch}, p...))
+	}
+	finish := func(code int) {
+		st := map[string]any{"metadata": map[string]any{}, "status": "Success"}
+		if code != 0 {
+			st = map[string]any{"metadata": map[string]any{}, "status": "Failure", "reason": "NonZeroExitCode",
+				"message": fmt.Sprintf("command terminated with non-zero exit code: exit status %d", code),
+				"details": map[string]any{"causes": []map[string]any{{"reason": "ExitCode", "message": strconv.Itoa(code)}}}}
+		}
+		b, _ := json.Marshal(st)
+		send(3, b)
+		wmu.Lock()
+		_ = ws.Close(websocket.StatusNormalClosure, "")
+		wmu.Unlock()
+	}
+	// stdin arrives as lines for the interactive shell, as it came for
+	// "cat", and is dropped for anything else; a closed stdin (v5's 255 0) or
+	// a closed stream ends it.
+	cmd := call.Command
+	interactive := len(cmd) == 1 && cmd[0] == "/bin/sh"
+	catting := len(cmd) == 3 && cmd[2] == "cat"
+	lines := make(chan string, 16)
+	raw := make(chan []byte, 16)
+	go func() {
+		// stdin ends once (closed by the client, or with the stream); the
+		// stream is read to its end either way, as the API server reads it,
+		// so a close frame is answered.
+		var once sync.Once
+		endStdin := func() { once.Do(func() { close(lines); close(raw) }) }
+		defer endStdin()
+		stdinOpen := true
+		var buf bytes.Buffer
+		for {
+			_, data, err := ws.Read(ctx)
+			if err != nil {
+				cancel()
+				return
+			}
+			if len(data) == 0 {
+				continue
+			}
+			switch data[0] {
+			case 0:
+				if !stdinOpen {
+					continue
+				}
+				note(func(c *ExecCall) { c.Stdin += string(data[1:]) })
+				switch {
+				case catting:
+					raw <- append([]byte(nil), data[1:]...)
+				case interactive:
+					buf.Write(data[1:])
+					for {
+						b := buf.Bytes()
+						i := bytes.IndexAny(b, "\r\n")
+						if i < 0 {
+							break
+						}
+						line := string(b[:i])
+						buf.Next(i + 1)
+						if line != "" {
+							lines <- line
+						}
+					}
+				}
+			case 4:
+				var sz struct{ Width, Height int }
+				if json.Unmarshal(data[1:], &sz) == nil {
+					note(func(c *ExecCall) { c.Resizes = append(c.Resizes, [2]int{sz.Width, sz.Height}) })
+				}
+			case 255:
+				if len(data) > 1 && data[1] == 0 {
+					stdinOpen = false
+					endStdin()
+				}
+			}
+		}
+	}()
+	exitOf := func(cmd string) (int, bool) {
+		if n, found := strings.CutPrefix(cmd, "exit"); found {
+			code, _ := strconv.Atoi(strings.TrimSpace(n))
+			return code, true
+		}
+		return 0, false
+	}
+	if interactive {
+		send(1, []byte("$ "))
+		for line := range lines {
+			if code, ok := exitOf(line); ok {
+				finish(code)
+				return
+			}
+			send(1, []byte("ran:"+line+"\r\n$ "))
+		}
+		if ctx.Err() == nil {
+			finish(0)
+		}
+		return
+	}
+	if len(cmd) != 3 || cmd[0] != "/bin/sh" || cmd[1] != "-c" {
+		send(2, []byte("unsupported command\n"))
+		finish(126)
+		return
+	}
+	switch c := cmd[2]; {
+	case c == "cat":
+		for b := range raw {
+			send(1, b)
+		}
+		if ctx.Err() == nil { // stdin ended, not the stream
+			finish(0)
+		}
+	case c == "sleep":
+		<-ctx.Done()
+	default:
+		if code, ok := exitOf(c); ok {
+			finish(code)
+			return
+		}
+		send(1, []byte("ran:"+c+"\n"))
+		if stderr {
+			send(2, []byte("err:"+c+"\n"))
+		}
+		finish(0)
+	}
 }

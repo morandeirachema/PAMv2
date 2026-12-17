@@ -1,0 +1,136 @@
+# EXAMPLE — apply this to a CLUSTER YOU REGISTER AS A kubernetes TARGET for
+# PAMv2's exec sessions (Phase 31, PAM_K8S_EXEC_SESSIONS): a person's shell in a
+# pod, through the SSH gateway or the portal's terminal, on a token made for the
+# session alone. Not to the cluster pam-server runs in, unless it is the same.
+#
+# Two service accounts, and no standing token for the one sessions run as:
+#
+#   pamv2-exec         what a session runs as: create (and, for API servers
+#                      before 1.30, get) on pods/exec in the namespaces you
+#                      grant, here payments, and nothing else.
+#   pamv2-exec-minter  the token you vault in PAMv2, as a k8s_token_request
+#                      credential: it may ask TokenRequest for tokens of
+#                      pamv2-exec, and make and delete the empty Secrets those
+#                      tokens are bound to, in pamv2-exec's namespace. It
+#                      reads nothing and opens no pod.
+#
+# Per session, PAMv2 (as the minter) makes the Secret pamv2-session-<session id>
+# here, asks for a token of pamv2-exec bound to it for ten minutes (the least
+# the API takes), opens pods/exec with it, and deletes the Secret when the
+# session ends: the API server refuses the token from then on. The admission
+# policy at the end holds the minter to exactly those Secrets: empty, Opaque,
+# labelled for PAMv2 (a minter that could make a service-account-token Secret
+# could have the cluster fill it with a token that never expires).
+#
+# Vault the minter's token, with a bounded life, on the target:
+#   kubectl -n pamv2-exec create token pamv2-exec-minter --duration=720h
+#   POST <pam-server>/api/credentials {"target_id":<id>,"username":"pamv2-exec-minter",
+#     "secret_type":"k8s_token_request","template":"pamv2-exec/pamv2-exec","secret":"<token>"}
+# and grant people the target with the namespaces the RoleBindings below cover:
+#   POST <pam-server>/api/targets/<id>/grants {"subject_type":"group","subject":"sre","namespaces":["payments"]}
+# Re-mint and replace the credential before it expires.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pamv2-exec
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pamv2-exec
+  namespace: pamv2-exec
+automountServiceAccountToken: false # its tokens are minted per session, never mounted or kept
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pamv2-exec
+  namespace: payments
+rules:
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get] # WebSocket exec is authorized as create since 1.30, as get before
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pamv2-exec
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pamv2-exec
+subjects:
+  - kind: ServiceAccount
+    name: pamv2-exec
+    namespace: pamv2-exec
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pamv2-exec-minter
+  namespace: pamv2-exec
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pamv2-exec-minter
+  namespace: pamv2-exec
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [pamv2-exec]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets] # the sessions' binding Secrets; this namespace holds nothing else
+    verbs: [create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pamv2-exec-minter
+  namespace: pamv2-exec
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pamv2-exec-minter
+subjects:
+  - kind: ServiceAccount
+    name: pamv2-exec-minter
+    namespace: pamv2-exec
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: pamv2-exec-binding-secrets
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [secrets]
+  matchConditions:
+    - name: made-by-the-minter
+      expression: request.userInfo.username == "system:serviceaccount:pamv2-exec:pamv2-exec-minter"
+  validations:
+    - expression: >-
+        object.type == "Opaque" && !has(object.data) &&
+        has(object.metadata.labels) &&
+        "app.kubernetes.io/managed-by" in object.metadata.labels &&
+        object.metadata.labels["app.kubernetes.io/managed-by"] == "pamv2"
+      message: the minter makes only empty Opaque Secrets labelled for PAMv2, to bind session tokens to
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: pamv2-exec-binding-secrets
+spec:
+  policyName: pamv2-exec-binding-secrets
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: pamv2-exec

@@ -556,6 +556,10 @@ type Options struct {
 	// comes from the target row, the bearer token from the vault, decrypted
 	// just-in-time and discarded with the client.
 	K8s k8s.Config
+	// K8sExecSessions (PAM_K8S_EXEC_SESSIONS, PAMv2's Phase 31) lets the
+	// portal's terminal open a pod of a kubernetes target, through the SSH
+	// gateway, which decides; off, POST /api/ssh-token refuses a pod.
+	K8sExecSessions bool
 	// EndpointAgents (Phase 153) is the SHARED live registry of connected
 	// outbound-only endpoint agents — the same instance the SSH proxy
 	// registers into — so GET /api/endpoint-agents can report connectivity and
@@ -695,6 +699,7 @@ type Server struct {
 	endpointAgents      *session.EndpointAgents
 	probeHub            *probe.Hub
 	k8sConfig           k8s.Config
+	k8sExec             bool
 	forensics           bool
 	forensicsMaxEvents  int
 	forensicsTimeout    time.Duration
@@ -998,6 +1003,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		endpointAgents:      opts.EndpointAgents,
 		probeHub:            opts.ProbeHub,
 		k8sConfig:           opts.K8s,
+		k8sExec:             opts.K8sExecSessions,
 		forensics:           opts.SessionForensics,
 		forensicsMaxEvents:  opts.SessionForensicsMaxEvents,
 		forensicsTimeout:    opts.SessionForensicsTimeout,
