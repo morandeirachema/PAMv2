@@ -835,7 +835,7 @@ was in a release; a deployment that ran `main` in between should read this.
 ## Phase 34: MySQL accounts made per session
 
 - **Nothing changes until a `mysql` target holds a `db_zsp` credential** (people) or an
-  `ephemeral_role` one (agents). Migration 0106 adds `mysql_accounts`, the record of the
+  `ephemeral_role` one (agents). Migration 0104 adds `mysql_accounts`, the record of the
   accounts made; the sweep that reads it runs every minute on one replica and, with no row,
   connects to nothing.
 - **A provisioner is no longer an agent's credential**: the agents' inventory does not list a

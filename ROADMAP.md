@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–33 are shipped. Phases 34–35 are planned.**
+**Phases 0–34 are shipped. Phase 35 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1938,7 +1938,7 @@ is standing until somebody takes it away.
   `TestJudgeFindsWhatPAMv2DidNotPutThere`, and in CI's `real-software`, `directory-groups.sh`: a
   Samba Active Directory domain controller.
 
-## Phase 34 — MySQL accounts made per session ⬜
+## Phase 34 — MySQL accounts made per session ✅
 
 Phase 29 brokers MySQL with the vaulted account. PostgreSQL's zero standing privilege makes a
 role for the session and drops it after; MySQL has nothing of the kind, and MariaDB is untested.
@@ -1952,6 +1952,31 @@ role for the session and drops it after; MySQL has nothing of the kind, and Mari
 - **Proven on real software**: MySQL 8.4 and MariaDB in CI, for people and for agents.
 - **Done when** a session leaves no account behind on either server, and MariaDB runs the
   gateway, the rotation and `db_query` as MySQL does.
+- **Shipped (2026-12-18).** A `db_zsp` credential on a `mysql` target with a `template` role;
+  `internal/mysqlacct`; `store.MySQLAccountStore` and migration 0104 (`mysql_accounts`);
+  `ephemeral_role` for `db_query` on a `mysql` target; `api.RunMySQLAccountSweep`; the
+  `db.account.*` vocabulary. Decided here:
+  - **The account is made by the target's provisioner**, a password credential, as
+    `'pam_<session|call>'@'<host>'` with the template role, `PASSWORD REQUIRE CURRENT`, and is
+    refused before the session runs if what it holds can administer the server (`GRANT OPTION`,
+    `SUPER` and the like, `mysqlacct.CheckGrants`); a template is a plain identifier an
+    administrator names, never `pam_…`.
+  - **On record before it is made**: a row in `mysql_accounts`, beaten while the session or call
+    holds it, dropped at the end whatever happened; a sweep on one replica drops what nobody
+    alive beats, signing in to the server it was made on under no weaker verification than made
+    it, and says a target that moved.
+  - **A session never runs as the administrative login**, and a statement that would change an
+    account PAMv2 made (`mysqlacct.ChangesAccount`) is refused at the gateway and in `db_query`.
+  - **MariaDB** 11.4 runs the gateway, the rotation and `db_query` as MySQL 8.4 does.
+
+  For agents: `db_query` with `ephemeral_role` gets an account per call, as SQL Server's
+  per-call logins; no agent holds a provisioner (`TestNoAgentHoldsAProvisioner`). Held by
+  `TestAnAccountForOneSession`, `TestATemplateThatAdministersIsRefused`,
+  `TestAMakingRefusedPartWay`, `TestTheSweep`, `TestTheSweepNeverVerifiesLess`,
+  `TestMySQLGatewayAccountPerSession`, `TestMySQLGatewayAccountRefusals`,
+  `TestMySQLDBQueryAccountPerCall`, `TestACallsAccountIsNotChanged`, and in CI's `mysql` job
+  against MySQL 8.4 and MariaDB 11.4, `TestMySQLLiveAccountPerSession`,
+  `TestMySQLLiveAccountPerCall` and `TestMariaDBRotation`.
 
 ## Phase 35 — A standing key removed on a finding ⬜
 
@@ -2119,6 +2144,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-17 | Phase 31 shipped: Kubernetes exec sessions for people. |
 | 2026-12-18 | Phase 32 shipped: evidence on write-once storage. |
 | 2026-12-18 | Phase 33 shipped: just-in-time directory groups. |
+| 2026-12-18 | Phase 34 shipped: MySQL accounts made per session. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

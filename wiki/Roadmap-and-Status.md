@@ -7,7 +7,7 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 33 of 35 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
+**Phase 34 of 35 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1, and Phases 23 to 29, with the fixes of their review, as release v0.4.0, fixed in
 v0.4.1. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
@@ -22,8 +22,9 @@ trail's signed head on a schedule and checks the trail against it, Phase 26 send
 notice when a secret rotates, Phase 27 keeps the SSH certificate authority's key in an HSM
 or in Vault, Phase 28 finds the SSH keys standing on targets, and Phase 29 brokers MySQL
 sessions (2026-12-16), Phase 30 web sessions to self-hosted consoles and Phase 31 shells in
-Kubernetes pods (2026-12-17), Phase 32 evidence on write-once storage and Phase 33 just-in-time
-directory groups (2026-12-18). Phases 34 and 35 are planned (2026-12-17): MySQL accounts made per session, and a standing key removed on a finding.
+Kubernetes pods (2026-12-17), Phase 32 evidence on write-once storage, Phase 33 just-in-time
+directory groups and Phase 34 MySQL accounts made per session (2026-12-18). Phase 35 is planned
+(2026-12-17): a standing key removed on a finding.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -34,7 +35,7 @@ directory groups (2026-12-18). Phases 34 and 35 are planned (2026-12-17): MySQL 
 | One tag releases PAMv2, signed and attested: v0.4.1, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15), and a real SQL Server driver through the gateway, the browser extension in a real Chrome and External Secrets Operator on a real cluster (Phase 24) | |
-| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, MySQL, web consoles, WinRM, Kubernetes operations and shells in pods; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets; evidence in a bucket with Object Lock; directory groups held just in time | Per-session MySQL accounts, key removal (Phases 34 and 35) |
+| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, MySQL, web consoles, WinRM, Kubernetes operations and shells in pods; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets; evidence in a bucket with Object Lock; directory groups held just in time; MySQL and MariaDB accounts made per session | Key removal on a finding (Phase 35) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
@@ -90,7 +91,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 31 | **Kubernetes exec sessions for people.** A shell in a pod with a token made for the session | ✅ Shipped |
 | 32 | **Evidence on write-once storage.** Checkpoints, archives and recordings in a bucket with Object Lock | ✅ Shipped |
 | 33 | **Just-in-time directory groups.** A person in a directory group for an approved window | ✅ Shipped |
-| 34 | **MySQL accounts made per session.** An account per session, dropped after; MariaDB proven | Planned |
+| 34 | **MySQL accounts made per session.** An account per session, dropped after; MariaDB proven | ✅ Shipped |
 | 35 | **A standing key removed on a finding.** An approved removal of one key the scan found | Planned |
 
 ```mermaid
