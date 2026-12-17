@@ -153,7 +153,10 @@ func (s *Server) sshTerminalToken(w http.ResponseWriter, r *http.Request) {
 
 // terminalMintingCredential is terminalCredential for a pod of a kubernetes
 // target (PAMv2's Phase 31): the target's one k8s_token_request credential,
-// or the one named, which must be one. It writes the 4xx itself.
+// or the one named, which must be one; a target with several (its exec
+// sessions' and the agent broker's own) needs one named. The terminal then
+// names it to the gateway in the login (<pod>@<minter>), which resolves the
+// same one. It writes the 4xx itself.
 func (s *Server) terminalMintingCredential(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64) (*store.Credential, bool) {
 	creds, err := s.store.ListCredentials(r.Context(), target.ID, 0, 0)
 	if err != nil {
@@ -174,7 +177,7 @@ func (s *Server) terminalMintingCredential(w http.ResponseWriter, r *http.Reques
 	case len(minting) == 0:
 		writeError(w, http.StatusUnprocessableEntity, "target has no k8s_token_request credential to make a session's token with")
 	default:
-		writeError(w, http.StatusUnprocessableEntity, "target has several k8s_token_request credentials; an exec session needs exactly one")
+		writeError(w, http.StatusUnprocessableEntity, "target has several k8s_token_request credentials; name one (credential_id)")
 	}
 	return nil, false
 }
@@ -267,15 +270,20 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	credUser := r.URL.Query().Get("cred_user")
 	if target.Protocol == "kubernetes" {
-		// A pod's session (PAMv2's Phase 31): the login names the pod; the
-		// gateway resolves the credential, holds the namespace to the grants
-		// and mints the session's token.
+		// A pod's session (PAMv2's Phase 31): the login names the pod and,
+		// when the mint chose one (cred_user), the minting credential, as
+		// <pod>@<minter>; the gateway resolves it, holds the namespace to the
+		// grants and mints the session's token.
 		ref, perr := k8s.ParsePodRef(r.URL.Query().Get("pod"))
 		if !s.k8sExec || perr != nil {
 			writeError(w, http.StatusUnprocessableEntity, "a kubernetes target's terminal names its pod: ?pod=<namespace>/<pod>[/<container>]")
 			return
 		}
-		credUser = ref.String()
+		if credUser != "" {
+			credUser = ref.String() + "@" + credUser
+		} else {
+			credUser = ref.String()
+		}
 	} else if credUser == "" {
 		cred, ok := s.terminalCredential(w, r, target, nil)
 		if !ok {

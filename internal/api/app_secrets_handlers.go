@@ -165,6 +165,12 @@ func (s *Server) deliverAppSecret(w http.ResponseWriter, r *http.Request, app *s
 		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed")
 		return
 	}
+	// Nor a minting token (PAMv2's Phase 31).
+	if cred.MintsTokens() {
+		s.auditAs(r.Context(), "app:"+app.Name, "app.secret_denied", fmt.Sprintf("credential:%d reason:minting-token-is-never-delivered", cred.ID))
+		writeError(w, http.StatusUnprocessableEntity, "a k8s_token_request credential mints session tokens through the gateway and is never handed out")
+		return
+	}
 	// DoubleLock (Phase 135) promises nobody reads the secret without a
 	// second password, and a program has none to give. Without this an
 	// administrator could create an application, grant it the credential and

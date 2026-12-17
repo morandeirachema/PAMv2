@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"crypto/fips140"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,6 +86,25 @@ func ParsePodRef(s string) (PodRef, error) {
 		return PodRef{}, errors.New("k8s: the container is not a valid container name")
 	}
 	return r, nil
+}
+
+// ParsePodLogin reads the account part of a pod login at the SSH gateway
+// (PAMv2's Phase 31): "<namespace>/<pod>[/<container>]", optionally followed
+// by "@<minter>", the username of the k8s_token_request credential the
+// session's token is minted with (a target may hold several: its exec
+// sessions' and the agent broker's own). A pod reference never holds an "@",
+// so the first one ends it; what follows, whatever it holds, names the
+// credential.
+func ParsePodLogin(s string) (PodRef, string, error) {
+	ref, minter, named := strings.Cut(s, "@")
+	if named && minter == "" {
+		return PodRef{}, "", errors.New("k8s: a pod login names its credential after the @, or has no @")
+	}
+	r, err := ParsePodRef(ref)
+	if err != nil {
+		return PodRef{}, "", err
+	}
+	return r, minter, nil
 }
 
 // String is the reference as ParsePodRef reads it.
@@ -194,9 +214,16 @@ func (c *Client) ExecPod(ctx context.Context, o ExecOptions) (*ExecStream, error
 	hdr := http.Header{}
 	hdr.Set("Authorization", "Bearer "+tok)
 	hdr.Set("User-Agent", execUserAgent)
-	ws, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
-		HTTPClient: c.hc, HTTPHeader: hdr, Subprotocols: []string{StreamProtocolV5, StreamProtocolV4},
-	})
+	// The handshake checks the server's Sec-WebSocket-Accept, a SHA-1 of the
+	// key sent (RFC 6455): framing, not security, so it runs outside the FIPS
+	// build's enforcement (docs/FIPS.md), as the server's own WebSocket doors
+	// accept (api.acceptWebSocket). The TLS under it still negotiates only
+	// what that build's crypto/tls allows; the stream is read and written
+	// after, under enforcement.
+	var ws *websocket.Conn
+	var resp *http.Response
+	opts := &websocket.DialOptions{HTTPClient: c.hc, HTTPHeader: hdr, Subprotocols: []string{StreamProtocolV5, StreamProtocolV4}}
+	fips140.WithoutEnforcement(func() { ws, resp, err = websocket.Dial(ctx, u.String(), opts) })
 	if err != nil {
 		if resp != nil {
 			if resp.StatusCode >= 300 && resp.StatusCode < 400 {

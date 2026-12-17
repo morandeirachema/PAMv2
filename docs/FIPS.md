@@ -3,7 +3,7 @@
 > **Living document.** Update it with any change to an algorithm PAMv2 uses, to the build, or to
 > the cipher profile. See the [change log](#change-log).
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: nobody outside the project has audited
 > it, and it is not production-ready.
@@ -72,7 +72,7 @@ FIPS build does. `approved` means the module runs it in enforcing mode.
 | WinRM | NTLMv2 (MD4, MD5) | **no** | refused at start (`PAM_WINRM_AUTH=ntlm`); Basic over HTTPS works |
 | SAML key transport | RSA-OAEP with SHA-1, RSA PKCS#1 v1.5 | **no** | refused by the module with its own reason; RSA-OAEP with SHA-256 works |
 | Operator HMAC secrets (`PAM_ALERT_WEBHOOK_SECRET`, `PAM_SLACK_SIGNING_SECRET`, `PAM_SIEM_SECRET`) | HMAC-SHA-256 | yes, with a key of 112 bits or more | a shorter secret is refused at start, by name |
-| The WebSocket handshake (terminal, desktop viewer, live watch) | SHA-1 of the client's key (RFC 6455) | **no**, and not a security use | run outside enforcement (`fips140.WithoutEnforcement`): it proves the server read the request, and everything the socket then carries is under the listener's approved TLS |
+| The WebSocket handshake (terminal, desktop viewer, live watch; a pod's exec, as a client) | SHA-1 of the client's key (RFC 6455) | **no**, and not a security use | run outside enforcement (`fips140.WithoutEnforcement`): it proves the server read the request, and everything the socket then carries is under the listener's approved TLS. As the client of a Kubernetes API server's `pods/exec` (PAMv2's Phase 31) PAMv2 checks the server's answer the same way, the handshake alone outside enforcement, under the TLS of the API server's connection |
 | Break-glass key split | Shamir secret sharing over GF(256) | not cryptography the module offers | unchanged |
 
 ## The cipher profile
@@ -130,6 +130,7 @@ exchanges CNSA 2.0 points to. It lives in `internal/fips`, held by `TestTheTLSPr
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | PAMv2's Phase 31: the WebSocket row names a pod's exec, where PAMv2 is the client. |
 | 2026-12-16 | PAMv2's Phase 29: the MySQL row. |
 | 2026-12-16 | PAMv2's Phase 27: the row of the SSH authority's key in a provider (a PKCS#11 token, Vault Transit). |
 | 2026-12-13 | Phase 22: the FIPS build, the inventory, and the cipher profile (NSA, CNSA). |

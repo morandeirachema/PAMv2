@@ -61,6 +61,13 @@ func newK8sFixture(t *testing.T, opt func(*proxy.Config)) *k8sFixture {
 // only k8sMinterToken may bind.
 func newK8sFixtureMinting(t *testing.T, opt func(*proxy.Config), minter string) *k8sFixture {
 	t.Helper()
+	return newK8sFixtureWrapped(t, opt, minter, nil)
+}
+
+// newK8sFixtureWrapped is newK8sFixtureMinting with the gateway's store seen
+// through wrap (the fixture's own reads stay on the store itself).
+func newK8sFixtureWrapped(t *testing.T, opt func(*proxy.Config), minter string, wrap func(store.Store) store.Store) *k8sFixture {
+	t.Helper()
 	srv := k8stest.New(t, k8sStandingToken)
 	srv.AllowMinting(k8sMinterToken, k8sSA)
 	srv.AllowMinting("mint-only", k8sSA)
@@ -113,7 +120,11 @@ func newK8sFixtureMinting(t *testing.T, opt func(*proxy.Config), minter string) 
 	if opt != nil {
 		opt(&cfg)
 	}
-	px, err := proxy.New(st, v, resolver, cfg)
+	var gw store.Store = st
+	if wrap != nil {
+		gw = wrap(st)
+	}
+	px, err := proxy.New(gw, v, resolver, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,6 +371,28 @@ func TestK8sExecKilled(t *testing.T) {
 	}
 }
 
+// safeMember puts kind-cluster in a safe of which dana is a member with
+// exactly perms (none: an explicitly empty set).
+func safeMember(perms ...string) func(t *testing.T, f *k8sFixture) {
+	return func(t *testing.T, f *k8sFixture) {
+		t.Helper()
+		ctx := context.Background()
+		sf := &store.Safe{Name: "ops"}
+		if err := f.st.CreateSafe(ctx, sf); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.AssignTargetSafe(ctx, f.target.ID, &sf.ID); err != nil {
+			t.Fatal(err)
+		}
+		if perms == nil {
+			perms = []string{}
+		}
+		if err := f.st.AddSafeMember(ctx, &store.SafeMember{SafeID: sf.ID, SubjectType: "user", Subject: "dana", Permissions: perms}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Every door refuses before anything is made in the cluster: a namespace no
 // grant names; a login naming no pod; a deployment with exec sessions off; a
 // command the deny list forbids; a restriction rule that kills; a target whose
@@ -377,6 +410,18 @@ func TestK8sExecRefusals(t *testing.T) {
 	agentSum := sha256.Sum256([]byte("pamt-agent-token"))
 	checks := []check{
 		{name: "namespace not granted", login: "kube-system/etcd-0@kind-cluster", password: k8sDanaToken, cmd: "id",
+			action: "session.denied", want: "namespace:kube-system reason:namespace-not-granted"},
+		// The review's finding 1: dana's only use grant names payments; a
+		// membership of the target's safe that may not open a session
+		// (approve, retrieve, nothing) names no namespace and widens nothing.
+		{name: "an approve-only safe membership", login: "kube-system/etcd-0@kind-cluster", password: k8sDanaToken, cmd: "id",
+			setup:  safeMember("approve"),
+			action: "session.denied", want: "namespace:kube-system reason:namespace-not-granted"},
+		{name: "a retrieve-only safe membership", login: "kube-system/etcd-0@kind-cluster", password: k8sDanaToken, cmd: "id",
+			setup:  safeMember("retrieve"),
+			action: "session.denied", want: "namespace:kube-system reason:namespace-not-granted"},
+		{name: "an empty safe membership", login: "kube-system/etcd-0@kind-cluster", password: k8sDanaToken, cmd: "id",
+			setup:  safeMember(),
 			action: "session.denied", want: "namespace:kube-system reason:namespace-not-granted"},
 		{name: "no pod", login: "kind-cluster", password: k8sDanaToken, cmd: "id",
 			action: "session.denied", want: "reason:protocol-not-proxyable why:no-pod"},
@@ -484,4 +529,113 @@ func TestK8sExecRefusals(t *testing.T) {
 			t.Fatal("a token was minted without a binding")
 		}
 	})
+}
+
+// heldAudit holds one audit action's write until released, telling when it
+// arrived.
+type heldAudit struct {
+	store.Store
+	action           string
+	arrived, release chan struct{}
+}
+
+func (h *heldAudit) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
+	if e.Action == h.action {
+		select {
+		case h.arrived <- struct{}{}:
+		default:
+		}
+		<-h.release
+	}
+	return h.Store.AppendAudit(ctx, e)
+}
+
+// The review's finding 3: a kill that lands while the session's token is
+// being made (here: held at its record, between the TokenRequest and the
+// dial) stops the session there. No exec reaches the cluster, the Secret is
+// deleted and the token with it, and the record says why.
+func TestK8sExecKilledWhileItsTokenIsMade(t *testing.T) {
+	held := &heldAudit{action: "k8s.token_issued", arrived: make(chan struct{}, 1), release: make(chan struct{})}
+	f := newK8sFixtureWrapped(t, nil, k8sMinterToken, func(st store.Store) store.Store { held.Store = st; return held })
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(held.release)
+		}
+	}
+	defer release()
+	c, err := dialProxy(t, f.addr, "payments/web-0@kind-cluster", k8sDanaToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	sess, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- sess.Run("touch /tmp/after-kill") }()
+	select {
+	case <-held.arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the token was never recorded")
+	}
+	var sid string
+	for _, s := range f.sessions.List() {
+		if s.Protocol == "kubernetes" {
+			sid = s.ID
+		}
+	}
+	if sid == "" || !f.sessions.Kill(sid) {
+		t.Fatal("the session could not be killed")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the killed session did not end")
+	}
+	time.Sleep(200 * time.Millisecond) // the gateway sees its connection gone
+	release()
+	waitForAuditDetail(t, f.st, "k8s.token_ended", "outcome:deleted")
+	if n := len(f.srv.Execs()); n != 0 {
+		t.Fatalf("%d exec(s) reached the cluster after the kill", n)
+	}
+	waitForAuditDetail(t, f.st, "session.error", "pod:payments/web-0 reason:ended-before-exec")
+	if m := f.srv.Minted(); len(m) != 1 || f.srv.TokenValid(m[0].Token) || len(f.srv.Secrets()) != 0 {
+		t.Fatal("the killed session's token outlived it")
+	}
+}
+
+// The review's finding 6: a target may hold several minting credentials, its
+// exec sessions' and the agent broker's own. A pod login then names the one
+// its token is minted with, after the pod as an SSH login names an account:
+// unnamed it is refused and told how; named it runs on that one; a name the
+// target does not hold is refused. Nothing reaches the cluster for a refusal.
+func TestK8sExecNamesItsMinter(t *testing.T) {
+	f := newK8sFixture(t, nil)
+	ctx := context.Background()
+	agents := &store.Credential{TargetID: f.target.ID, Username: "pamv2-agent-minter", SecretType: store.SecretTypeK8sTokenRequest, Template: "pamv2-agent-tools/pamv2-agent-tools"}
+	if err := f.st.CreateCredential(ctx, agents); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := f.run(t, "payments/web-0@kind-cluster", k8sDanaToken, "id"); code == 0 {
+		t.Fatalf("an unnamed minter among two ran: %q", out)
+	}
+	waitForAuditDetail(t, f.st, "session.denied", "k8s_token_request credentials; name one")
+	if out, _, code := f.run(t, "payments/web-0@nobody@kind-cluster", k8sDanaToken, "id"); code == 0 {
+		t.Fatalf("a minter the target does not hold ran: %q", out)
+	}
+	waitForAuditDetail(t, f.st, "session.denied", "has no k8s_token_request credential named")
+	if len(f.srv.Execs()) != 0 || len(f.srv.Minted()) != 0 {
+		t.Fatal("a refused login reached the cluster")
+	}
+	out, _, code := f.run(t, "payments/web-0@pamv2-exec-minter@kind-cluster", k8sDanaToken, "id")
+	if code != 0 || out != "ran:id\n" {
+		t.Fatalf("the named minter: %q %d", out, code)
+	}
+	if m := f.srv.Minted(); len(m) != 1 || m[0].ServiceAccount != k8sSA {
+		t.Fatalf("minted: %+v", m)
+	}
+	waitForAuditDetail(t, f.st, "session.start", "cred_user:pamv2-exec-minter mode:interactive protocol:kubernetes pod:payments/web-0")
 }

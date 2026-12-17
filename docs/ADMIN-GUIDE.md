@@ -1174,6 +1174,13 @@ can carry:
 | `container` / `tail_lines` | logs | one container of many; how many lines (default 200, max 10000) |
 | `manifest` | apply | the YAML or JSON, sent verbatim as a **server-side apply** patch with `fieldManager=pamv1` |
 
+**The namespaces a grant names** hold this door as they hold an exec session
+(PAMv2's Phase 31): a person whose grants on the target name namespaces reaches
+only those, and a request naming none (cluster-wide) not at all
+(`k8s.denied … namespace:… reason:namespace-not-granted`). A grant that names
+none, an administrator admitted without a grant and a target no grant gates are
+not narrowed.
+
 **What the cluster decides, and what PAMv2 decides.** PAMv2 does not
 re-implement Kubernetes RBAC: what the token may do is the cluster's business,
 and a cluster-side refusal comes back as its own `403` inside the envelope (with
@@ -1244,7 +1251,16 @@ where an SSH login names an account:
 ```bash
 ssh -t -p 2222 -l 'payments/web-0@prod-cluster' pam-host          # a shell
 ssh -p 2222 -l 'payments/web-0/app@prod-cluster' pam-host 'ls /'  # one command, in container app
+ssh -t -p 2222 -l 'payments/web-0@pamv2-exec-minter@prod-cluster' pam-host   # naming the minter
 ```
+
+A target may hold more than one `k8s_token_request` credential, its exec
+sessions' and the agent broker's own (for its `k8s_*` tools). Then the login
+names the one a session's token is minted with, by its username, after the pod
+(`@<minter>`), as an SSH login names an account; with one, the name can be left
+out, and with several and none named the session is refused and told how. A
+credential-scoped grant (`credential_id`) keeps a person to the one meant for
+them.
 
 **No standing token.** The target holds a **`k8s_token_request`** credential:
 the token of a *minting* service account whose only rights are to ask
@@ -1256,10 +1272,21 @@ Per session PAMv2, as the minter, makes an empty Secret
 once to open `pods/exec`, and deletes the Secret when the session ends. The API
 server refuses a bound token whose object is gone, so the token ends with the
 session; if the deletion fails, at its ten minutes. Nobody is shown it, and a
-standing `k8s_token` on the same target is never used for a session. Apply
+standing `k8s_token` on the same target is never used for a session. A session
+that ends while its token is being made (a kill, the idle clock, the deadline,
+the person leaving) stops there: no exec is opened, and the Secret is deleted.
+
+**The minting token is never handed out**, as a TOTP seed is not: reveal (the
+browser extension's door too), checkout and the application-secrets API answer
+`422` (`credential.reveal_denied reason:minting-token-is-never-revealed`,
+`app.secret_denied reason:minting-token-is-never-delivered`), and an escrow
+export leaves it out and says why. In anyone's hands it would mint tokens of
+its account outside every gate; nothing outside PAMv2 needs it, and the
+cluster's administrator makes another. Apply
 [`deploy/k8s/k8s-exec-session-rbac.example.yaml`](../deploy/k8s/k8s-exec-session-rbac.example.yaml)
 to the cluster (the two accounts, an exec role in each namespace you grant, and
-an admission policy that holds the minter to empty, labelled Secrets), then:
+two admission policies that hold the minter to empty, labelled Secrets and to
+tokens bound to a Secret for ten minutes at most), then:
 
 ```bash
 kubectl -n pamv2-exec create token pamv2-exec-minter --duration=720h
@@ -1275,11 +1302,14 @@ reason, approvals (a single-use one is spent), the vendor contract, the session
 cap, and `session.start` on record before the credential is opened. On top of
 them, **the namespaces a grant names**: a person's grant on a `kubernetes`
 target may name namespaces, and the pod's namespace must be one that a grant
-admitting the person names, or any when one of them names none (an
+admitting the person to a session names, or any when one of them names none.
+Only the rows that admit a session count: a safe membership that may only
+approve or retrieve, or nothing, names no namespace and widens nothing (an
 administrator admitted without a grant, and a target no grant gates, are not
 narrowed). A pod outside them is refused before anything is spent:
-`session.denied … namespace:<ns> reason:namespace-not-granted`. The cluster's
-RBAC for the template's account is the outer boundary.
+`session.denied … namespace:<ns> reason:namespace-not-granted`. The brokered
+kubectl door is held to the same namespaces (*Kubernetes clusters*, above).
+The cluster's RBAC for the template's account is the outer boundary.
 
 **Inside the session.** The canonical line, `kubectl exec -it web-0 -c app -n
 payments -- /bin/sh` for a shell or `kubectl exec -i web-0 -n payments -- ls /`
@@ -1295,7 +1325,9 @@ login (`+observe`) gets a shell it cannot type into, and no command.
 
 **The portal's terminal.** *Work with Targets* → **11** on a `kubernetes`
 target asks for the pod; `POST /api/ssh-token` with `"pod":"payments/web-0"`
-mints the terminal token, and the gateway decides as above.
+mints the terminal token (and, on a target with several minters, takes
+`credential_id` to name one, which the terminal then names to the gateway), and
+the gateway decides as above.
 
 **For agents: none.** An agent's key opens no session at the gateway (the agent
 role may not connect), the agents' door has no tool that reaches a pod's exec,
@@ -1309,7 +1341,7 @@ JTI=…`), `k8s.token_ended` (`outcome:deleted`, or `delete-failed`),
 `session.record`, `session.end … protocol:kubernetes`; the refusals
 `session.denied reason:namespace-not-granted`, `session.denied
 reason:protocol-not-proxyable why:k8s-exec-off|no-pod|no-minting-credential`,
-`session.error reason:token-failed|exec-failed|bad-template`,
+`session.error reason:token-failed|exec-failed|ended-before-exec|bad-template`,
 `command.blocked`, `restriction.killed`. CI runs it on a real cluster
 (`k8s-exec-session.sh`): a kind cluster with the example manifests as written,
 a real OpenSSH client, and the cluster's audit log read back.
@@ -7094,6 +7126,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | The review of Phase 31: only the grants that admit a session widen an exec session's namespaces, and the brokered kubectl door is held to them too; a session that ends while its token is made opens no exec; a minting token is never revealed, checked out, delivered to an application or exported; a pod login may name its minter (`<pod>@<minter>@<target>`); the example's admission policy holds the minter's tokens to a bound Secret and ten minutes. |
 | 2026-12-17 | PAMv2's Phase 31: *Kubernetes exec sessions*, a person's shell in a pod through the SSH gateway and the portal's terminal (`PAM_K8S_EXEC_SESSIONS`), on a token made for the session from a `k8s_token_request` credential and bound to a Secret deleted at its end; a person's grant names namespaces on a `kubernetes` target. |
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
 | 2026-12-17 | PAMv2's Phase 30: *Web targets (self-hosted consoles)*, the web session listener (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, `PAM_WEB_UPSTREAM_CA`), `web_login`, what a session records and refuses; `web` in the table of protocols. |

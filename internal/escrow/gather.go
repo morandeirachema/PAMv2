@@ -56,9 +56,10 @@ func Unmatched(exclude map[string]bool, targets []store.Target) []string {
 // host keys), which is not a credential and never leaves. A credential with
 // no stored secret (zero standing privilege), one not yet connected (an OAuth
 // login nobody completed), a DoubleLocked one, whose secret its holder's
-// second password guards from any one administrator, and every credential of
-// a target named in exclude (ParseExclude: in any capitals) are left out, and
-// the payload says so.
+// second password guards from any one administrator, a minting token (PAMv2's
+// Phase 31: it makes session tokens through the gateway and is never handed
+// out), and every credential of a target named in exclude (ParseExclude: in
+// any capitals) are left out, and the payload says so.
 func Gather(ctx context.Context, src Source, v *vault.Vault, exclude map[string]bool, now time.Time) (Payload, error) {
 	p := Payload{CreatedAt: now.UTC(), Secrets: []Secret{}, LeftOut: []LeftOut{}}
 	targets, err := src.ListTargets(ctx, 0, 0)
@@ -91,6 +92,9 @@ func Gather(ctx context.Context, src Source, v *vault.Vault, exclude map[string]
 			continue
 		case c.IsZSP():
 			left("no stored secret: zero standing privilege, minted at each use")
+			continue
+		case c.MintsTokens():
+			left("a minting token: it makes session tokens through the gateway, which nothing outside PAMv2 needs; the cluster's administrator makes another")
 			continue
 		case c.SecretEnc == "":
 			left("no secret yet: a login nobody completed")

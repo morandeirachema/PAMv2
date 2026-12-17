@@ -256,6 +256,14 @@ func (s *Server) revealCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed; POST /api/credentials/{id}/totp")
 		return
 	}
+	// A minting token is never revealed either (PAMv2's Phase 31): it makes
+	// session tokens through the gateway, and in a person's hands it would
+	// make them outside it. This is also the browser extension's door.
+	if c.MintsTokens() {
+		s.audit(r.Context(), "credential.reveal_denied", fmt.Sprintf("credential:%d reason:minting-token-is-never-revealed", c.ID))
+		writeError(w, http.StatusUnprocessableEntity, "a k8s_token_request credential mints session tokens through the gateway and is never handed out")
+		return
+	}
 	secret, err := s.doubleLockReveal(r, c, "reveal")
 	if err != nil {
 		writeDoubleLockError(w, err)

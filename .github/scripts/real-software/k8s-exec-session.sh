@@ -102,7 +102,24 @@ for _ in $(seq 1 30); do
 	sleep 2
 done
 [ "$refused" = yes ] || fail "the minter made a Secret with data"
-pass "pamv2-exec may exec in payments alone and has no standing token; the minter mints, binds and reads nothing"
+# And mints only tokens bound to a Secret, for ten minutes at most: an
+# unbound token, or a bound one for two hours, is refused.
+kubectl -n pamv2-exec create secret generic pamv2-bind-probe >/dev/null
+PROBE_UID=$(kubectl -n pamv2-exec get secret pamv2-bind-probe -o jsonpath='{.metadata.uid}')
+refused=no
+for _ in $(seq 1 30); do
+	UNBOUND=$(kubectl -n pamv2-exec create token pamv2-exec --duration=10m --as=$MINTER 2>&1 || true)
+	LONG=$(kubectl -n pamv2-exec create token pamv2-exec --duration=2h --bound-object-kind=Secret --bound-object-name=pamv2-bind-probe \
+		--bound-object-uid="$PROBE_UID" --as=$MINTER 2>&1 || true)
+	if grep -q 'ten minutes at most' <<<"$UNBOUND" && grep -q 'ten minutes at most' <<<"$LONG"; then
+		refused=yes
+		break
+	fi
+	sleep 2
+done
+kubectl -n pamv2-exec delete secret pamv2-bind-probe >/dev/null
+[ "$refused" = yes ] || fail "the minter minted an unbound or a long token: $UNBOUND / $LONG"
+pass "pamv2-exec may exec in payments alone and has no standing token; the minter mints bound ten-minute tokens, binds and reads nothing"
 
 say "pam-server with exec sessions on"
 net "$NET"

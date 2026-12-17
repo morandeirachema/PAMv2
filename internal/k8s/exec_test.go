@@ -34,6 +34,19 @@ func TestParsePodRef(t *testing.T) {
 			t.Fatalf("ParsePodRef(%q) was accepted", bad)
 		}
 	}
+	// A pod login may name its minting credential after an @ (the first one:
+	// a pod never holds one).
+	for in, want := range map[string]string{"payments/web-0": "", "payments/web-0@pamv2-exec-minter": "pamv2-exec-minter",
+		"payments/web-0/app@a@b": "a@b"} {
+		if _, minter, err := k8s.ParsePodLogin(in); err != nil || minter != want {
+			t.Fatalf("ParsePodLogin(%q) = %q, %v; want %q", in, minter, err, want)
+		}
+	}
+	for _, bad := range []string{"payments/web-0@", "@minter", "web-0@minter", "payments/../x@m"} {
+		if _, _, err := k8s.ParsePodLogin(bad); err == nil {
+			t.Fatalf("ParsePodLogin(%q) was accepted", bad)
+		}
+	}
 	if got := k8s.ExecCommand(k8s.PodRef{Namespace: "payments", Pod: "web-0", Container: "app"}, true, "/bin/sh"); got != "kubectl exec -it web-0 -c app -n payments -- /bin/sh" {
 		t.Fatalf("shell command = %q", got)
 	}

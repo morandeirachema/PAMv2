@@ -18,9 +18,12 @@
 # here, asks for a token of pamv2-exec bound to it for ten minutes (the least
 # the API takes), opens pods/exec with it, and deletes the Secret when the
 # session ends: the API server refuses the token from then on. The admission
-# policy at the end holds the minter to exactly those Secrets: empty, Opaque,
-# labelled for PAMv2 (a minter that could make a service-account-token Secret
-# could have the cluster fill it with a token that never expires).
+# policies at the end hold the minter to exactly that: Secrets that are empty,
+# Opaque and labelled for PAMv2 (a minter that could make a
+# service-account-token Secret could have the cluster fill it with a token that
+# never expires), and tokens bound to a Secret for ten minutes at most (so its
+# own token, were it ever taken from PAMv2, mints nothing that outlives a
+# deleted Secret or lives longer). PAMv2 never hands that token out.
 #
 # Vault the minter's token, with a bounded life, on the target:
 #   kubectl -n pamv2-exec create token pamv2-exec-minter --duration=720h
@@ -129,6 +132,39 @@ metadata:
   name: pamv2-exec-binding-secrets
 spec:
   policyName: pamv2-exec-binding-secrets
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: pamv2-exec
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: pamv2-exec-session-tokens
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [serviceaccounts/token]
+  matchConditions:
+    - name: made-by-the-minter
+      expression: request.userInfo.username == "system:serviceaccount:pamv2-exec:pamv2-exec-minter"
+  validations:
+    - expression: >-
+        has(object.spec.boundObjectRef) && object.spec.boundObjectRef.kind == "Secret" &&
+        has(object.spec.expirationSeconds) && object.spec.expirationSeconds <= 600
+      message: the minter mints only tokens bound to a Secret, for ten minutes at most
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: pamv2-exec-session-tokens
+spec:
+  policyName: pamv2-exec-session-tokens
   validationActions: [Deny]
   matchResources:
     namespaceSelector:

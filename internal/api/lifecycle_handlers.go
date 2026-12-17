@@ -610,6 +610,11 @@ func (s *Server) checkoutCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed; POST /api/credentials/{id}/totp")
 		return
 	}
+	// Nor a minting token (PAMv2's Phase 31).
+	if cred.MintsTokens() {
+		writeError(w, http.StatusUnprocessableEntity, "a k8s_token_request credential mints session tokens through the gateway and is never handed out")
+		return
+	}
 	var in checkoutIn
 	if r.ContentLength != 0 {
 		if !readJSON(w, r, &in) {

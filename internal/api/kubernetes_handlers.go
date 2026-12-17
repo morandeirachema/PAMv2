@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/k8s"
@@ -99,6 +100,19 @@ func (s *Server) runKubectl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "target has no k8s_token credential")
 		return
 	}
+	// The namespaces a person's grants name (PAMv2's Phase 31) hold this door
+	// as they hold an exec session: the same reading (auth.NamespaceGranted,
+	// the rows that admit use), before anything is spent. A request with no
+	// namespace is a cluster-wide one, which a grant naming namespaces does
+	// not reach either.
+	if ok, err := s.namespaceGranted(r.Context(), target, cred, req.Namespace); err != nil {
+		storeError(w, err)
+		return
+	} else if !ok {
+		s.audit(r.Context(), "k8s.denied", "target:"+target.Name+" namespace:"+auditField(req.Namespace, 64)+" reason:namespace-not-granted")
+		writeError(w, http.StatusForbidden, "your grants on this target do not reach namespace "+strconv.Quote(req.Namespace))
+		return
+	}
 	// Before the ticket and approval gates below (the review of 250–262), so a
 	// credential-scope refusal spends neither.
 	if !s.credentialScopeGate(w, r, target, cred, "k8s.denied") {
@@ -177,6 +191,17 @@ func (s *Server) runKubectl(w http.ResponseWriter, r *http.Request) {
 		"method":  res.Method,
 		"body":    res.Body,
 	})
+}
+
+// namespaceGranted reports whether the caller's grants on a kubernetes target
+// reach namespace with cred (PAMv2's Phase 31), as the SSH gateway's exec
+// sessions read them.
+func (s *Server) namespaceGranted(ctx context.Context, target *store.Target, cred *store.Credential, namespace string) (bool, error) {
+	grants, err := s.store.EffectiveTargetGrants(ctx, target.ID)
+	if err != nil {
+		return false, err
+	}
+	return auth.NamespaceGranted(principalFrom(ctx), grants, &cred.ID, namespace, time.Now()), nil
 }
 
 // kubeCredential picks the target's Kubernetes bearer credential. A kubernetes

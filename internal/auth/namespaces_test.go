@@ -41,6 +41,20 @@ func TestNamespaceGranted(t *testing.T) {
 		{"a grant for another credential", []store.TargetGrant{{SubjectType: "user", Subject: "dana", CredentialID: &two, Namespaces: []string{"payments"}}}, &one, "kube-system", true},
 		{"a grant for this credential", []store.TargetGrant{{SubjectType: "user", Subject: "dana", CredentialID: &one, Namespaces: []string{"payments"}}}, &one, "kube-system", false},
 		{"a deny rule is admission's", []store.TargetGrant{{SubjectType: "user", Subject: "dana", Effect: store.GrantDeny, Namespaces: []string{"payments"}}}, &one, "kube-system", true},
+		// The review's finding 1: a safe membership names no namespace, and
+		// one that does not permit use admits no session, so it widens nothing.
+		{"an approve-only membership", []store.TargetGrant{
+			{SubjectType: "user", Subject: "dana", Namespaces: []string{"payments"}},
+			{SubjectType: "user", Subject: "dana", Permissions: []string{store.SafePermApprove}}}, &one, "kube-system", false},
+		{"a retrieve-only membership", []store.TargetGrant{
+			{SubjectType: "user", Subject: "dana", Namespaces: []string{"payments"}},
+			{SubjectType: "group", Subject: "sre", Permissions: []string{store.SafePermRetrieve}}}, &one, "kube-system", false},
+		{"an empty membership", []store.TargetGrant{
+			{SubjectType: "user", Subject: "dana", Namespaces: []string{"payments"}},
+			{SubjectType: "role", Subject: "user", Permissions: []string{}}}, &one, "kube-system", false},
+		{"a membership that may use", []store.TargetGrant{
+			{SubjectType: "user", Subject: "dana", Namespaces: []string{"payments"}},
+			{SubjectType: "user", Subject: "dana", Permissions: []string{store.SafePermUse}}}, &one, "kube-system", true},
 	}
 	for _, c := range cases {
 		if got := NamespaceGranted(dana, c.grants, c.cred, c.ns, now); got != c.want {

@@ -254,7 +254,29 @@ func (p *Proxy) handleK8sExecSession(ctx context.Context, connGone <-chan struct
 	}
 	p.live.Publish(sid, []byte("$ "+canonical+"\r\n"))
 
-	tok, end, err := p.mintSessionToken(ctx, target, cred, pod, actor)
+	// The cluster calls that make the token and open the stream run under a
+	// context the session's end cancels: a kill (a supervisor's, the idle
+	// clock's, the grant's deadline) or the person leaving while the Secret,
+	// the TokenRequest or the dial are under way stops them, and the exec is
+	// not opened after it (the review of Phase 31).
+	kctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-connGone:
+			cancel()
+		case <-kctx.Done():
+		}
+	}()
+	ended := func() bool {
+		select {
+		case <-connGone:
+			return true
+		default:
+			return kctx.Err() != nil
+		}
+	}
+	tok, end, err := p.mintSessionToken(ctx, kctx, target, cred, pod, actor)
 	if err != nil {
 		fmt.Fprintln(p.teeLive(ch.Stderr(), sid), "PAMv2: "+err.Error())
 		exitStatus(ch, 1)
@@ -265,8 +287,18 @@ func (p *Proxy) handleK8sExecSession(ctx context.Context, connGone <-chan struct
 	ec, err := k8s.New(p.k8sClientConfig(target, tok))
 	tok = "" // the stream has its own copy; nothing below needs it
 	var stream *k8s.ExecStream
+	if err == nil && ended() {
+		// The session ended while its token was made: no exec is opened,
+		// and the deferred end deletes the Secret.
+		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s pod:%s reason:ended-before-exec", target.Name, pod.String()))
+		return
+	}
 	if err == nil {
-		stream, err = ec.ExecPod(ctx, k8s.ExecOptions{Pod: pod, Command: st.command, TTY: st.tty})
+		stream, err = ec.ExecPod(kctx, k8s.ExecOptions{Pod: pod, Command: st.command, TTY: st.tty})
+	}
+	if err != nil && ended() {
+		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s pod:%s reason:ended-before-exec", target.Name, pod.String()))
+		return
 	}
 	if err != nil {
 		p.log.Error("kubernetes exec failed", "actor", actor, "target", target.Name, "pod", pod.String(), "err", err)
@@ -348,8 +380,10 @@ func (p *Proxy) handleK8sExecSession(ctx context.Context, connGone <-chan struct
 // the service account's namespace, then a token of the template's service
 // account bound to it, for the shortest life the API allows. It is on record
 // before it is returned, or it is not used. end deletes the Secret, which ends
-// the token, and records that; it is called whatever happens after.
-func (p *Proxy) mintSessionToken(ctx context.Context, target *store.Target, cred *store.Credential, pod k8s.PodRef, actor string) (tok string, end func(), err error) {
+// the token, and records that; it is called whatever happens after. The
+// cluster calls run under kctx, which the session's end cancels; the record
+// and the deletion under ctx, which outlives it.
+func (p *Proxy) mintSessionToken(ctx, kctx context.Context, target *store.Target, cred *store.Credential, pod k8s.PodRef, actor string) (tok string, end func(), err error) {
 	ns, sa, ok := strings.Cut(cred.Template, "/")
 	if !ok || !k8s.ValidNamespace(ns) || !k8s.ValidServiceAccount(sa) {
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s cred_user:%s reason:bad-template", target.Name, cred.Username))
@@ -371,7 +405,7 @@ func (p *Proxy) mintSessionToken(ctx context.Context, target *store.Target, cred
 		sid = session.NewID()
 	}
 	name := k8sSecretPrefix + sid
-	uid, err := mc.CreateBindingSecret(ctx, ns, name, sid, map[string]string{
+	uid, err := mc.CreateBindingSecret(kctx, ns, name, sid, map[string]string{
 		"pamv2.io/actor": actor, "pamv2.io/target": target.Name, "pamv2.io/pod": pod.String(),
 	})
 	if err != nil {
@@ -406,7 +440,7 @@ func (p *Proxy) mintSessionToken(ctx context.Context, target *store.Target, cred
 		}
 		p.auditClosing(ctx, actor, "k8s.token_ended", detail)
 	}
-	m, err := mc.RequestBoundToken(ctx, ns, sa, k8s.MinTokenSeconds, k8s.BoundObject{Kind: "Secret", Name: name, UID: uid})
+	m, err := mc.RequestBoundToken(kctx, ns, sa, k8s.MinTokenSeconds, k8s.BoundObject{Kind: "Secret", Name: name, UID: uid})
 	if err != nil {
 		p.log.Error("kubernetes session token: TokenRequest", "actor", actor, "target", target.Name, "err", err)
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s pod:%s reason:token-failed step:token-request error:%s", target.Name, pod.String(), auditValue(err.Error(), 200)))

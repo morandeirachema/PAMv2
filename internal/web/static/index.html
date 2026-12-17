@@ -1654,7 +1654,7 @@
     term.open(view);
     const cols = Math.max(40, Math.min(term.cols || 120, 500)), rows = Math.max(10, Math.min(term.rows || 40, 200));
     const q = `?token=${encodeURIComponent(mint.token)}&cols=${cols}&rows=${rows}` + (ticket ? `&ticket=${encodeURIComponent(ticket)}` : "") +
-      (mint.pod ? `&pod=${encodeURIComponent(mint.pod)}` : "") +
+      (mint.pod ? `&pod=${encodeURIComponent(mint.pod)}&cred_user=${encodeURIComponent(mint.cred_user)}` : "") +
       (reason ? `&reason=${encodeURIComponent(reason)}` : ""); // the API server answers the proxy's prompt with it
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/targets/${t.id}/ssh/terminal${q}`);
     ws.binaryType = "arraybuffer";
