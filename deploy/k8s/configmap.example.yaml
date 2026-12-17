@@ -202,6 +202,11 @@ data:
   # PAM_ESCROW_EXCLUDE: ""
   # Standing SSH keys (PAMv2's Phase 28): hours between scans; 0 is off.
   # PAM_SSH_KEY_SCAN_INTERVAL_HOURS: "24"
+  # Just-in-time directory groups (PAMv2's Phase 33): the groups file (mount it
+  # from a ConfigMap; needs PAM_LDAP_URL) and how often the groups are read back.
+  # The account that changes them is a Secret's: PAM_DIRECTORY_GROUP_BIND_DN/_PASSWORD.
+  # PAM_DIRECTORY_GROUPS_FILE: "/etc/pam/directory-groups.yaml"
+  # PAM_DIRECTORY_GROUP_RECONCILE_MIN: "15"
   # Where the SSH certificate authority's key lives (PAMv2's Phase 27).
   # PAM_SSH_CA_PROVIDER: "vault-transit"   # local | pkcs11 | vault-transit
   # PAM_SSH_CA_TRANSIT_KEY: "pam-ssh-ca"
