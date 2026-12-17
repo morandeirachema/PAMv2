@@ -196,6 +196,13 @@ func (s *Server) approveSSHKeyRemoval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
+	// The second person is a person: the bootstrap and emergency keys have
+	// names of their own, which anyone holding one could use as a second
+	// name (the review of 2026-12-17).
+	if p.Bootstrap || p.BreakGlass {
+		writeError(w, http.StatusForbidden, "a removal is approved by a person, not the bootstrap or emergency key")
+		return
+	}
 	if auth.SamePerson(p.Name, rem.RequestedBy) {
 		writeError(w, http.StatusForbidden, "a removal is approved by an administrator other than the one who asked for it")
 		return
@@ -301,6 +308,19 @@ func (s *Server) removeSSHKey(ctx context.Context, actor string, rem *store.SSHK
 	fr, err := keyscan.ParseRead(res.Output)
 	if err != nil {
 		return failed(err.Error())
+	}
+	// A key PAMv2 came to manage since the last scan (a vaulted key on this
+	// account, or its own authority) is rotated, not removed: asked of the
+	// vault now, not of the scan (the review of 2026-12-17).
+	managed, err := s.managedKeys(ctx, actor, target, creds)
+	if err != nil {
+		return failed("audit log unavailable: nothing was removed")
+	}
+	if by := managed[rem.Account+"\x00"+rem.Fingerprint]; by != "" {
+		return failed("PAMv2 manages this key now (" + by + "): it is rotated, not removed")
+	}
+	if by := managed["ssh-ca\x00"+rem.Fingerprint]; by != "" {
+		return failed("this line trusts PAMv2's own authority: it is not removed here")
 	}
 	lines := keyscan.Lines(fr.Lines, rem.Fingerprint)
 	if len(lines) == 0 {

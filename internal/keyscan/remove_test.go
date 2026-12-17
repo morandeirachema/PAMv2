@@ -1,4 +1,4 @@
-//go:build unix
+//go:build linux
 
 package keyscan
 
@@ -163,5 +163,64 @@ func TestAReadIsParsedStrictly(t *testing.T) {
 	}
 	if err := ParseRemove("something else\n"); !errors.Is(err, ErrNotRemoved) {
 		t.Fatalf("no confirmation: %v", err)
+	}
+}
+
+// TestARemovalWritesOnlyTheFileItRead: the path swapped after the read for a
+// link to another file, or the file made a hard link to another, is refused,
+// and the other file is never written (the review of 2026-12-17: a root
+// login wrote an account owner's content into /etc/sudoers.d that way).
+func TestARemovalWritesOnlyTheFileItRead(t *testing.T) {
+	for _, swap := range []string{"symlink", "hardlink", "replaced"} {
+		t.Run(swap, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "home", ".ssh")
+			_ = os.MkdirAll(dir, 0o700)
+			file := filepath.Join(dir, "authorized_keys")
+			weak, fp := keyLine(t, "", "weak")
+			bait := weak + "\nbob ALL=(ALL) NOPASSWD: ALL\n"
+			_ = os.WriteFile(file, []byte(bait), 0o600)
+			read, _ := ReadCommand(file)
+			fr, err := ParseRead(sh(t, read))
+			if err != nil {
+				t.Fatal(err)
+			}
+			victim := filepath.Join(root, "sudoers-bob")
+			switch swap {
+			case "symlink":
+				_ = os.Remove(file)
+				_ = os.WriteFile(victim+".src", []byte(bait), 0o600)
+				_ = os.Symlink(victim, file)
+			case "hardlink":
+				_ = os.Link(file, victim)
+			case "replaced":
+				_ = os.Remove(file)
+				_ = os.WriteFile(file, []byte(bait), 0o600) // same bytes, another inode: harmless, but not the file read
+			}
+			rm, _ := RemoveCommand(fr.Path, fr.Hash, Lines(fr.Lines, fp))
+			err = ParseRemove(sh(t, rm))
+			switch swap {
+			case "symlink":
+				if !errors.Is(err, ErrChanged) && !errors.Is(err, ErrNoFile) {
+					t.Fatalf("a path swapped for a link: %v", err)
+				}
+				if _, serr := os.Stat(victim); serr == nil {
+					t.Fatal("the link's target was written")
+				}
+			case "hardlink":
+				if !errors.Is(err, ErrChanged) {
+					t.Fatalf("a file with two links: %v", err)
+				}
+				if got, _ := os.ReadFile(victim); string(got) != bait {
+					t.Fatalf("the other link changed: %q", got)
+				}
+			case "replaced":
+				// The path names a regular file with the content read: the
+				// removal is of that file, which is the account's own.
+				if err != nil {
+					t.Fatalf("a file rewritten with the same bytes: %v", err)
+				}
+			}
+		})
 	}
 }
