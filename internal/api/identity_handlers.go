@@ -61,6 +61,7 @@ func (s *Server) reconcileIdentities(w http.ResponseWriter, r *http.Request) {
 				if err := s.store.DeleteUser(r.Context(), u.ID); err == nil {
 					res.Revoked = true
 					s.audit(r.Context(), "user.revoked", "user:"+u.Username+" reason:directory-disabled")
+					s.endDirectoryGroups(r.Context(), u.Username, "directory-disabled")
 				}
 			}
 			results = append(results, res)
@@ -124,8 +125,10 @@ func (s *Server) reconcileSessions(ctx context.Context, dryRun bool) (revoked, c
 			revoked += n
 			s.audit(ctx, "session.revoked", "user:"+sess.Username+" reason:directory-disabled")
 		}
-		// A disabled directory user should lose in-flight target sessions too.
+		// A disabled directory user should lose in-flight target sessions too,
+		// and the directory groups PAMv2 put them in (PAMv2's Phase 33).
 		s.killUserSessions(ctx, sess.Username, "directory-disabled")
+		s.endDirectoryGroups(ctx, sess.Username, "directory-disabled")
 	}
 	return revoked, checked
 }

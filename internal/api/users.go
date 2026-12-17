@@ -727,6 +727,11 @@ func (s *Server) cutUserAccess(ctx context.Context, username, reason string) {
 	killed := s.killUserSessions(ctx, username, reason)
 	forgotten := s.forgetRememberedBrowsers(ctx, username)
 	s.audit(ctx, "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d reason:%s remembered:%d", username, n, killed, reason, forgotten))
+	// A person whose access is cut leaves the directory groups PAMv2 put
+	// them in, at once (PAMv2's Phase 33).
+	if directoryGroupCut[reason] {
+		s.endDirectoryGroups(ctx, username, reason)
+	}
 }
 
 // signInStateKept is how long an expired rescue or personal token stays

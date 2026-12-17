@@ -590,6 +590,12 @@ jobs:
         # checked against the checkpoint read back from the bucket, and
         # -verify-checkpoints and -verify-export read it too.
         run: ./.github/scripts/real-software/evidence-worm.sh pamv2:ci
+      - name: just-in-time directory groups on a real Active Directory
+        # PAMv2's Phase 33: a Samba AD domain controller in Docker; a person
+        # who signs in there is put in a group for an approved window and is
+        # out within seconds of its end, a cancel takes another out at once,
+        # and a member added by hand is a finding of the hygiene report.
+        run: ./.github/scripts/real-software/directory-groups.sh pamv2:ci
       - name: the browser extension in a real browser
         # PAMv2's Phase 24: extension/ loaded unpacked into the runner's
         # Chrome, configured through its own settings page, in front of login

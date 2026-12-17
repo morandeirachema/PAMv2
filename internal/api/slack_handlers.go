@@ -85,10 +85,7 @@ func (s *Server) notifySlackAccessRequest(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusConflict, "request already "+ar.Status)
 		return
 	}
-	target := fmt.Sprintf("target #%d", ar.TargetID)
-	if t, err := s.store.GetTarget(r.Context(), ar.TargetID); err == nil {
-		target = t.Name
-	}
+	target := s.requestSubjectName(r.Context(), ar)
 	exp := time.Now().Add(s.approvalInviteTTL)
 	approveToken := pamslack.SignToken(s.slackSigningSecret, ar.ID, "approved", exp)
 	denyToken := pamslack.SignToken(s.slackSigningSecret, ar.ID, "denied", exp)

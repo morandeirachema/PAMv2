@@ -139,8 +139,10 @@ import (
 // the addresses told when a credential rotates, and the notices owed to them,
 // which the two rotation writes make. Phase 28 added SSHKeyStore (3): each
 // target's latest scan of its authorized_keys files, and the keys it found.
+// Phase 33 added DirectoryGroupStore (8): the directory side of a request for
+// a group, on the request's own row, and the latest reading of each group.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 316
+	const want = 324
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

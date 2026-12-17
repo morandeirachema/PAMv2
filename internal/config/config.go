@@ -480,6 +480,17 @@ type Config struct {
 	// (PAMv2's Phase 28) this often; 0, the default, scans none on a schedule
 	// and connects to no target for it (a scan on demand still works).
 	SSHKeyScanIntervalHours int
+	// Just-in-time directory groups (PAMv2's Phase 33). DirectoryGroupsFile
+	// names the groups a person may ask to be put in for a window (YAML,
+	// internal/dirgroups); empty, the feature is off and no group is ever
+	// changed. It needs the directory people sign in with (PAM_LDAP_URL).
+	// DirectoryGroupBindDN/Password are the account PAMv2 binds as to change
+	// the groups, the sign-in's service account when unset; and
+	// DirectoryGroupReconcileMin how often every group is read back.
+	DirectoryGroupsFile        string
+	DirectoryGroupBindDN       string
+	DirectoryGroupBindPassword string
+	DirectoryGroupReconcileMin int
 	// CheckoutTTL is the lifetime of a credential checkout lease.
 	CheckoutTTL time.Duration
 	// UserTokenTTL is the default lifetime of a per-user access token (Phase
@@ -1018,6 +1029,10 @@ func Load() (*Config, error) {
 		EscrowExclude:              os.Getenv("PAM_ESCROW_EXCLUDE"),
 		RotationNoticeHosts:        os.Getenv("PAM_ROTATION_NOTICE_HOSTS"),
 		SSHKeyScanIntervalHours:    integer("PAM_SSH_KEY_SCAN_INTERVAL_HOURS", 0),
+		DirectoryGroupsFile:        os.Getenv("PAM_DIRECTORY_GROUPS_FILE"),
+		DirectoryGroupBindDN:       os.Getenv("PAM_DIRECTORY_GROUP_BIND_DN"),
+		DirectoryGroupBindPassword: os.Getenv("PAM_DIRECTORY_GROUP_BIND_PASSWORD"),
+		DirectoryGroupReconcileMin: integer("PAM_DIRECTORY_GROUP_RECONCILE_MIN", 15),
 		RotationNoticeCA:           os.Getenv("PAM_ROTATION_NOTICE_CA"),
 		AuditCheckpointDir:         os.Getenv("PAM_AUDIT_CHECKPOINT_DIR"),
 		AuditCheckpointIntervalMin: integer("PAM_AUDIT_CHECKPOINT_INTERVAL_MIN", 60),
@@ -1401,6 +1416,18 @@ func validate(cfg *Config) []string {
 		}
 	} else if cfg.WebPublicURL != "" {
 		errs = append(errs, "PAM_WEB_PUBLIC_URL is the web session listener's address, and PAM_WEB_ADDR is off")
+	}
+	// Just-in-time directory groups (PAMv2's Phase 33) change the groups of
+	// the directory people sign in with, and only with a file naming them.
+	switch {
+	case cfg.DirectoryGroupsFile != "" && cfg.LDAPURL == "":
+		errs = append(errs, "PAM_DIRECTORY_GROUPS_FILE needs PAM_LDAP_URL, the directory whose groups it names")
+	case cfg.DirectoryGroupsFile == "" && (cfg.DirectoryGroupBindDN != "" || cfg.DirectoryGroupBindPassword != ""):
+		errs = append(errs, "PAM_DIRECTORY_GROUP_BIND_DN and PAM_DIRECTORY_GROUP_BIND_PASSWORD need PAM_DIRECTORY_GROUPS_FILE")
+	case (cfg.DirectoryGroupBindDN == "") != (cfg.DirectoryGroupBindPassword == ""):
+		errs = append(errs, "PAM_DIRECTORY_GROUP_BIND_DN and PAM_DIRECTORY_GROUP_BIND_PASSWORD are set together")
+	case cfg.DirectoryGroupReconcileMin < 1 || cfg.DirectoryGroupReconcileMin > 24*60:
+		errs = append(errs, "PAM_DIRECTORY_GROUP_RECONCILE_MIN must be between 1 and 1440")
 	}
 	// A CA for receivers nobody may be sent a notice at is a setting that
 	// does nothing (PAMv2's Phase 26).

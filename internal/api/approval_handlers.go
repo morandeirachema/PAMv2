@@ -12,15 +12,20 @@ import (
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auditfmt"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/dirgroups"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- access-request approval workflow (4-eyes) ---
 
 type accessRequestIn struct {
-	TargetID int64  `json:"target_id"`
-	Reason   string `json:"reason"`
-	Ticket   string `json:"ticket"`
+	TargetID int64 `json:"target_id"`
+	// DirectoryGroup asks for membership of a directory group for the window
+	// in place of a connection to a target (PAMv2's Phase 33): a group of
+	// PAM_DIRECTORY_GROUPS_FILE, by name. Then target_id is absent.
+	DirectoryGroup string `json:"directory_group,omitempty"`
+	Reason         string `json:"reason"`
+	Ticket         string `json:"ticket"`
 	// Phase 21: multi-tier chains + scheduled windows. Approvals asks for more
 	// than the configured minimum distinct approvers; NotBefore/NotAfter schedule
 	// a maintenance window (the approval is only active between them).
@@ -44,9 +49,22 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if _, err := s.store.GetTarget(r.Context(), in.TargetID); err != nil {
+	// A request for a directory group (PAMv2's Phase 33) has a rule where a
+	// target request has a target.
+	group := strings.TrimSpace(in.DirectoryGroup)
+	var rule dirgroups.Rule
+	if group != "" {
+		var ok bool
+		if rule, ok = s.admitGroupRequest(w, r, group, &in); !ok {
+			return
+		}
+	} else if _, err := s.store.GetTarget(r.Context(), in.TargetID); err != nil {
 		storeError(w, err)
 		return
+	}
+	subject := fmt.Sprintf("target:%d", in.TargetID)
+	if group != "" {
+		subject = "group:" + group
 	}
 	// Mandatory reason code (Phase 21), when configured.
 	if s.requireReason && in.Reason == "" {
@@ -61,7 +79,7 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Ticket != "" && s.ticketValidator.Enabled() {
 		if err := s.ticketValidator.Validate(r.Context(), in.Ticket, actorFrom(r.Context())); err != nil {
-			s.audit(r.Context(), "access.ticket_rejected", fmt.Sprintf("target:%d ticket:%q reason:%v", in.TargetID, in.Ticket, err))
+			s.audit(r.Context(), "access.ticket_rejected", fmt.Sprintf("%s ticket:%q reason:%v", subject, in.Ticket, err))
 			writeError(w, http.StatusUnprocessableEntity, "ticket rejected: "+err.Error())
 			return
 		}
@@ -82,7 +100,14 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 	// An ordered chain with a "manager" tier (Phase 256) needs the requester
 	// to HAVE one; refusing here, with the reason, beats a request that waits
 	// forever for an approval nobody can give.
-	if tiers, terr := s.approvalTiersForTarget(r.Context(), in.TargetID); terr != nil {
+	var tiers []store.ApprovalTier
+	var terr error
+	if group != "" {
+		tiers = rule.Tiers()
+	} else {
+		tiers, terr = s.approvalTiersForTarget(r.Context(), in.TargetID)
+	}
+	if terr != nil {
 		storeError(w, terr)
 		return
 	} else if store.HasManagerTier(tiers) {
@@ -93,7 +118,10 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	// The safe's dual-control floor (Phase 58) raises the bar for every target
 	// in it, so a requester cannot ask for fewer approvers than the safe demands.
-	floor, ferr := s.approvalFloorForTarget(r.Context(), in.TargetID)
+	floor, ferr := rule.MinApprovers, error(nil)
+	if group == "" {
+		floor, ferr = s.approvalFloorForTarget(r.Context(), in.TargetID)
+	}
 	if ferr != nil {
 		storeError(w, ferr)
 		return
@@ -108,23 +136,30 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 	if in.NotAfter != nil {
 		expires = in.NotAfter.UTC()
 	}
+	if group != "" {
+		var ok bool
+		if expires, ok = s.groupWindow(w, rule, &in); !ok {
+			return
+		}
+	}
 	ar := store.AccessRequest{
 		Requester:         actorFrom(r.Context()),
 		TargetID:          in.TargetID,
+		DirectoryGroup:    group,
 		Reason:            in.Reason,
 		Status:            "pending",
 		ExpiresAt:         expires,
 		Ticket:            in.Ticket,
 		RequiredApprovals: required,
 		NotBefore:         in.NotBefore,
-		OneTime:           in.OneTime || s.oneTimeAccess,
+		OneTime:           group == "" && (in.OneTime || s.oneTimeAccess),
 		RecurDays:         in.RecurDays,
 	}
 	if err := s.store.CreateAccessRequest(r.Context(), &ar); err != nil {
 		storeError(w, err)
 		return
 	}
-	detail := fmt.Sprintf("request:%d target:%d reason:%q ticket:%q approvals_required:%d one_time:%t", ar.ID, ar.TargetID, ar.Reason, ar.Ticket, ar.RequiredApprovals, ar.OneTime)
+	detail := fmt.Sprintf("request:%d %s reason:%q ticket:%q approvals_required:%d one_time:%t", ar.ID, requestSubject(&ar), ar.Reason, ar.Ticket, ar.RequiredApprovals, ar.OneTime)
 	if ar.RecurDays > 0 {
 		detail += fmt.Sprintf(" recur_days:%d", ar.RecurDays)
 	}
@@ -174,7 +209,7 @@ func (s *Server) mayDecideRequest(ctx context.Context, p *auth.Principal, target
 // approve capability — CyberArk's confirmer is not an approver. A request
 // with no chain, or a complete one, qualifies nobody this way.
 func (s *Server) qualifiesForCurrentTier(ctx context.Context, p *auth.Principal, ar *store.AccessRequest) (bool, error) {
-	tiers, err := s.approvalTiersForTarget(ctx, ar.TargetID)
+	tiers, err := s.approvalTiersForRequest(ctx, ar)
 	if err != nil || len(tiers) == 0 {
 		return false, err
 	}
@@ -251,7 +286,7 @@ func (s *Server) requireDecider(w http.ResponseWriter, r *http.Request, id int64
 	if len(scope) == 0 {
 		return refuseGeneric()
 	}
-	s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d target:%d reason:not-an-approver", ar.ID, ar.TargetID))
+	s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d %s reason:not-an-approver", ar.ID, requestSubject(ar)))
 	writeError(w, http.StatusForbidden, "you may not decide access requests for this target")
 	return false
 }
@@ -426,13 +461,16 @@ func (s *Server) cancelAccessRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.NoteAccessRequest(r.Context(), ar.ID, approver, "cancelled: "+in.Comment)
 	killed := 0
-	target, terr := s.store.GetTarget(r.Context(), ar.TargetID)
-	if terr == nil && s.sessions != nil {
+	if ar.DirectoryGroup != "" {
+		// A request for a group (PAMv2's Phase 33) ends in the directory:
+		// the worker takes the member out at once.
+		s.kickDirectoryGroups()
+	} else if target, terr := s.store.GetTarget(r.Context(), ar.TargetID); terr == nil && s.sessions != nil {
 		killed = s.sessions.KillByActorTarget(ar.Requester, target.Name)
 	}
-	s.audit(r.Context(), "access.cancel", fmt.Sprintf("request:%d requester:%s target:%d sessions_killed:%d", ar.ID, ar.Requester, ar.TargetID, killed)+commentDetail(in.Comment))
+	s.audit(r.Context(), "access.cancel", fmt.Sprintf("request:%d requester:%s %s sessions_killed:%d", ar.ID, ar.Requester, requestSubject(ar), killed)+commentDetail(in.Comment))
 	s.alerter.Notify(r.Context(), alert.Event{Type: "access.cancel", Actor: approver,
-		Detail: fmt.Sprintf("request:%d requester:%s target:%d sessions_killed:%d", ar.ID, ar.Requester, ar.TargetID, killed), Remote: r.RemoteAddr, Time: time.Now()})
+		Detail: fmt.Sprintf("request:%d requester:%s %s sessions_killed:%d", ar.ID, ar.Requester, requestSubject(ar), killed), Remote: r.RemoteAddr, Time: time.Now()})
 	ar.Status = "cancelled"
 	ar.Approver = approver
 	writeJSON(w, http.StatusOK, ar)
@@ -459,9 +497,9 @@ func (s *Server) expirePendingAccessRequests(ctx context.Context, now time.Time)
 		return 0
 	}
 	for _, ar := range expired {
-		s.auditAs(ctx, "system", "access.expired", fmt.Sprintf("request:%d requester:%s target:%d timeout_min:%d", ar.ID, ar.Requester, ar.TargetID, int(s.approvalTimeout.Minutes())))
+		s.auditAs(ctx, "system", "access.expired", fmt.Sprintf("request:%d requester:%s %s timeout_min:%d", ar.ID, ar.Requester, requestSubject(&ar), int(s.approvalTimeout.Minutes())))
 		s.alerter.Notify(ctx, alert.Event{Type: "access.expired", Actor: "system",
-			Detail: fmt.Sprintf("request:%d requester:%s target:%d", ar.ID, ar.Requester, ar.TargetID), Time: now})
+			Detail: fmt.Sprintf("request:%d requester:%s %s", ar.ID, ar.Requester, requestSubject(&ar)), Time: now})
 	}
 	return len(expired)
 }
@@ -579,7 +617,15 @@ func (s *Server) decideAccessRequestWith(w http.ResponseWriter, r *http.Request,
 	// past level 1. The chain is re-read from the policy in force, as the
 	// dual-control floor is below, so a chain raised while a request waits
 	// binds it at the next approval.
-	tiers, terr := s.approvalTiersForTarget(r.Context(), ar.TargetID)
+	// A group the deployment no longer names is approved by nobody (PAMv2's
+	// Phase 33): it can only be denied.
+	if ar.DirectoryGroup != "" {
+		if _, ok := s.dirGroups.Get(ar.DirectoryGroup); !ok || !s.directoryGroupsOn() {
+			writeError(w, http.StatusConflict, errGroupNotManaged.Error())
+			return false
+		}
+	}
+	tiers, terr := s.approvalTiersForRequest(r.Context(), ar)
 	if terr != nil {
 		storeError(w, terr)
 		return false
@@ -608,7 +654,7 @@ func (s *Server) decideAccessRequestWith(w http.ResponseWriter, r *http.Request,
 	// while the target sits outside the safe (or while the floor is lower), and
 	// collect the old number of approvals afterwards. Re-reading means raising a
 	// safe's floor immediately binds every request still in flight.
-	if floor, ferr := s.approvalFloorForTarget(r.Context(), ar.TargetID); ferr != nil {
+	if floor, ferr := s.approvalFloorForRequest(r.Context(), ar); ferr != nil {
 		storeError(w, ferr)
 		return false
 	} else if floor > required {
@@ -657,10 +703,13 @@ func (s *Server) decideAccessRequestWith(w http.ResponseWriter, r *http.Request,
 			return false
 		}
 		note()
-		s.audit(r.Context(), "access.approve", fmt.Sprintf("request:%d requester:%s target:%d approvers:%d/%d", ar.ID, ar.Requester, ar.TargetID, len(approvers), required)+granted+commentDetail(in.Comment))
+		s.audit(r.Context(), "access.approve", fmt.Sprintf("request:%d requester:%s %s approvers:%d/%d", ar.ID, ar.Requester, requestSubject(ar), len(approvers), required)+granted+commentDetail(in.Comment))
 		s.notifyDecision(r, "access.approve", approver, ar)
 		ar.Status = "approved"
 		ar.Approver = approver
+		if ar.DirectoryGroup != "" {
+			s.kickDirectoryGroups() // the member is added as soon as the window begins
+		}
 		// A recurring anchor's clock starts on APPROVAL, not on the original
 		// request (Phase 120) — an approval that takes days to arrive must not
 		// make the first recurrence fire immediately the moment it lands.
@@ -678,7 +727,7 @@ func (s *Server) decideAccessRequestWith(w http.ResponseWriter, r *http.Request,
 			return false
 		}
 		note()
-		s.audit(r.Context(), "access.approve_partial", fmt.Sprintf("request:%d target:%d approver:%s approvals:%d/%d", ar.ID, ar.TargetID, approver, len(approvers), required)+granted+commentDetail(in.Comment))
+		s.audit(r.Context(), "access.approve_partial", fmt.Sprintf("request:%d %s approver:%s approvals:%d/%d", ar.ID, requestSubject(ar), approver, len(approvers), required)+granted+commentDetail(in.Comment))
 	}
 	ar.ApprovedBy, ar.ApprovedAs = joined, approvedAs
 	writeJSON(w, http.StatusOK, ar)
@@ -707,7 +756,7 @@ func (s *Server) stopAccessRequestRecurrence(w http.ResponseWriter, r *http.Requ
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "access.recurrence_stopped", fmt.Sprintf("request:%d target:%d", ar.ID, ar.TargetID))
+	s.audit(r.Context(), "access.recurrence_stopped", fmt.Sprintf("request:%d %s", ar.ID, requestSubject(ar)))
 	ar.RecurDays, ar.NextRunAt = 0, nil
 	writeJSON(w, http.StatusOK, ar)
 }
@@ -811,7 +860,7 @@ func appendApprovedAs(ar *store.AccessRequest, priorApprovers int, p *auth.Princ
 // field absent.
 func (s *Server) decorateTiers(ctx context.Context, reqs []store.AccessRequest) {
 	for i := range reqs {
-		tiers, err := s.approvalTiersForTarget(ctx, reqs[i].TargetID)
+		tiers, err := s.approvalTiersForRequest(ctx, &reqs[i])
 		if err != nil || len(tiers) == 0 {
 			continue
 		}
@@ -874,11 +923,11 @@ func splitApprovers(s string) []string {
 // alert for a final approve/deny decision.
 func (s *Server) notifyDecision(r *http.Request, action, approver string, ar *store.AccessRequest) {
 	if action == "access.deny" {
-		s.audit(r.Context(), "access.deny", fmt.Sprintf("request:%d requester:%s target:%d", ar.ID, ar.Requester, ar.TargetID))
+		s.audit(r.Context(), "access.deny", fmt.Sprintf("request:%d requester:%s %s", ar.ID, ar.Requester, requestSubject(ar)))
 	}
 	s.alerter.Notify(r.Context(), alert.Event{
 		Type: action, Actor: approver,
-		Detail: fmt.Sprintf("request:%d requester:%s target:%d", ar.ID, ar.Requester, ar.TargetID),
+		Detail: fmt.Sprintf("request:%d requester:%s %s", ar.ID, ar.Requester, requestSubject(ar)),
 		Remote: r.RemoteAddr, Time: time.Now(),
 	})
 }

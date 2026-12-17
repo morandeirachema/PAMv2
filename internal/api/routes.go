@@ -416,6 +416,16 @@ func (s *Server) routes() {
 		s.mux.Handle("DELETE /api/rotation-subscriptions/{id}", s.authz(auth.CapManageCredentials, s.deleteRotationSubscription))
 		s.mux.Handle("GET /api/rotation-notices", s.authz(auth.CapReadAudit, s.listRotationNotices))
 	}
+	// Just-in-time directory groups (PAMv2's Phase 33), on when the operator
+	// names the groups (PAM_DIRECTORY_GROUPS_FILE): which groups a person may
+	// ask for (filed at POST /api/access-requests with directory_group), what
+	// PAMv2 did in the directory for each request and what it found there,
+	// and a reading of every group on demand.
+	if s.directoryGroupsOn() {
+		s.mux.Handle("GET /api/directory-groups", s.authz(auth.CapReadInventory, s.listDirectoryGroups))
+		s.mux.Handle("GET /api/directory-groups/memberships", s.authz(auth.CapReadAudit, s.listDirectoryGroupMemberships))
+		s.mux.Handle("POST /api/directory-groups/reconcile", s.authz(auth.CapManageUsers, s.reconcileDirectoryGroupsHandler))
+	}
 	// SCIM 2.0 provisioning API (Phase 149), opt-in via PAM_SCIM_ENABLED: an
 	// IdP pushes user create/deactivate/reactivate over /scim/v2/Users,
 	// authenticated by a narrowly-scoped bearer key (never a human's own

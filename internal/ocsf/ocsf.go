@@ -164,6 +164,12 @@ var findingExact = map[string]bool{
 	// Phase 25): rows are missing from its end. Neither denied nor failed,
 	// and the one row of the export a detection rule is for.
 	"audit.checkpoint_unreached": true,
+	// Just-in-time directory groups (PAMv2's Phase 33): a member of a group
+	// PAMv2 manages that it did not put there, one it put there taken out
+	// by somebody else, and an approved membership that was not made.
+	"directory.group_member_outside":  true,
+	"directory.group_removed_outside": true,
+	"directory.group_add_refused":     true,
 }
 
 // isFinding reports whether an action maps to a Detection Finding.

@@ -1071,8 +1071,12 @@ func (s *PGStore) DeleteCredential(ctx context.Context, id int64) error {
 
 // accessRequestCols is the one column list every access-request read uses, so
 // a field cannot reach some reads and quietly miss others.
-const accessRequestCols = `id, requester, target_id, reason, status, approver, created_at, decided_at,
-	expires_at, ticket, required_approvals, approved_by, not_before, one_time, consumed_at, recur_days, next_run_at, approved_as, notes`
+// A request for a directory group (PAMv2's Phase 33) has no target: its
+// target_id is NULL, read as 0.
+const accessRequestCols = `id, requester, COALESCE(target_id, 0), reason, status, approver, created_at, decided_at,
+	expires_at, ticket, required_approvals, approved_by, not_before, one_time, consumed_at, recur_days, next_run_at, approved_as, notes,
+	directory_group, group_dn, group_member_dn, group_added_at, group_removed_at, group_end_reason,
+	group_attempts, group_next_attempt, group_last_error`
 
 // CreateAccessRequest inserts a request (defaulting status to pending),
 // populating its ID and CreatedAt; ErrNotFound if the target is missing.
@@ -1083,10 +1087,19 @@ func (s *PGStore) CreateAccessRequest(ctx context.Context, ar *store.AccessReque
 	if ar.RequiredApprovals < 1 {
 		ar.RequiredApprovals = 1
 	}
+	// One subject: a target, or a directory group (PAMv2's Phase 33), whose
+	// row has no target (access_requests_one_subject holds it).
+	var target *int64
+	if ar.DirectoryGroup == "" || ar.TargetID != 0 {
+		target = &ar.TargetID
+	}
+	// What the directory holds is the worker's to record, never the filer's.
+	ar.GroupDN, ar.GroupMemberDN, ar.GroupEndReason, ar.GroupLastError = "", "", "", ""
+	ar.GroupAddedAt, ar.GroupRemovedAt, ar.GroupNextAttempt, ar.GroupAttempts = nil, nil, nil, 0
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO access_requests (requester, target_id, reason, status, expires_at, ticket, required_approvals, not_before, one_time, recur_days)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, created_at`,
-		ar.Requester, ar.TargetID, ar.Reason, ar.Status, ar.ExpiresAt, ar.Ticket, ar.RequiredApprovals, ar.NotBefore, ar.OneTime, ar.RecurDays,
+		`INSERT INTO access_requests (requester, target_id, reason, status, expires_at, ticket, required_approvals, not_before, one_time, recur_days, directory_group)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, created_at`,
+		ar.Requester, target, ar.Reason, ar.Status, ar.ExpiresAt, ar.Ticket, ar.RequiredApprovals, ar.NotBefore, ar.OneTime, ar.RecurDays, ar.DirectoryGroup,
 	).Scan(&ar.ID, &ar.CreatedAt)
 	if pgCode(err) == pgForeignKeyViolation {
 		return store.ErrNotFound
@@ -3528,7 +3541,9 @@ func scanAccessRequest(row pgx.CollectableRow) (store.AccessRequest, error) {
 	err := row.Scan(&ar.ID, &ar.Requester, &ar.TargetID, &ar.Reason, &ar.Status,
 		&ar.Approver, &ar.CreatedAt, &ar.DecidedAt, &ar.ExpiresAt, &ar.Ticket,
 		&ar.RequiredApprovals, &ar.ApprovedBy, &ar.NotBefore, &ar.OneTime, &ar.ConsumedAt,
-		&ar.RecurDays, &ar.NextRunAt, &ar.ApprovedAs, &ar.Notes)
+		&ar.RecurDays, &ar.NextRunAt, &ar.ApprovedAs, &ar.Notes,
+		&ar.DirectoryGroup, &ar.GroupDN, &ar.GroupMemberDN, &ar.GroupAddedAt, &ar.GroupRemovedAt, &ar.GroupEndReason,
+		&ar.GroupAttempts, &ar.GroupNextAttempt, &ar.GroupLastError)
 	return ar, err
 }
 
