@@ -136,6 +136,10 @@ type Target struct {
 	// may deny what the fleet allows, but no target can loosen a global deny.
 	RDPClipboard      string `json:"rdp_clipboard,omitempty"`
 	RDPClipboardAudit string `json:"rdp_clipboard_audit,omitempty"`
+	// WebLogin is how a web target's vaulted login is made (PAMv2's Phase
+	// 30): "basic", "header:<name>" or "form:<path>:<user field>:<password
+	// field>" (webproxy.ParseLogin). "" on every other protocol.
+	WebLogin string `json:"web_login,omitempty"`
 	// Labels is the target's label set in canonical stored form
 	// ("env=prod,tier=db", Phase 250) — see labels.go. A label rule whose
 	// selector matches this set grants or denies access to the target without

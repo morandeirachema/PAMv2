@@ -577,6 +577,11 @@ jobs:
         # PAMv2's Phase 28: two Alpine sshd targets with keys placed by hand,
         # scanned through their vaulted logins; nothing on them changes.
         run: ./.github/scripts/real-software/ssh-key-discovery.sh pamv2:ci
+      - name: a web session to a real console in a real browser
+        # PAMv2's Phase 30: Gitea over https, its CSRF-guarded login made with
+        # the vaulted password, driven by the runner's Chrome through the
+        # image's web session listener.
+        run: ./.github/scripts/real-software/web-session.sh pamv2:ci
       - name: the browser extension in a real browser
         # PAMv2's Phase 24: extension/ loaded unpacked into the runner's
         # Chrome, configured through its own settings page, in front of login

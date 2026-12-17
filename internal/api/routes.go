@@ -110,6 +110,8 @@ func (s *Server) routes() {
 	// authorized_keys on a target, and what the latest scans found.
 	s.mux.Handle("POST /api/targets/{id}/scan-ssh-keys", s.authz(auth.CapManageTargets, s.scanSSHKeysHandler))
 	s.mux.Handle("GET /api/standing-ssh-keys", s.authz(auth.CapReadAudit, s.listSSHKeys))
+	// A web session (PAMv2's Phase 30): a link to the web session listener.
+	s.mux.Handle("POST /api/web-token", s.authz(auth.CapConnect, s.webToken))
 
 	// Safes (Phase 17): named containers grouping targets with delegated members.
 	// Membership management is open to inventory readers so a delegated can_manage

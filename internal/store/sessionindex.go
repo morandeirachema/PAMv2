@@ -119,7 +119,7 @@ func SessionChangeOf(ev AuditEvent) SessionChange {
 	c := SessionChange{Actor: ev.Actor, At: ev.TS, EventID: ev.ID, Target: field(targetFieldRE, ev.Detail)}
 	proto := field(protocolFieldRE, ev.Detail)
 	switch ev.Action {
-	case "session.start", "db.session.start", "rdp.connect":
+	case "session.start", "db.session.start", "rdp.connect", "web.session.start":
 		if c.Target == "" {
 			return SessionChange{}
 		}
@@ -129,6 +129,8 @@ func SessionChangeOf(ev AuditEvent) SessionChange {
 			c.Protocol = proto
 		case ev.Action == "rdp.connect":
 			c.Protocol = "rdp"
+		case ev.Action == "web.session.start":
+			c.Protocol = "web" // PAMv2's Phase 30
 		case ev.Action == "db.session.start" && strings.Contains(ev.Detail, "via:mssql"):
 			c.Protocol = "mssql"
 		case ev.Action == "db.session.start" && strings.Contains(ev.Detail, "via:mysql"):
@@ -138,7 +140,7 @@ func SessionChangeOf(ev AuditEvent) SessionChange {
 		default:
 			c.Protocol = "ssh"
 		}
-	case "session.end", "db.session.end", "rdp.end":
+	case "session.end", "db.session.end", "rdp.end", "web.session.end":
 		if c.Target == "" {
 			return SessionChange{}
 		}

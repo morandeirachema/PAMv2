@@ -523,6 +523,13 @@ const SessionScopeSessionMFA = "session_mfa"
 // in a WebSocket URL. It resolves to a TerminalOnly principal.
 const SessionScopeTerminal = "terminal"
 
+// SessionScopeWeb marks a web-session token (PAMv2's Phase 30): minted by
+// POST /api/web-token for ONE web target, 60 seconds, single use, and
+// accepted only by the web session listener, which spends it to open the
+// session. The HTTP middleware refuses it everywhere: it travels in a URL.
+// It resolves to a WebOnly principal.
+const SessionScopeWeb = "web"
+
 // SessionScopeWatch marks a watch token (Phase 258): minted by
 // POST /api/sessions/{id}/view-token for a supervisor who may already watch
 // sessions, 60 seconds, single use, and accepted ONLY by the graphical watch
@@ -589,6 +596,11 @@ type Principal struct {
 	// TerminalTarget — the one target it may open a session to.
 	TerminalOnly   bool
 	TerminalTarget int64
+	// WebOnly marks a web-session token (PAMv2's Phase 30): refused by the
+	// API middleware and every other door, accepted by the web session
+	// listener, and bound to WebTarget.
+	WebOnly   bool
+	WebTarget int64
 	// WatchOnly marks a watch token (Phase 258): refused by the API
 	// middleware and by every session door; accepted only by the graphical
 	// watch WebSocket.
@@ -678,6 +690,7 @@ const (
 	ScopeSessionMFA
 	ScopeTerminal
 	ScopeWatch
+	ScopeWeb
 )
 
 // NarrowScope reports which narrow scope, if any, this principal is confined to.
@@ -711,6 +724,9 @@ func (p *Principal) NarrowScope() SessionScope {
 		// Ahead of the ticket: a terminal principal CARRYING a ticket
 		// (CarryTicket, Phase 264) is still confined to the terminal's door.
 		return ScopeTerminal
+	case p.WebOnly:
+		// The same for a web-session token (PAMv2's Phase 30).
+		return ScopeWeb
 	case p.SessionMFATicket:
 		return ScopeSessionMFA
 	case p.WatchOnly:
@@ -1203,6 +1219,13 @@ func (r *Resolver) resolve(ctx context.Context, key string) (*Principal, error) 
 					return nil, ErrUnauthorized
 				}
 				p.TerminalOnly, p.TerminalTarget = true, *s.TargetID
+			}
+			if s.Scope == SessionScopeWeb {
+				// A web-session token names its one target, or opens nothing.
+				if s.TargetID == nil {
+					return nil, ErrUnauthorized
+				}
+				p.WebOnly, p.WebTarget = true, *s.TargetID
 			}
 			// A session is minted from a principal and then lives on its own row,
 			// so nothing above re-reads the user it was minted for. For a LOCAL

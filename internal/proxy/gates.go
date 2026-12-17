@@ -327,7 +327,7 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// The one exception is the in-portal terminal's own token at the SSH
 	// proxy's loopback door: sixty seconds, one target, made by an HTTP
 	// request that has just been held to the certificate.
-	if principal.CertSHA256 != "" && req.serving != auth.ScopeTerminal {
+	if principal.CertSHA256 != "" && req.serving != auth.ScopeTerminal && req.serving != auth.ScopeWeb {
 		return admitResult{outcome: admitDenied, gate: gateNarrowScope}
 	}
 	if !principal.MayOpenSession(req.serving) {
@@ -405,6 +405,10 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// 8b. A terminal token (Phase 254) was minted for ONE target; the login
 	// must name that target, or the token is being replayed against another.
 	if principal.TerminalOnly && principal.TerminalTarget != target.ID {
+		return admitResult{outcome: admitDenied, gate: gateTerminalTarget, target: target, cred: cred}
+	}
+	// And a web-session token (PAMv2's Phase 30) for ONE web target.
+	if principal.WebOnly && principal.WebTarget != target.ID {
 		return admitResult{outcome: admitDenied, gate: gateTerminalTarget, target: target, cred: cred}
 	}
 
