@@ -27,6 +27,7 @@ package k8stest
 import (
 	"bytes"
 	"context"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/hex"
@@ -799,7 +800,11 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request, ns, pod, bearer, s
 	call := ExecCall{Namespace: ns, Pod: pod, Container: q.Get("container"), Command: q["command"], TTY: q.Get("tty") == "true",
 		Bearer: bearer, ServiceAccount: sa}
 	stderr := q.Get("stderr") == "true"
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: protocols})
+	// The handshake's SHA-1 (RFC 6455) runs outside the FIPS build's
+	// enforcement, as the server's own doors run it (api.acceptWebSocket).
+	var ws *websocket.Conn
+	var err error
+	fips140.WithoutEnforcement(func() { ws, err = websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: protocols}) })
 	if err != nil {
 		return
 	}

@@ -550,6 +550,13 @@ const (
 // which is used to compute codes and never delivered itself.
 func (c Credential) YieldsCodes() bool { return c.SecretType == SecretTypeTOTP }
 
+// MintsTokens reports a credential whose secret is a minting token (PAMv2's
+// Phase 31, SecretTypeK8sTokenRequest): it makes session tokens through the
+// gateway and is never handed out as data, by reveal, checkout, the browser
+// extension, the application-secrets API or an escrow export. Whoever held it
+// could mint tokens of its account outside every gate PAMv2 keeps.
+func (c Credential) MintsTokens() bool { return c.SecretType == SecretTypeK8sTokenRequest }
+
 // OpensSessions reports whether this credential is a way to LOG IN to its
 // target — as opposed to data held in the vault for people: a file (a licence,
 // a certificate bundle) or a TOTP seed.

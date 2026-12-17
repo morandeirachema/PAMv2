@@ -237,3 +237,112 @@ func TestBrowserTerminalOpensAPod(t *testing.T) {
 		t.Fatalf("exec sessions off: %d %s", code, d)
 	}
 }
+
+// The review of Phase 31, finding 5: a minting token is never handed out.
+// Reveal (to an administrator and to break-glass), the browser extension's
+// token at the same door, a checkout and an application all get a 422 and
+// not the token; the refusal is on record.
+func TestAMintingTokenIsNeverHandedOut(t *testing.T) {
+	const minter = "the-minting-token-nobody-gets"
+	srv, st := newTestServerOpts(t, nil, api.Options{AppSecretsEnabled: true, ExtensionTokenTTL: time.Hour})
+	ctx := context.Background()
+	k := &store.Target{Name: "kind", Host: "kind.example", Port: 6443, Protocol: "kubernetes"}
+	if err := st.CreateTarget(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	code, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": k.ID, "username": "pamv2-exec-minter",
+		"secret_type": store.SecretTypeK8sTokenRequest, "template": "pamv2-exec/pamv2-exec", "secret": minter})
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, d)
+	}
+	id := int64(jsonMap(t, d)["id"].(float64))
+	refused := func(what string, code int, body []byte) {
+		t.Helper()
+		if code != http.StatusUnprocessableEntity || strings.Contains(string(body), minter) {
+			t.Fatalf("%s: status %d body %s, want 422 and no token", what, code, body)
+		}
+	}
+	reveal := fmt.Sprintf("/api/credentials/%d/reveal", id)
+	_, d = do(t, srv, http.MethodPost, "/api/extension-token", testAPIKey, nil)
+	ext, _ := jsonMap(t, d)["token"].(string)
+	if ext == "" {
+		t.Fatalf("extension token: %s", d)
+	}
+	code, body := do(t, srv, http.MethodPost, reveal, ext, nil)
+	refused("the extension", code, body)
+	for _, key := range []string{testAPIKey, breakGlassKey} {
+		code, body := do(t, srv, http.MethodPost, reveal, key, nil)
+		refused("reveal", code, body)
+	}
+	code, body = do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkout", id), testAPIKey, map[string]any{"reason": "x"})
+	refused("checkout", code, body)
+	_, d = do(t, srv, http.MethodPost, "/v1/apps", testAPIKey, map[string]any{"name": "ci-runner", "owner": "team"})
+	app := jsonMap(t, d)
+	appID, token := int64(app["id"].(float64)), app["token"].(string)
+	if s, b := do(t, srv, http.MethodPost, fmt.Sprintf("/v1/apps/%d/grants", appID), testAPIKey, map[string]any{"credential_id": id}); s != http.StatusCreated {
+		t.Fatalf("grant: %d %s", s, b)
+	}
+	code, body = appGet(t, srv, fmt.Sprintf("/v1/app-secrets/%d", id), token)
+	refused("an application", code, body)
+	auditHas(t, st, "credential.reveal_denied", fmt.Sprintf("credential:%d reason:minting-token-is-never-revealed", id))
+	auditHas(t, st, "app.secret_denied", fmt.Sprintf("credential:%d reason:minting-token-is-never-delivered", id))
+	events, _ := st.ListAudit(ctx, 500)
+	for _, e := range events {
+		if strings.Contains(e.Detail, minter) {
+			t.Fatalf("the token reached the trail: %s %s", e.Action, e.Detail)
+		}
+	}
+}
+
+// The review's finding 6 at the portal's door: on a target that also holds
+// the agent broker's minter, the mint asks which one (credential_id), and the
+// terminal names the one it chose to the gateway, which runs the session on
+// it.
+func TestBrowserTerminalNamesItsMinter(t *testing.T) {
+	env, call := newK8sTermEnv(t, true)
+	if err := env.st.CreateCredential(context.Background(), &store.Credential{TargetID: env.tgt.ID, Username: "pamv2-agent-minter",
+		SecretType: store.SecretTypeK8sTokenRequest, Template: "pamv2-agent-tools/pamv2-agent-tools"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, d := call(http.MethodPost, "/api/ssh-token", testAPIKey, map[string]any{"target_id": env.tgt.ID, "pod": "payments/web-0"}); code != http.StatusUnprocessableEntity ||
+		!strings.Contains(string(d), "name one") {
+		t.Fatalf("two minters, none named: %d %s", code, d)
+	}
+	creds, err := env.st.ListCredentials(context.Background(), env.tgt.ID, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var execMinter int64
+	for _, c := range creds {
+		if c.Username == "pamv2-exec-minter" {
+			execMinter = c.ID
+		}
+	}
+	code, d := call(http.MethodPost, "/api/users", testAPIKey, map[string]any{"username": "alice", "role": "user"})
+	if code != http.StatusCreated {
+		t.Fatalf("alice: %d %s", code, d)
+	}
+	alice, _ := jsonMap(t, d)["token"].(string)
+	code, d = call(http.MethodPost, "/api/ssh-token", alice, map[string]any{"target_id": env.tgt.ID, "pod": "payments/web-0", "credential_id": execMinter})
+	m := jsonMap(t, d)
+	tok, _ := m["token"].(string)
+	if code != http.StatusOK || m["cred_user"] != "pamv2-exec-minter" {
+		t.Fatalf("mint: %d %s", code, d)
+	}
+	ws := "ws" + strings.TrimPrefix(env.url, "http") + fmt.Sprintf("/api/targets/%d/ssh/terminal?token=%s&pod=%s&cred_user=%s",
+		env.tgt.ID, url.QueryEscape(tok), url.QueryEscape("payments/web-0"), url.QueryEscape("pamv2-exec-minter"))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, _, err := wsDial(ctx, ws, &websocket.DialOptions{Subprotocols: []string{"pamv1-terminal"}})
+	if err != nil {
+		t.Fatalf("open terminal: %v", err)
+	}
+	readUntil(t, conn, "$ ", 15*time.Second)
+	conn.Close(websocket.StatusNormalClosure, "done")
+	if !waitAudit(env.st, "k8s.token_ended", "outcome:deleted", 15*time.Second) {
+		t.Fatal("the session's token was not ended")
+	}
+	if minted := env.cluster.Minted(); len(minted) != 1 || minted[0].ServiceAccount != "pamv2-exec/pamv2-exec" {
+		t.Fatalf("minted: %+v", minted)
+	}
+}

@@ -1122,10 +1122,12 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// the trail.
 	ctx = session.WithID(ctx, session.NewID())
 	// A login that names a pod (PAMv2's Phase 31): <namespace>/<pod>[/<container>]
-	// before the target. It means a pod only on a kubernetes target, which
+	// before the target, and optionally @<minter> after it, the credential
+	// that mints the session's token. It means a pod only on a kubernetes
+	// target, which
 	// lookupTargetCred and the hooks below decide; its namespace is held to
 	// the grants inside admit, before anything is spent.
-	pod, podErr := k8s.ParsePodRef(ext["cred_user"])
+	pod, _, podErr := k8s.ParsePodLogin(ext["cred_user"])
 	podLogin := podErr == nil
 	res := p.gate.admit(ctx, admitRequest{
 		principal:  principal,

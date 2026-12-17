@@ -379,3 +379,36 @@ func TestKubernetesTargetAndCredentialRules(t *testing.T) {
 		t.Fatalf("mssql -> ssh would strand db_zsp and must be refused: %d %s", status, d)
 	}
 }
+
+// TestKubectlHeldToTheGrantsNamespaces (the review of PAMv2's Phase 31): a
+// person whose grants on a kubernetes target name namespaces reaches only
+// those through the brokered kubectl door too, as an exec session does. A
+// namespace outside them, and a cluster-wide request, are refused before the
+// cluster hears of them; an administrator admitted without a grant is not
+// narrowed.
+func TestKubectlHeldToTheGrantsNamespaces(t *testing.T) {
+	fc := startFakeCluster(t, nil)
+	srv, st, tid := kubeServer(t, fc, api.Options{})
+	dana := seedUser(t, srv, "dana", "user")
+	if code, d := do(t, srv, http.MethodPost, "/api/targets/"+strconv.FormatInt(tid, 10)+"/grants", testAPIKey,
+		map[string]any{"subject_type": "user", "subject": "dana", "namespaces": []string{"payments"}}); code != http.StatusCreated {
+		t.Fatalf("grant: %d %s", code, d)
+	}
+	if code, d := kubectl(t, srv, tid, dana, map[string]any{"verb": "get", "resource": "pods", "namespace": "payments"}); code != http.StatusOK {
+		t.Fatalf("payments: %d %s", code, d)
+	}
+	calls := fc.calls
+	for _, ns := range []string{"kube-system", ""} {
+		code, d := kubectl(t, srv, tid, dana, map[string]any{"verb": "get", "resource": "pods", "namespace": ns})
+		if code != http.StatusForbidden {
+			t.Fatalf("namespace %q: %d %s", ns, code, d)
+		}
+	}
+	if fc.calls != calls {
+		t.Fatal("a refused namespace reached the cluster")
+	}
+	auditHas(t, st, "k8s.denied", `target:cluster-01 namespace:"kube-system" reason:namespace-not-granted`)
+	if code, d := kubectl(t, srv, tid, testAPIKey, map[string]any{"verb": "get", "resource": "pods", "namespace": "kube-system"}); code != http.StatusOK {
+		t.Fatalf("the administrator: %d %s", code, d)
+	}
+}

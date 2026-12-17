@@ -844,7 +844,14 @@ was in a release; a deployment that ran `main` in between should read this.
   `deploy/k8s/k8s-exec-session-rbac.example.yaml` grants: the minter may make and delete
   Secrets in its account's namespace, because each session's token is bound to one.
 - **A person's grant on a `kubernetes` target may name namespaces**, where only an agent's
-  could; a grant that names none reaches every namespace, as an existing grant does.
+  could; a grant that names none reaches every namespace, as an existing grant does. Such a
+  grant holds the brokered kubectl door too (`POST /api/targets/{id}/kubectl`): no grant made
+  before this phase names a namespace for a person, so no existing access narrows.
+- **A `k8s_token_request` credential is never handed out**: reveal, checkout, the browser
+  extension and the application-secrets API refuse it, and an escrow export leaves it out. One
+  the agent broker made before was revealable to an administrator; it no longer is.
+- **A target with several `k8s_token_request` credentials** (its exec sessions' and the agent
+  broker's) serves an exec session only when the login names one: `<pod>@<minter>@<target>`.
 - **The portal's terminal** now closes with the gateway's own reason (a refused grant, a
   namespace) where it said "could not open a session".
 

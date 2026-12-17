@@ -976,25 +976,32 @@ func lookupTargetCred(ctx context.Context, st store.Store, targetName, credUser 
 	}
 	// A pod login (PAMv2's Phase 31): on a kubernetes target the part before
 	// the target names a pod, <namespace>/<pod>[/<container>], not an account,
-	// and the session runs on a token minted for it by the target's one
-	// k8s_token_request credential. A standing k8s_token never opens one.
+	// and the session runs on a token minted for it by a k8s_token_request
+	// credential: the one the login names after the pod (@<minter>, by its
+	// username), or the target's only one. A target may hold several, its
+	// exec sessions' and the agent broker's own, and then the login names
+	// one, as an SSH login names an account. A standing k8s_token never
+	// opens a session.
 	if target.Protocol == "kubernetes" && strings.Contains(credUser, "/") {
-		if _, perr := k8s.ParsePodRef(credUser); perr != nil {
-			return nil, nil, errors.New("a pod is named <namespace>/<pod>[/<container>]")
+		_, minter, perr := k8s.ParsePodLogin(credUser)
+		if perr != nil {
+			return nil, nil, errors.New("a pod is named <namespace>/<pod>[/<container>], and its minting credential after an @")
 		}
 		var minting []int
 		for i := range creds {
-			if creds[i].SecretType == store.SecretTypeK8sTokenRequest {
+			if creds[i].SecretType == store.SecretTypeK8sTokenRequest && (minter == "" || creds[i].Username == minter) {
 				minting = append(minting, i)
 			}
 		}
-		switch len(minting) {
-		case 0:
-			return nil, nil, fmt.Errorf("target %q has no k8s_token_request credential to mint a session's token with", targetName)
-		case 1:
+		switch {
+		case len(minting) == 1:
 			return target, &creds[minting[0]], nil
+		case minter != "":
+			return nil, nil, fmt.Errorf("target %q has no k8s_token_request credential named %q", targetName, minter)
+		case len(minting) == 0:
+			return nil, nil, fmt.Errorf("target %q has no k8s_token_request credential to mint a session's token with", targetName)
 		default:
-			return nil, nil, fmt.Errorf("target %q has %d k8s_token_request credentials; an exec session needs exactly one", targetName, len(minting))
+			return nil, nil, fmt.Errorf("target %q has %d k8s_token_request credentials; name one: <namespace>/<pod>@<minter>@%s", targetName, len(minting), targetName)
 		}
 	}
 	// Only a credential that is a way to log in (Phase 298): a vaulted file or
