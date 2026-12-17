@@ -101,6 +101,11 @@ func TestJudgeFindsWhatPAMv2DidNotPutThere(t *testing.T) {
 	if len(gone) != 1 || gone[0].RequestID != 3 {
 		t.Fatalf("gone: %+v", gone)
 	}
+	// An account renamed since it was added is held by its new DN too.
+	renamed := []Hold{{RequestID: 4, Member: "CN=dave,OU=Old,DC=x", Now: "CN=dave,OU=New,DC=x"}}
+	if outside, gone := Judge([]string{"cn=dave,ou=new,dc=x"}, renamed); outside != nil || gone != nil {
+		t.Fatalf("a renamed account: outside %v gone %+v", outside, gone)
+	}
 	if outside, gone := Judge(nil, nil); outside != nil || gone != nil {
 		t.Fatal("an empty group with nothing held judged something")
 	}

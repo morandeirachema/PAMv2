@@ -1076,7 +1076,7 @@ func (s *PGStore) DeleteCredential(ctx context.Context, id int64) error {
 const accessRequestCols = `id, requester, COALESCE(target_id, 0), reason, status, approver, created_at, decided_at,
 	expires_at, ticket, required_approvals, approved_by, not_before, one_time, consumed_at, recur_days, next_run_at, approved_as, notes,
 	directory_group, group_dn, group_member_dn, group_added_at, group_removed_at, group_end_reason,
-	group_attempts, group_next_attempt, group_last_error`
+	group_attempts, group_next_attempt, group_last_error, group_person_row`
 
 // CreateAccessRequest inserts a request (defaulting status to pending),
 // populating its ID and CreatedAt; ErrNotFound if the target is missing.
@@ -1097,9 +1097,9 @@ func (s *PGStore) CreateAccessRequest(ctx context.Context, ar *store.AccessReque
 	ar.GroupDN, ar.GroupMemberDN, ar.GroupEndReason, ar.GroupLastError = "", "", "", ""
 	ar.GroupAddedAt, ar.GroupRemovedAt, ar.GroupNextAttempt, ar.GroupAttempts = nil, nil, nil, 0
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO access_requests (requester, target_id, reason, status, expires_at, ticket, required_approvals, not_before, one_time, recur_days, directory_group)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, created_at`,
-		ar.Requester, target, ar.Reason, ar.Status, ar.ExpiresAt, ar.Ticket, ar.RequiredApprovals, ar.NotBefore, ar.OneTime, ar.RecurDays, ar.DirectoryGroup,
+		`INSERT INTO access_requests (requester, target_id, reason, status, expires_at, ticket, required_approvals, not_before, one_time, recur_days, directory_group, group_person_row)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, created_at`,
+		ar.Requester, target, ar.Reason, ar.Status, ar.ExpiresAt, ar.Ticket, ar.RequiredApprovals, ar.NotBefore, ar.OneTime, ar.RecurDays, ar.DirectoryGroup, ar.GroupPersonRow,
 	).Scan(&ar.ID, &ar.CreatedAt)
 	if pgCode(err) == pgForeignKeyViolation {
 		return store.ErrNotFound
@@ -3543,7 +3543,7 @@ func scanAccessRequest(row pgx.CollectableRow) (store.AccessRequest, error) {
 		&ar.RequiredApprovals, &ar.ApprovedBy, &ar.NotBefore, &ar.OneTime, &ar.ConsumedAt,
 		&ar.RecurDays, &ar.NextRunAt, &ar.ApprovedAs, &ar.Notes,
 		&ar.DirectoryGroup, &ar.GroupDN, &ar.GroupMemberDN, &ar.GroupAddedAt, &ar.GroupRemovedAt, &ar.GroupEndReason,
-		&ar.GroupAttempts, &ar.GroupNextAttempt, &ar.GroupLastError)
+		&ar.GroupAttempts, &ar.GroupNextAttempt, &ar.GroupLastError, &ar.GroupPersonRow)
 	return ar, err
 }
 

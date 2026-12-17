@@ -189,6 +189,7 @@ flowchart LR
   n_auditfwd --> n_auditfmt
   n_auditfwd --> n_ocsf
   n_auditfwd --> n_store
+  n_auth --> n_dirgroups
   n_auth --> n_mfa
   n_auth --> n_oidc
   n_auth --> n_radius
@@ -367,6 +368,7 @@ erDiagram
     int GroupAttempts
     ptr_time_Time GroupNextAttempt
     string GroupLastError
+    bool GroupPersonRow
   }
   AgentCallReservation {
     int64 ID
@@ -936,7 +938,7 @@ The 288 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/access-requests` | CapReadInventory |
 | POST | `/api/access-requests` | CapConnect |
 | POST | `/api/access-requests/{id}/approve` | CapReadInventory |
-| POST | `/api/access-requests/{id}/cancel` | CapApprove |
+| POST | `/api/access-requests/{id}/cancel` | CapReadInventory |
 | POST | `/api/access-requests/{id}/deny` | CapReadInventory |
 | POST | `/api/access-requests/{id}/invite` | CapApprove |
 | GET | `/api/access-requests/{id}/invites` | CapApprove |

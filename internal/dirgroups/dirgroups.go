@@ -32,9 +32,9 @@ import (
 // them would be one more thing to keep alive.
 type Directory interface {
 	// Account finds a person's own account by their name in PAMv2, as the
-	// directory's sign-in finds it: its DN, or found false when there is no
-	// such account or more than one.
-	Account(ctx context.Context, username string) (dn string, found bool, err error)
+	// directory's sign-in finds it: its DN now and whether it is disabled, or
+	// found false when there is no such account or more than one.
+	Account(ctx context.Context, username string) (acct Account, found bool, err error)
 	// IsMember reports whether memberDN is a direct member of groupDN.
 	IsMember(ctx context.Context, groupDN, memberDN string) (bool, error)
 	// Members lists groupDN's direct members, by DN.
@@ -45,6 +45,14 @@ type Directory interface {
 	// RemoveMember takes memberDN out of groupDN; a member already gone is
 	// not an error.
 	RemoveMember(ctx context.Context, groupDN, memberDN string) error
+}
+
+// Account is a person's own account as the directory holds it now. Its DN is
+// the one the directory gives today: a directory rewrites it when the account
+// is renamed or moved, and the members of every group it is in with it.
+type Account struct {
+	DN       string
+	Disabled bool
 }
 
 // DefaultMaxMinutes is the longest window of a rule that names none.
@@ -186,21 +194,29 @@ func SameDN(a, b string) bool {
 	return da.EqualFold(db)
 }
 
-// Hold is a membership PAMv2 holds: the request that put Member in the group.
+// Hold is a membership PAMv2 holds: the request that put the account in the
+// group, by the DN it was added as (Member) and, when the account has been
+// renamed or moved since, the DN it has now (Now).
 type Hold struct {
 	RequestID int64
 	Member    string
+	Now       string
+}
+
+// names reports whether member is the hold's account, by either DN.
+func (h Hold) names(member string) bool {
+	return SameDN(member, h.Member) || (h.Now != "" && SameDN(member, h.Now))
 }
 
 // Judge reads a group's members against what PAMv2 holds there: the members
-// no hold accounts for (outside), and the holds whose member the directory
-// does not list (gone). Each is in the order it was given.
+// no hold accounts for (outside), and the holds whose account the directory
+// does not list by either DN (gone). Each is in the order it was given.
 func Judge(members []string, holds []Hold) (outside []string, gone []Hold) {
 	held := make([]bool, len(holds))
 	for _, m := range members {
 		found := false
 		for i, h := range holds {
-			if SameDN(m, h.Member) {
+			if h.names(m) {
 				held[i], found = true, true
 			}
 		}

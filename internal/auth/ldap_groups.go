@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
+
+	"github.com/morandeirachema/pamv2/internal/dirgroups"
 )
 
 // LDAPGroups changes the members of directory groups over the directory the
@@ -52,20 +54,22 @@ func (g *LDAPGroups) with(ctx context.Context, fn func(c ldapConn) error) error 
 	return fn(c)
 }
 
-// Account finds username's own account, as the sign-in finds it: its DN, or
-// found false for no such account or more than one.
-func (g *LDAPGroups) Account(ctx context.Context, username string) (string, bool, error) {
+// Account finds username's own account, as the sign-in finds it: its DN now
+// and whether it is disabled (Active Directory's ACCOUNTDISABLE bit; a
+// directory with no userAccountControl has none), or found false for no such
+// account or more than one.
+func (g *LDAPGroups) Account(ctx context.Context, username string) (dirgroups.Account, bool, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
-		return "", false, nil
+		return dirgroups.Account{}, false, nil
 	}
-	var dn string
+	var acct dirgroups.Account
 	var found bool
 	err := g.with(ctx, func(c ldapConn) error {
 		res, err := c.Search(ldap.NewSearchRequest(
 			g.a.cfg.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 0, false,
 			fmt.Sprintf(g.a.cfg.UserFilter, ldap.EscapeFilter(username)),
-			[]string{"1.1"}, nil,
+			[]string{"userAccountControl"}, nil,
 		))
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
 			return nil // more than one: nobody's own
@@ -74,11 +78,15 @@ func (g *LDAPGroups) Account(ctx context.Context, username string) (string, bool
 			return fmt.Errorf("ldap: search: %w", err)
 		}
 		if len(res.Entries) == 1 {
-			dn, found = res.Entries[0].DN, true
+			e := res.Entries[0]
+			acct.DN, found = e.DN, true
+			if n, err := strconv.Atoi(e.GetAttributeValue("userAccountControl")); err == nil {
+				acct.Disabled = n&adAccountDisable != 0
+			}
 		}
 		return nil
 	})
-	return dn, found, err
+	return acct, found, err
 }
 
 // errNoSuchGroup is a group DN the directory does not hold.

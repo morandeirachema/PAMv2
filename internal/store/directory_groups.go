@@ -17,6 +17,11 @@ type DirectoryGroupReconcile struct {
 	Held         int       `json:"held"`
 	// Outside is the members, by DN, that no request of PAMv2's holds there.
 	Outside []string `json:"outside"`
+	// Unseen is the accounts PAMv2 holds there, by the DN each was added as,
+	// that the group does not list by that DN or the account's DN now: taken
+	// out by hand, or a reading behind a replica. Each stays held until its
+	// window ends and its removal runs.
+	Unseen []string `json:"unseen"`
 	// Error is why the group could not be read, when it could not.
 	Error string `json:"error,omitempty"`
 }
@@ -39,6 +44,13 @@ type DirectoryGroupStore interface {
 	// nor ended: ErrConflict otherwise, ErrNotFound when there is no request
 	// for a group with that id.
 	MarkDirectoryGroupAdded(ctx context.Context, id int64, groupDN, memberDN string, at time.Time) error
+	// MarkDirectoryGroupAdding records, before the directory is asked, the
+	// group and the account an addition is about to put there: from then on
+	// the request's end goes through a removal, whether or not the addition
+	// is ever confirmed (a reply lost after the directory made it). Compare-
+	// and-set on a request not yet added nor ended: ErrConflict otherwise,
+	// ErrNotFound when there is no request for a group with that id.
+	MarkDirectoryGroupAdding(ctx context.Context, id int64, groupDN, memberDN string) error
 	// MarkDirectoryGroupRemoved records that the membership ended at at, for
 	// reason (kept when an access cut already named one); compare-and-set on
 	// a membership not yet ended: ErrConflict otherwise, ErrNotFound when

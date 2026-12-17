@@ -22,6 +22,7 @@ import (
 type fakeGroupDir struct {
 	binds     map[string]string   // dn -> password
 	accounts  map[string][]string // sAMAccountName -> DNs
+	disabled  map[string]bool     // DN -> ACCOUNTDISABLE set
 	groups    map[string][]string // lower-cased group DN -> member DNs
 	rangeSize int
 	bound     string
@@ -73,7 +74,12 @@ func (f *fakeGroupDir) Search(req *ldap.SearchRequest) (*ldap.SearchResult, erro
 			if req.SizeLimit > 0 && len(res.Entries) == req.SizeLimit {
 				return res, ldap.NewError(ldap.LDAPResultSizeLimitExceeded, errors.New("size limit exceeded"))
 			}
-			res.Entries = append(res.Entries, &ldap.Entry{DN: dn})
+			uac := "512"
+			if f.disabled[dn] {
+				uac = "514"
+			}
+			res.Entries = append(res.Entries, &ldap.Entry{DN: dn,
+				Attributes: []*ldap.EntryAttribute{{Name: "userAccountControl", Values: []string{uac}}}})
 		}
 		return res, nil
 	}
@@ -173,9 +179,9 @@ func TestLDAPGroupsFindTheAccountAsTheSignInDoes(t *testing.T) {
 	ctx := context.Background()
 	dir := newGroupDir()
 	g := groupWriter(t, dir, "", "")
-	dn, found, err := g.Account(ctx, " alice ")
-	if err != nil || !found || dn != aliceDN {
-		t.Fatalf("Account(alice): %q %v %v", dn, found, err)
+	acct, found, err := g.Account(ctx, " alice ")
+	if err != nil || !found || acct.DN != aliceDN || acct.Disabled {
+		t.Fatalf("Account(alice): %+v %v %v", acct, found, err)
 	}
 	if dir.bound != "CN=svc,DC=example,DC=com" {
 		t.Fatalf("with no account of its own the writer binds as %q, want the sign-in's", dir.bound)
@@ -191,8 +197,13 @@ func TestLDAPGroupsFindTheAccountAsTheSignInDoes(t *testing.T) {
 		t.Fatalf("no account was found: %v %v", found, err)
 	}
 	// The name is escaped into the filter: "a*" is one account, not a wildcard.
-	if dn, found, _ := g.Account(ctx, "a*"); !found || dn != "CN=Star,DC=example,DC=com" || dir.searches[len(dir.searches)-1].Filter != `(sAMAccountName=a\2a)` {
-		t.Fatalf("an escaped name: %q %v filter %q", dn, found, dir.searches[len(dir.searches)-1].Filter)
+	if acct, found, _ := g.Account(ctx, "a*"); !found || acct.DN != "CN=Star,DC=example,DC=com" || dir.searches[len(dir.searches)-1].Filter != `(sAMAccountName=a\2a)` {
+		t.Fatalf("an escaped name: %+v %v filter %q", acct, found, dir.searches[len(dir.searches)-1].Filter)
+	}
+	// A disabled account is found, and says so.
+	dir.disabled = map[string]bool{aliceDN: true}
+	if acct, found, err := g.Account(ctx, "alice"); err != nil || !found || !acct.Disabled {
+		t.Fatalf("a disabled account: %+v %v %v", acct, found, err)
 	}
 	if _, found, _ := g.Account(ctx, "  "); found {
 		t.Fatal("a blank name was found")

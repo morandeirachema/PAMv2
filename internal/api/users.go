@@ -516,6 +516,8 @@ func (s *Server) revokeLoginSessions(w http.ResponseWriter, r *http.Request) {
 	// Revoking a login cuts the user off entirely — also terminate any in-flight
 	// proxied target sessions they hold, not just their login tokens.
 	killed := s.killUserSessions(r.Context(), in.Username, "login-revoked")
+	// And the directory groups PAMv2 put them in (PAMv2's Phase 33).
+	s.endDirectoryGroups(r.Context(), in.Username, "login-revoked")
 	// Cut off entirely: the browsers remembered as having proved their second
 	// factor, and the personal tokens they minted, are sign-ins too (audit of
 	// 2026-12-10: both outlived the revocation).

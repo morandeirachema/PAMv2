@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -53,19 +54,45 @@ type fakeGroupDirectory struct {
 	st       store.Store
 	mu       sync.Mutex
 	accounts map[string]string   // name -> DN
+	disabled map[string]bool     // name -> the account is disabled
 	groups   map[string][]string // lower-cased DN -> members
 	down     bool
 	changes  []string
 }
 
-func (f *fakeGroupDirectory) Account(_ context.Context, username string) (string, bool, error) {
+func (f *fakeGroupDirectory) Account(_ context.Context, username string) (dirgroups.Account, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down {
-		return "", false, errors.New("directory unreachable")
+		return dirgroups.Account{}, false, errors.New("directory unreachable")
 	}
 	dn, ok := f.accounts[username]
-	return dn, ok, nil
+	return dirgroups.Account{DN: dn, Disabled: f.disabled[username]}, ok, nil
+}
+
+// rename moves name's account to dn, as a directory does: every group it is
+// in lists it by its new DN.
+func (f *fakeGroupDirectory) rename(name, dn string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	old := f.accounts[name]
+	f.accounts[name] = dn
+	for g, members := range f.groups {
+		for i, m := range members {
+			if dirgroups.SameDN(m, old) {
+				f.groups[g][i] = dn
+			}
+		}
+	}
+}
+
+func (f *fakeGroupDirectory) disable(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.disabled == nil {
+		f.disabled = map[string]bool{}
+	}
+	f.disabled[name] = true
 }
 
 func (f *fakeGroupDirectory) IsMember(_ context.Context, groupDN, memberDN string) (bool, error) {
@@ -456,21 +483,33 @@ func TestWhatTheDirectoryHoldsIsReadBack(t *testing.T) {
 		t.Fatalf("memberships: %d %s", code, data)
 	}
 
-	// One PAMv2 put there, taken out by hand, is said, and no longer held.
+	// One PAMv2 put there that the group no longer lists (taken out by hand,
+	// or a reading behind a replica) is said, once, and stays held: a reading
+	// is not a removal.
 	g.dir.take(tier0GroupDN, dnOf("bob"))
-	g.api.ReconcileDirectoryGroupsOnce(context.Background(), time.Now())
-	wantAudit(t, g.st, "directory.group_removed_outside", "request:"+itoa(b), "found:at-reconcile")
+	for range 2 {
+		recs = g.api.ReconcileDirectoryGroupsOnce(context.Background(), time.Now())
+	}
+	if g.countAudit("directory.group_member_unseen") != 1 {
+		t.Fatalf("an unseen member was said %d times, want once", g.countAudit("directory.group_member_unseen"))
+	}
+	wantAudit(t, g.st, "directory.group_member_unseen", "request:"+itoa(b), "held:true")
+	if ar := g.request(b); !ar.GroupHeld() || !slices.Equal(recs[0].Unseen, []string{dnOf("bob")}) || recs[0].Held != 2 {
+		t.Fatalf("bob's request after he was taken out by hand: %+v; reading %+v", ar, recs[0])
+	}
+	// At the window's end both go: alice taken out, bob's removal sent all
+	// the same (it changes nothing) and his found gone.
+	end := g.request(b).ExpiresAt // bob asked after alice: his window ends last
+	if p := g.pass(end); p.Removed != 2 || g.dir.has(tier0GroupDN, dnOf("alice")) {
+		t.Fatalf("at the window's end: %+v", p)
+	}
+	if ar := g.request(a); ar.GroupEndReason != "window-ended" {
+		t.Fatalf("alice's end: %q", ar.GroupEndReason)
+	}
+	wantAudit(t, g.st, "directory.group_remove", "request:"+itoa(b), "seen:false")
+	wantAudit(t, g.st, "directory.group_removed_outside", "request:"+itoa(b), "found:at-removal")
 	if ar := g.request(b); ar.GroupHeld() || ar.GroupEndReason != "outside" {
-		t.Fatalf("bob's request after he was taken out by hand: %+v", ar)
-	}
-	// alice is still held, and goes at her window's end as ever.
-	if p := g.pass(g.request(a).ExpiresAt); p.Removed != 1 || g.dir.has(tier0GroupDN, dnOf("alice")) {
-		t.Fatalf("alice at her window's end: %+v", p)
-	}
-	for _, c := range g.dir.changed() {
-		if strings.Contains(c, "bob") && strings.HasPrefix(c, "remove") {
-			t.Fatalf("PAMv2 removed a member it no longer held: %v", g.dir.changed())
-		}
+		t.Fatalf("bob's request after the end: %+v", ar)
 	}
 	// A group the directory cannot read is a finding of its own.
 	g.dir.setDown(true)
@@ -651,5 +690,259 @@ func TestAnApprovalOfAGroupNoLongerManagedIsRefused(t *testing.T) {
 	}
 	if code, data := do(t, srv, http.MethodPost, "/api/access-requests/"+itoa(id)+"/deny", carol, nil); code != http.StatusOK {
 		t.Fatalf("denying it: %d %s", code, data)
+	}
+}
+
+// --- the review of Phase 33 ---
+
+// lostReply makes an addition and then answers with an error, as a directory
+// whose reply was lost (a timeout after the server made the change) does.
+type lostReply struct {
+	*fakeGroupDirectory
+	lose bool
+}
+
+func (l *lostReply) AddMember(ctx context.Context, g, m string) error {
+	err := l.fakeGroupDirectory.AddMember(ctx, g, m)
+	if l.lose {
+		l.lose = false
+		return errors.New("ldap: add member: timeout")
+	}
+	return err
+}
+
+// serverOver is a second server over the harness's store, with dir as its
+// directory and opts besides.
+func serverOver(t *testing.T, g *groupHarness, dir dirgroups.Directory, opts api.Options) (*api.Server, *httptest.Server) {
+	t.Helper()
+	rules, err := dirgroups.Parse([]byte(groupRules))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk, err := vault.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.New(mk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := sha256.Sum256([]byte(breakGlassKey))
+	resolver, err := auth.NewResolver(g.st, testAPIKey, hex.EncodeToString(bg[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.DirectoryGroups, opts.GroupDirectory = rules, dir
+	h, err := api.New(g.st, v, resolver, nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return h, srv
+}
+
+func TestAnAdditionWhoseReplyWasLostIsTakenOutWhenItsRequestEnds(t *testing.T) {
+	g := newGroupHarness(t, "alice")
+	aliceID, alice := seedUserWithID(t, g.srv, "alice", "user")
+	carol := seedUser(t, g.srv, "carol", "approver")
+	id := g.approved(alice, carol, 60)
+
+	h, _ := serverOver(t, g, &lostReply{fakeGroupDirectory: g.dir, lose: true}, api.Options{})
+	now := time.Now()
+	if p := h.RunDirectoryGroupsOnce(context.Background(), now); p.Deferred != 1 || !g.dir.has(tier0GroupDN, dnOf("alice")) {
+		t.Fatalf("an addition whose reply was lost: %+v, in the group %v", p, g.dir.has(tier0GroupDN, dnOf("alice")))
+	}
+	if ar := g.request(id); ar.GroupAddedAt != nil || ar.GroupMemberDN != dnOf("alice") || ar.GroupDN != tier0GroupDN {
+		t.Fatalf("the attempt is not on the request: %+v", ar)
+	}
+	if code, data := do(t, g.srv, http.MethodPost, "/api/users/"+itoa(aliceID)+"/lock", testAPIKey, map[string]any{"reason": "laptop stolen"}); code != http.StatusOK {
+		t.Fatalf("lock: %d %s", code, data)
+	}
+	if p := h.RunDirectoryGroupsOnce(context.Background(), now.Add(time.Minute)); p.Removed != 1 || g.dir.has(tier0GroupDN, dnOf("alice")) {
+		t.Fatalf("a locked person whose addition was never confirmed stayed in the group: %+v", p)
+	}
+	if ar := g.request(id); ar.GroupEndReason != "locked" || ar.GroupRemovedAt == nil {
+		t.Fatalf("the request after the removal: %+v", ar)
+	}
+	wantAudit(t, g.st, "directory.group_remove", "request:"+itoa(id), "reason:locked")
+
+}
+
+func TestALostAdditionTriedAgainInItsWindowIsConfirmed(t *testing.T) {
+	g := newGroupHarness(t, "bob")
+	bob := seedUser(t, g.srv, "bob", "user")
+	carol := seedUser(t, g.srv, "carol", "approver")
+	id := g.approved(bob, carol, 60)
+	h, _ := serverOver(t, g, &lostReply{fakeGroupDirectory: g.dir, lose: true}, api.Options{})
+	now := time.Now()
+	h.RunDirectoryGroupsOnce(context.Background(), now)
+	if p := h.RunDirectoryGroupsOnce(context.Background(), now.Add(time.Minute)); p.Added != 1 || !g.request(id).GroupHeld() {
+		t.Fatalf("the retry of a lost addition: %+v", p)
+	}
+	wantAudit(t, g.st, "directory.group_add", "request:"+itoa(id), "already_member:true")
+}
+
+func TestAPersonCutOffAtAnyDoorLeavesTheGroup(t *testing.T) {
+	g := newGroupHarness(t, "alice", "bob")
+	h, srv := serverOver(t, g, g.dir, api.Options{ScimEnabled: true})
+	aliceID, alice := seedUserWithID(t, srv, "alice", "user")
+	bobID, bob := seedUserWithID(t, srv, "bob", "user")
+	carol := seedUser(t, srv, "carol", "approver")
+	file := func(tok string) int64 {
+		code, data := do(t, srv, http.MethodPost, "/api/access-requests", tok, map[string]any{"directory_group": "tier0-admins", "reason": "x"})
+		if code != http.StatusCreated {
+			t.Fatalf("file: %d %s", code, data)
+		}
+		id := int64(jsonMap(t, data)["id"].(float64))
+		if c, d := do(t, srv, http.MethodPost, "/api/access-requests/"+itoa(id)+"/approve", carol, map[string]any{"comment": "ok"}); c != http.StatusOK {
+			t.Fatalf("approve: %d %s", c, d)
+		}
+		return id
+	}
+	a, b := file(alice), file(bob)
+	if p := h.RunDirectoryGroupsOnce(context.Background(), time.Now()); p.Added != 2 {
+		t.Fatalf("added: %+v", p)
+	}
+	if !g.request(a).GroupPersonRow {
+		t.Fatal("a person with a row asked, and the request does not say so")
+	}
+	// SCIM's DELETE deactivates the row and tells no worker.
+	scimTok := mintScimKey(t, srv, "idp")
+	if st, d := scimDo(t, srv, http.MethodDelete, "/scim/v2/Users/"+itoa(aliceID), scimTok, nil); st != http.StatusNoContent {
+		t.Fatalf("scim delete: %d %s", st, d)
+	}
+	// A door that deletes the row behind the API's back (the agent broker's
+	// console deletes from the one table of people).
+	if err := g.st.DeleteUser(context.Background(), bobID); err != nil {
+		t.Fatal(err)
+	}
+	if p := h.RunDirectoryGroupsOnce(context.Background(), time.Now().Add(time.Second)); p.Removed != 2 ||
+		g.dir.has(tier0GroupDN, dnOf("alice")) || g.dir.has(tier0GroupDN, dnOf("bob")) {
+		t.Fatalf("a person cut off at a door that did not say so stayed in the group: %+v", p)
+	}
+	if ar := g.request(a); ar.GroupEndReason != "deactivated" {
+		t.Fatalf("alice's end: %q", ar.GroupEndReason)
+	}
+	if ar := g.request(b); ar.GroupEndReason != "user-deleted" {
+		t.Fatalf("bob's end: %q", ar.GroupEndReason)
+	}
+}
+
+func TestAPersonWhoSignsInAtTheDirectoryAloneIsHeldUntilTheDirectoryDisablesThem(t *testing.T) {
+	g := newGroupHarness(t, "dora")
+	carol := seedUser(t, g.srv, "carol", "approver")
+	// dora has no row among PAMv2's people: she signs in at the directory.
+	tok := directoryPerson(t, g, "dora")
+	id, code, data := g.file(tok, "tier0-admins", nil)
+	if code != http.StatusCreated {
+		t.Fatalf("file: %d %s", code, data)
+	}
+	if code, data := g.decide(id, carol, "approve"); code != http.StatusOK {
+		t.Fatalf("approve: %d %s", code, data)
+	}
+	if p := g.pass(time.Now()); p.Added != 1 || g.request(id).GroupPersonRow {
+		t.Fatalf("dora's addition: %+v row %v", p, g.request(id).GroupPersonRow)
+	}
+	// No row is no cut for her: she is still in after a pass.
+	if p := g.pass(time.Now().Add(time.Second)); p != (api.DirectoryGroupPass{}) {
+		t.Fatalf("a person with no row was taken for deleted: %+v", p)
+	}
+	// The directory disables her account: the next reading ends her
+	// membership and the pass after it takes her out.
+	g.dir.disable("dora")
+	g.api.ReconcileDirectoryGroupsOnce(context.Background(), time.Now())
+	if p := g.pass(time.Now().Add(2 * time.Second)); p.Removed != 1 || g.dir.has(tier0GroupDN, dnOf("dora")) {
+		t.Fatalf("a disabled account stayed in the group: %+v", p)
+	}
+	if ar := g.request(id); ar.GroupEndReason != "directory-disabled" {
+		t.Fatalf("dora's end: %q", ar.GroupEndReason)
+	}
+	// And a disabled account asks for nothing.
+	if _, code, _ := g.file(tok, "dmz-ops", nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("a disabled account asked: %d, want 422", code)
+	}
+}
+
+// directoryPerson signs name in as the directory would: a principal with no
+// row among PAMv2's people, through a login session.
+func directoryPerson(t *testing.T, g *groupHarness, name string) string {
+	t.Helper()
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	tok := hex.EncodeToString(raw)
+	sess := &store.Session{TokenHash: auth.TokenHash(tok), Username: name, Role: string(auth.RoleUser),
+		ExpiresAt: time.Now().Add(time.Hour)}
+	if err := g.st.CreateSession(context.Background(), sess); err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
+func TestARenamedAccountIsTakenOutByItsNewName(t *testing.T) {
+	g := newGroupHarness(t, "alice")
+	alice := seedUser(t, g.srv, "alice", "user")
+	carol := seedUser(t, g.srv, "carol", "approver")
+	id := g.approved(alice, carol, 60)
+	g.pass(time.Now())
+	// The account is moved during the window: the directory rewrites the
+	// group's member to the new DN.
+	moved := "CN=alice,OU=Admins,DC=example,DC=com"
+	g.dir.rename("alice", moved)
+	recs := g.api.ReconcileDirectoryGroupsOnce(context.Background(), time.Now())
+	if len(recs[0].Outside) != 0 || len(recs[0].Unseen) != 0 || recs[0].Held != 1 {
+		t.Fatalf("a renamed account read back as %+v", recs[0])
+	}
+	end := g.request(id).ExpiresAt
+	if p := g.pass(end); p.Removed != 1 || g.dir.has(tier0GroupDN, moved) {
+		t.Fatalf("the renamed account stayed in the group: %+v", p)
+	}
+	if ar := g.request(id); ar.GroupEndReason != "window-ended" {
+		t.Fatalf("end reason %q, want window-ended (it was not taken out outside PAMv2)", ar.GroupEndReason)
+	}
+	wantAudit(t, g.st, "directory.group_remove", "request:"+itoa(id), "now:", moved)
+}
+
+func TestARequesterMayEndTheirOwnGroupEarlyAndNoOneElses(t *testing.T) {
+	g := newGroupHarness(t, "alice", "bob")
+	alice := seedUser(t, g.srv, "alice", "user")
+	bob := seedUser(t, g.srv, "bob", "user")
+	carol := seedUser(t, g.srv, "carol", "approver")
+	id := g.approved(alice, carol, 60)
+	g.pass(time.Now())
+	// Listed for her as hers.
+	code, data := do(t, g.srv, http.MethodGet, "/api/directory-groups", alice, nil)
+	if code != http.StatusOK || len(jsonMap(t, data)["mine"].([]any)) != 1 {
+		t.Fatalf("alice's own requests: %d %s", code, data)
+	}
+	// Nobody else without the approve capability ends it.
+	if code, _ := do(t, g.srv, http.MethodPost, "/api/access-requests/"+itoa(id)+"/cancel", bob, map[string]any{"comment": "x"}); code != http.StatusForbidden {
+		t.Fatalf("another user ended alice's request: %d", code)
+	}
+	if code, data := do(t, g.srv, http.MethodPost, "/api/access-requests/"+itoa(id)+"/cancel", alice, nil); code != http.StatusOK {
+		t.Fatalf("alice ending her own request: %d %s", code, data)
+	}
+	wantAudit(t, g.st, "access.cancel", "request:"+itoa(id), "by:self")
+	if p := g.pass(time.Now()); p.Removed != 1 || g.dir.has(tier0GroupDN, dnOf("alice")) {
+		t.Fatalf("alice is still in after ending her request: %+v", p)
+	}
+	// A request to connect to a target stays four eyes.
+	tg := map[string]any{"name": "db-01", "host": "10.0.0.5", "port": 22, "os_type": "linux", "protocol": "ssh"}
+	code, data = do(t, g.srv, http.MethodPost, "/api/targets", testAPIKey, tg)
+	if code != http.StatusCreated {
+		t.Fatalf("target: %d %s", code, data)
+	}
+	code, data = do(t, g.srv, http.MethodPost, "/api/access-requests", alice, map[string]any{"target_id": jsonMap(t, data)["id"], "reason": "x"})
+	if code != http.StatusCreated {
+		t.Fatalf("file: %d %s", code, data)
+	}
+	tid := int64(jsonMap(t, data)["id"].(float64))
+	if code, data := g.decide(tid, carol, "approve"); code != http.StatusOK {
+		t.Fatalf("approve: %d %s", code, data)
+	}
+	if code, _ := do(t, g.srv, http.MethodPost, "/api/access-requests/"+itoa(tid)+"/cancel", alice, map[string]any{"comment": "x"}); code != http.StatusForbidden {
+		t.Fatalf("a requester cancelled their own target request: %d", code)
 	}
 }
