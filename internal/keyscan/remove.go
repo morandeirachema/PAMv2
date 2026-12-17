@@ -16,12 +16,12 @@ import (
 //  1. ReadCommand(file) prints where the file really is (a link resolved as
 //     the scan resolves it, never in /proc, /sys or /dev), its SHA-256, and
 //     its lines behind "=" (so no line passes for a header).
-//  2. RemoveCommand(path, hash, lines) removes those line numbers from that
-//     path, and only if its SHA-256 is still the one read: a file changed
-//     in between is left alone and said. The file is rewritten in place
-//     (sed into a temporary file, then cat over the original), so its owner,
-//     mode and inode stay what they were, and every other line, a missing
-//     final newline included, is byte for byte as it was.
+//  2. RemoveCommand(path, hash, lines) opens that path once, read-only,
+//     holds it as one open file, checks it is a regular file at that very
+//     path with one link and the SHA-256 read, and removes those line
+//     numbers through the open file alone, rewriting it in place (owner,
+//     mode, inode and every other byte kept). A file changed or swapped in
+//     between is left alone and said. It needs /proc (Linux).
 //
 // Which lines hold the key is decided here, by parsing each line the way the
 // scan does (Lines): every line of that file whose key has the fingerprint.
@@ -32,6 +32,8 @@ const (
 	markNoFile  = "#PAMV2-NOFILE"
 	markChanged = "#PAMV2-CHANGED"
 	markRemoved = "#PAMV2-REMOVED"
+	markNoProc  = "#PAMV2-NOPROC"
+	markKept    = "#PAMV2-KEPT"
 )
 
 // hashCmd prints the SHA-256 of "$r": GNU and busybox have sha256sum, the
@@ -47,6 +49,9 @@ var (
 	// ErrChanged is a file whose content changed between the read and the
 	// removal: nothing was removed.
 	ErrChanged = errors.New("the file changed since it was read; nothing was removed")
+	// ErrNoProc is a target without /proc, through which the removal holds
+	// the file it read: nothing is removed there.
+	ErrNoProc = errors.New("the target has no /proc to hold the file by: nothing was removed")
 	// ErrNotRemoved is a removal the target did not confirm.
 	ErrNotRemoved = errors.New("the target did not confirm the removal")
 )
@@ -161,20 +166,42 @@ func RemoveCommand(path, hash string, lines []int) (string, error) {
 		}
 		del.WriteString(" -e " + strconv.Itoa(n) + "d")
 	}
-	return `r=` + quote(path) + `; h=` + hash + `; c=$(` + hashCmd + `); ` +
+	// The file is opened once, read-only (so nothing is created), and every
+	// read and the write after go through that one open file
+	// (/proc/$$/fd/3), never through the path again: an account that owns
+	// its .ssh can swap the path for a link or a FIFO between the read and
+	// the write (the review of 2026-12-17 had a root login write a sudoers
+	// file that way), but not the file already open. The open file must be
+	// a regular file, at the very path the read resolved, with one link,
+	// and the content read; the write reopens that file in place, so owner,
+	// mode and inode stay. A write that fails keeps the new content in its
+	// temporary file and says where. A target without /proc removes nothing.
+	return `r=` + quote(path) + `; h=` + hash + `; ` +
+		`exec 3<"$r" || { echo '` + markNoFile + `'; exit 0; }; p=/proc/$$/fd/3; ` +
+		`if ! [ -e "$p" ]; then echo '` + markNoProc + `'; exit 0; fi; ` +
+		`if ! [ -f "$p" ] || [ "$(readlink "$p")" != "$r" ] || [ "$(stat -L -c %h "$p")" != 1 ]; then echo '` + markChanged + `'; exit 0; fi; ` +
+		`c=$({ sha256sum < "$p" 2>/dev/null || shasum -a 256 < "$p"; } | cut -d' ' -f1); ` +
 		`if [ "$c" != "$h" ]; then echo '` + markChanged + `'; exit 0; fi; ` +
 		`t=$(mktemp) || exit 1; ` +
-		`if sed` + del.String() + ` "$r" > "$t" && cat "$t" > "$r"; then echo '` + markRemoved + `'; fi; rm -f "$t"`, nil
+		`if ! sed` + del.String() + ` < "$p" > "$t"; then rm -f "$t"; exit 1; fi; ` +
+		`if cat "$t" > "$p"; then rm -f "$t"; echo '` + markRemoved + `'; else echo '` + markKept + ` '"$t"; fi`, nil
 }
 
 // ParseRemove reads what RemoveCommand printed.
 func ParseRemove(out string) error {
 	for _, l := range strings.Split(out, "\n") {
-		switch strings.TrimSpace(l) {
-		case markRemoved:
+		l = strings.TrimSpace(l)
+		switch {
+		case l == markRemoved:
 			return nil
-		case markChanged:
+		case l == markChanged:
 			return ErrChanged
+		case l == markNoFile:
+			return ErrNoFile
+		case l == markNoProc:
+			return ErrNoProc
+		case strings.HasPrefix(l, markKept+" "):
+			return fmt.Errorf("the write failed part way; the file's new content is kept on the target at %s", clean(strings.TrimPrefix(l, markKept+" "), 512))
 		}
 	}
 	return ErrNotRemoved
