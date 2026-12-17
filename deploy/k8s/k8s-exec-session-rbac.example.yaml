@@ -155,7 +155,7 @@ spec:
       expression: request.userInfo.username == "system:serviceaccount:pamv2-exec:pamv2-exec-minter"
   validations:
     - expression: >-
-        has(object.spec.boundObjectRef) && object.spec.boundObjectRef.kind == "Secret" &&
+        has(object.spec.boundObjectRef) && has(object.spec.boundObjectRef.kind) && object.spec.boundObjectRef.kind == "Secret" &&
         has(object.spec.expirationSeconds) && object.spec.expirationSeconds <= 600
       message: the minter mints only tokens bound to a Secret, for ten minutes at most
 ---
