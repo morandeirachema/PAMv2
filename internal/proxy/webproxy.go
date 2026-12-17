@@ -479,7 +479,7 @@ func (w *WebProxy) forward(rw http.ResponseWriter, r *http.Request, s *webSessio
 	}
 	jar := s.client.Jar
 	plain := &http.Client{Transport: s.client.Transport, CheckRedirect: s.client.CheckRedirect}
-	resp, err := plain.Do(out)
+	resp, err := plain.Do(out) // #nosec G704 -- the host is the target's, set by an administrator; the session's path only reaches it
 	if err != nil {
 		w.record(s, line+" -> error")
 		page(rw, http.StatusBadGateway, "the console did not answer")

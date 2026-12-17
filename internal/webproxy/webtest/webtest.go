@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,15 +102,15 @@ func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `<html><body>Wrong password<form action="/user/login" method="post"><input name="user_name"><input type="password" name="password"></form></body></html>`)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: "console_session", Value: sid, Path: "/", HttpOnly: true, Secure: true})
+		http.SetCookie(w, &http.Cookie{Name: "console_session", Value: sid, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, c.Srv.URL+"/", http.StatusSeeOther) // an absolute Location, as some consoles send
 	case !c.signedIn(r):
 		http.Redirect(w, r, "/user/login", http.StatusSeeOther)
 	case r.URL.Path == "/":
-		fmt.Fprintf(w, `<html><body><h1>Dashboard of %s</h1><a href="/admin/users">Users</a></body></html>`, c.User)
+		fmt.Fprintf(w, `<html><body><h1>Dashboard of %s</h1><a href="/admin/users">Users</a></body></html>`, html.EscapeString(c.User))
 	case r.URL.Path == "/admin/users" && r.Method == http.MethodDelete:
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		fmt.Fprintf(w, "page %s for %s", r.URL.Path, c.User)
+		fmt.Fprintf(w, "page %s for %s", html.EscapeString(r.URL.Path), html.EscapeString(c.User))
 	}
 }
