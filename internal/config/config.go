@@ -45,6 +45,13 @@ type Config struct {
 	// MySQLAddr is the MySQL session gateway's listen address (PAMv2's Phase
 	// 29); "off", the default, listens on none.
 	MySQLAddr string
+	// WebAddr is the web session listener's address (PAMv2's Phase 30); "off",
+	// the default, listens on none. WebPublicURL is where browsers reach it.
+	// WebUpstreamCA / WebUpstreamTLSVerify verify the consoles' certificates.
+	WebAddr              string
+	WebPublicURL         string
+	WebUpstreamCA        string
+	WebUpstreamTLSVerify bool
 	// SSHHostKeyPath persists the proxy host key; empty = ephemeral key.
 	SSHHostKeyPath string
 	// SSHCAKeyPath persists the Zero Standing Privilege SSH certificate-authority
@@ -934,6 +941,10 @@ func Load() (*Config, error) {
 		DBAddr:                     getenv("PAM_DB_ADDR", "off"),
 		MSSQLAddr:                  getenv("PAM_MSSQL_ADDR", "off"),
 		MySQLAddr:                  getenv("PAM_MYSQL_ADDR", "off"),
+		WebAddr:                    getenv("PAM_WEB_ADDR", "off"),
+		WebPublicURL:               os.Getenv("PAM_WEB_PUBLIC_URL"),
+		WebUpstreamCA:              os.Getenv("PAM_WEB_UPSTREAM_CA"),
+		WebUpstreamTLSVerify:       boolean("PAM_WEB_UPSTREAM_TLS_VERIFY", false),
 		SSHHostKeyPath:             os.Getenv("PAM_SSH_HOST_KEY"),
 		SSHCAKeyPath:               os.Getenv("PAM_SSH_CA_KEY"),
 		SSHCertTTL:                 time.Duration(integer("PAM_SSH_CERT_TTL_MIN", 2)) * time.Minute,
@@ -1222,6 +1233,9 @@ func Load() (*Config, error) {
 	if strings.EqualFold(cfg.MySQLAddr, "off") || cfg.MySQLAddr == "" {
 		cfg.MySQLAddr = "off"
 	}
+	if strings.EqualFold(cfg.WebAddr, "off") || cfg.WebAddr == "" {
+		cfg.WebAddr = "off"
+	}
 	if strings.EqualFold(cfg.MSSQLAddr, "off") {
 		cfg.MSSQLAddr = "off"
 	}
@@ -1332,6 +1346,18 @@ func validate(cfg *Config) []string {
 	}
 	if cfg.SSHKeyScanIntervalHours < 0 || cfg.SSHKeyScanIntervalHours > 24*31 {
 		errs = append(errs, "PAM_SSH_KEY_SCAN_INTERVAL_HOURS must be between 0 (off) and 744")
+	}
+	// Web sessions (PAMv2's Phase 30): the listener's cookie is the session,
+	// so it serves https only, and the portal must know where it is.
+	if cfg.WebAddr != "off" {
+		if cfg.TLSCert == "" || cfg.TLSKey == "" {
+			errs = append(errs, "PAM_WEB_ADDR needs PAM_TLS_CERT and PAM_TLS_KEY: the web session listener serves https only")
+		}
+		if u, err := url.Parse(cfg.WebPublicURL); cfg.WebPublicURL == "" || err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" && u.Path != "/" {
+			errs = append(errs, "PAM_WEB_ADDR needs PAM_WEB_PUBLIC_URL, the https address browsers reach it at (https://host:port)")
+		}
+	} else if cfg.WebPublicURL != "" {
+		errs = append(errs, "PAM_WEB_PUBLIC_URL is the web session listener's address, and PAM_WEB_ADDR is off")
 	}
 	// A CA for receivers nobody may be sent a notice at is a setting that
 	// does nothing (PAMv2's Phase 26).

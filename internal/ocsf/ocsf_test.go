@@ -230,3 +230,13 @@ func TestAnActorNameCannotChooseTheTechnique(t *testing.T) {
 		t.Fatalf("attacks = %v, want only T1110 from the real signals field", attacks)
 	}
 }
+
+// TestAWebSessionsRefusalsAreFindings (PAMv2's Phase 30): a refused or failed
+// web session reaches a SIEM as a finding, as a database session's does.
+func TestAWebSessionsRefusalsAreFindings(t *testing.T) {
+	for _, a := range []string{"web.session.denied", "web.session.error"} {
+		if !isFinding(a) {
+			t.Fatalf("%s is not a finding", a)
+		}
+	}
+}

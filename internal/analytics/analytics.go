@@ -369,7 +369,7 @@ var (
 	decryptActions = map[string]bool{"credential.decrypt_failed": true}
 	// sensitive "activity" actions that count toward off-hours and velocity.
 	activityActions = map[string]bool{
-		"session.start": true, "db.session.start": true, "session.cert_issued": true,
+		"session.start": true, "db.session.start": true, "session.cert_issued": true, "web.session.start": true,
 		"ssh.exec": true, "winrm.run": true, "rdp.connect": true,
 		// A brokered tool call that actually RAN is privileged work against a
 		// target, the same as opening a session, so it feeds velocity, the peer

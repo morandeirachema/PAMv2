@@ -219,7 +219,10 @@ type Options struct {
 	// server is an SSH CLIENT of the proxy on the operator's behalf, so every
 	// gate, the recording and the registry apply unchanged. SSHProxyHostKey
 	// pins the proxy's own host key for that dial.
-	SSHProxyAddr    string
+	SSHProxyAddr string
+	// WebPublicURL is where browsers reach the web session listener
+	// (PAM_WEB_PUBLIC_URL, PAMv2's Phase 30); "" leaves web sessions off.
+	WebPublicURL    string
 	SSHProxyHostKey ssh.PublicKey
 	// GuacdAddr enables RDP brokering via an Apache Guacamole guacd daemon
 	// (e.g. "127.0.0.1:4822"); empty disables RDP.
@@ -596,6 +599,7 @@ type Server struct {
 	portalURL                                  string
 	guacdAddr                                  string
 	sshProxyAddr                               string
+	webPublicURL                               string // PAMv2's Phase 30
 	sshProxyHostKey                            ssh.PublicKey
 	guacdRecordingPath                         string
 	guacdRDPSecurity                           string
@@ -916,6 +920,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		portalURL:            portalURL,
 		guacdAddr:            opts.GuacdAddr,
 		sshProxyAddr:         opts.SSHProxyAddr,
+		webPublicURL:         strings.TrimRight(opts.WebPublicURL, "/"),
 		sshProxyHostKey:      opts.SSHProxyHostKey,
 		doubleLockMin:        opts.DoubleLockMinLength,
 		guacdRecordingPath:   opts.GuacdRecordingPath,
@@ -1244,6 +1249,12 @@ func (s *Server) authzCore(cap auth.Capability, allowExtension bool, next http.H
 			writeError(w, http.StatusForbidden, "this token is only valid for the SSH terminal")
 			return
 		}
+		if p.WebOnly {
+			// A web-session token (PAMv2's Phase 30) travels in a URL too.
+			s.audit(ctx, "authz.denied", r.Method+" "+r.URL.Path+" reason:web-only-token")
+			writeError(w, http.StatusForbidden, "this token is only valid for opening a web session")
+			return
+		}
 		if p.WatchOnly {
 			// A watch token (Phase 258) travels in a WebSocket URL too.
 			s.audit(ctx, "authz.denied", r.Method+" "+r.URL.Path+" reason:watch-only-token")
@@ -1429,6 +1440,8 @@ func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 			reason, msg = "terminal-only-token", "this token is only valid for the SSH terminal"
 		case auth.ScopeWatch:
 			reason, msg = "watch-only-token", "this token is only valid for watching a session"
+		case auth.ScopeWeb:
+			reason, msg = "web-only-token", "this token is only valid for opening a web session"
 		}
 		if reason != "" {
 			s.audit(ctx, "authz.denied", r.Method+" "+r.URL.Path+" reason:"+reason)

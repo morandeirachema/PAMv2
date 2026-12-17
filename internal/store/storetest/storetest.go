@@ -163,14 +163,14 @@ func RunStoreContract(t *testing.T, st store.Store) {
 
 	// --- targets ---
 	tgt := &store.Target{Name: "web-01", Host: "10.0.0.5", Port: 22, OSType: "linux", Protocol: "ssh", RequireApproval: true,
-		RequireSessionMFA: true, RDPClipboard: "deny", RDPClipboardAudit: "meta", Critical: true, RequireReason: true}
+		RequireSessionMFA: true, RDPClipboard: "deny", RDPClipboardAudit: "meta", Critical: true, RequireReason: true, WebLogin: "form:/login:user:pass"}
 	if err := st.CreateTarget(ctx, tgt); err != nil {
 		t.Fatalf("CreateTarget: %v", err)
 	}
 	if tgt.ID == 0 || tgt.CreatedAt.IsZero() {
 		t.Fatal("CreateTarget did not populate ID/CreatedAt")
 	}
-	if got, err := st.GetTarget(ctx, tgt.ID); err != nil || !got.RequireApproval || !got.RequireSessionMFA || got.RDPClipboard != "deny" || got.RDPClipboardAudit != "meta" {
+	if got, err := st.GetTarget(ctx, tgt.ID); err != nil || !got.RequireApproval || !got.RequireSessionMFA || got.RDPClipboard != "deny" || got.RDPClipboardAudit != "meta" || got.WebLogin != "form:/login:user:pass" {
 		t.Fatalf("GetTarget require_approval/require_session_mfa/clipboard override: %+v err %v", got, err)
 	}
 	if ts, err := st.ListTargets(ctx, 0, 0); err != nil || len(ts) != 1 || !ts[0].RequireSessionMFA {
@@ -239,12 +239,12 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	// --- UpdateTarget (Phase 44): edits in place — no delete + recreate, so
 	// dependents survive; ErrConflict on a name collision, ErrNotFound when absent. ---
 	tgt.Host, tgt.Port, tgt.RequireApproval, tgt.RequireSessionMFA = "10.0.0.50", 2222, false, false
-	tgt.RDPClipboard, tgt.RDPClipboardAudit = "readonly", ""
+	tgt.RDPClipboard, tgt.RDPClipboardAudit, tgt.WebLogin = "readonly", "", "basic"
 	if err := st.UpdateTarget(ctx, tgt); err != nil {
 		t.Fatalf("UpdateTarget: %v", err)
 	}
 	if got, err := st.GetTarget(ctx, tgt.ID); err != nil || got.Host != "10.0.0.50" || got.Port != 2222 || got.RequireApproval || got.RequireSessionMFA ||
-		got.RDPClipboard != "readonly" || got.RDPClipboardAudit != "" {
+		got.RDPClipboard != "readonly" || got.RDPClipboardAudit != "" || got.WebLogin != "basic" {
 		t.Fatalf("after UpdateTarget: %+v err %v", got, err)
 	}
 	if err := st.UpdateTarget(ctx, &store.Target{ID: tgt2.ID, Name: "web-01", Host: "x", Port: 22, OSType: "linux", Protocol: "ssh"}); !errors.Is(err, store.ErrConflict) {

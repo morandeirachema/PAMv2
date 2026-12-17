@@ -34,7 +34,7 @@ const (
 )
 
 // Sub-protocol names a rule may name (plus "*").
-var Subprotocols = []string{"ssh_exec", "winrm", "sql", "kubernetes", "sftp"}
+var Subprotocols = []string{"ssh_exec", "winrm", "sql", "kubernetes", "sftp", "web"}
 
 // Match is a rule that matched.
 type Match struct {

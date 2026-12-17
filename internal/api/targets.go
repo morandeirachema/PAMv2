@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/webproxy"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -22,7 +23,7 @@ var (
 	// "kubernetes" (Phase 155) is a cluster's API server rather than a host:
 	// there is no session to proxy, only discrete, audited kubectl-shaped
 	// operations over POST /api/targets/{id}/kubectl.
-	validProtocol = map[string]bool{"ssh": true, "winrm": true, "rdp": true, "vnc": true, "postgres": true, "mssql": true, "mysql": true, "kubernetes": true, "telnet": true, "tcp": true}
+	validProtocol = map[string]bool{"ssh": true, "winrm": true, "rdp": true, "vnc": true, "postgres": true, "mssql": true, "mysql": true, "web": true, "kubernetes": true, "telnet": true, "tcp": true}
 	// "ssh_ca" and "db_zsp" are Zero Standing Privilege credentials (Phase 22,
 	// extended to databases in Phase 129): neither stores a secret — the proxy
 	// mints a short-lived certificate, or provisions-and-drops an ephemeral
@@ -69,6 +70,9 @@ type targetIn struct {
 	// effective mode is the stricter of the two.
 	RDPClipboard      string `json:"rdp_clipboard"`
 	RDPClipboardAudit string `json:"rdp_clipboard_audit"`
+	// WebLogin is how a web target's vaulted login is made (PAMv2's Phase 30):
+	// "basic", "header:<name>" or "form:<path>:<user field>:<password field>".
+	WebLogin string `json:"web_login"`
 	// Labels are the target's label set (Phase 250). They are an
 	// authorization input — a label rule grants or denies every target whose
 	// labels match its selector — so they are validated here and stored in
@@ -122,7 +126,7 @@ func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
 	case !validOS[in.OSType]:
 		writeError(w, http.StatusUnprocessableEntity, `os_type must be "linux" or "windows"`)
 	case !validProtocol[in.Protocol]:
-		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "mysql", "kubernetes", "telnet" or "tcp"`)
+		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "mysql", "web", "kubernetes", "telnet" or "tcp"`)
 	case in.Protocol == "telnet" && !s.telnetEnabled:
 		writeError(w, http.StatusUnprocessableEntity, "telnet targets are disabled: telnet carries the credential in cleartext; set PAM_TELNET_ENABLED=true to accept that")
 	case in.RequireReason && (in.Protocol == "postgres" || in.Protocol == "mssql" || in.Protocol == "mysql"):
@@ -131,6 +135,10 @@ func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
 		// Setting the flag on one would only make it unreachable, later and
 		// more confusingly than saying so now.
 		writeError(w, http.StatusUnprocessableEntity, "a database target cannot require a justification: a database client has no way to give one")
+	case in.Protocol == "web" && webLoginError(in.WebLogin) != nil:
+		writeError(w, http.StatusUnprocessableEntity, webLoginError(in.WebLogin).Error())
+	case in.Protocol != "web" && in.WebLogin != "":
+		writeError(w, http.StatusUnprocessableEntity, "web_login is a web target's")
 	case in.Scenario != "" && in.Protocol != "ssh" && in.Protocol != "telnet":
 		writeError(w, http.StatusUnprocessableEntity, "a scenario runs on ssh and telnet targets only")
 	case !s.protocolAllowed(in.Protocol):
@@ -175,7 +183,13 @@ func targetFromIn(in targetIn) store.Target {
 		RequireApproval: in.RequireApproval, RequireSessionMFA: in.RequireSessionMFA, Critical: in.Critical,
 		RequireReason: in.RequireReason,
 		RDPClipboard:  in.RDPClipboard, RDPClipboardAudit: in.RDPClipboardAudit, Labels: in.labels, ApprovalTiers: in.approvalTiers, Rights: in.rights,
-		Scenario: in.scenario}
+		Scenario: in.scenario, WebLogin: in.WebLogin}
+}
+
+// webLoginError is why a web target's login setting is refused, or nil.
+func webLoginError(s string) error {
+	_, err := webproxy.ParseLogin(s)
+	return err
 }
 
 // rightsDetail renders a target's sub-protocol set for an audit detail

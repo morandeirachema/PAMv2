@@ -176,10 +176,10 @@ func limitArg(limit int) any {
 func (s *PGStore) CreateTarget(ctx context.Context, t *store.Target) error {
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO targets (name, host, port, os_type, protocol, require_approval, rdp_clipboard, rdp_clipboard_audit, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason,
-		                      database, url, allow, ca, user_login)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id, created_at`,
+		                      database, url, allow, ca, user_login, web_login)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id, created_at`,
 		t.Name, t.Host, t.Port, t.OSType, t.Protocol, t.RequireApproval, t.RDPClipboard, t.RDPClipboardAudit, t.RequireSessionMFA, t.Labels, t.ApprovalTiers, t.Rights, t.Critical, t.Scenario, t.RequireReason,
-		t.Database, t.URL, nonNilStrings(t.Allow), t.CA, t.UserLogin,
+		t.Database, t.URL, nonNilStrings(t.Allow), t.CA, t.UserLogin, t.WebLogin,
 	).Scan(&t.ID, &t.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -204,9 +204,10 @@ func (s *PGStore) ListTargets(ctx context.Context, limit int, afterID int64) ([]
 func (s *PGStore) UpdateTarget(ctx context.Context, t *store.Target) error {
 	err := s.pool.QueryRow(ctx,
 		`UPDATE targets SET name = $1, host = $2, port = $3, os_type = $4, protocol = $5, require_approval = $6,
-		        rdp_clipboard = $7, rdp_clipboard_audit = $8, require_session_mfa = $9, labels = $10, approval_tiers = $11, rights = $12, critical = $13, scenario = $14, require_reason = $15
+		        rdp_clipboard = $7, rdp_clipboard_audit = $8, require_session_mfa = $9, labels = $10, approval_tiers = $11, rights = $12, critical = $13, scenario = $14, require_reason = $15,
+		        web_login = $17
 		 WHERE id = $16 RETURNING safe_id, created_at`,
-		t.Name, t.Host, t.Port, t.OSType, t.Protocol, t.RequireApproval, t.RDPClipboard, t.RDPClipboardAudit, t.RequireSessionMFA, t.Labels, t.ApprovalTiers, t.Rights, t.Critical, t.Scenario, t.RequireReason, t.ID,
+		t.Name, t.Host, t.Port, t.OSType, t.Protocol, t.RequireApproval, t.RDPClipboard, t.RDPClipboardAudit, t.RequireSessionMFA, t.Labels, t.ApprovalTiers, t.Rights, t.Critical, t.Scenario, t.RequireReason, t.ID, t.WebLogin,
 	).Scan(&t.SafeID, &t.CreatedAt)
 	switch {
 	case pgCode(err) == pgUniqueViolation:
@@ -3509,7 +3510,7 @@ func (s *PGStore) Close() {
 func scanTarget(row pgx.CollectableRow) (store.Target, error) {
 	var t store.Target
 	err := row.Scan(&t.ID, &t.Name, &t.Host, &t.Port, &t.OSType, &t.Protocol, &t.RequireApproval, &t.SafeID, &t.RDPClipboard, &t.RDPClipboardAudit, &t.CreatedAt, &t.RequireSessionMFA, &t.Labels, &t.ApprovalTiers, &t.Rights, &t.Critical, &t.Scenario, &t.RequireReason,
-		&t.Database, &t.URL, &t.Allow, &t.CA, &t.UserLogin, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason)
+		&t.Database, &t.URL, &t.Allow, &t.CA, &t.UserLogin, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason, &t.WebLogin)
 	if len(t.Allow) == 0 {
 		t.Allow = nil
 	}
@@ -3519,7 +3520,7 @@ func scanTarget(row pgx.CollectableRow) (store.Target, error) {
 // targetCols is the column list scanTarget reads, in its order — one
 // definition, for the reason sessionCols is one (Phase 301 added the last).
 const targetCols = `id, name, host, port, os_type, protocol, require_approval, safe_id, rdp_clipboard, rdp_clipboard_audit, created_at, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason,
-	database, url, allow, ca, user_login, disabled_at, disabled_by, disabled_reason`
+	database, url, allow, ca, user_login, disabled_at, disabled_by, disabled_reason, web_login`
 
 // scanAccessRequest maps one result row into a store.AccessRequest.
 func scanAccessRequest(row pgx.CollectableRow) (store.AccessRequest, error) {

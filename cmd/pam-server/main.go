@@ -1564,6 +1564,7 @@ func run() error {
 		StepUp:                  stepUp,
 		SSHHostKeyCallback:      upstreamHostKey,
 		DBUpstreamTLS:           apiDBUpstreamTLS,
+		WebPublicURL:            cfg.WebPublicURL,
 		MFARequired:             cfg.MFARequired,
 		SessionMFA:              cfg.SessionMFA,
 		RequireConnectReason:    cfg.RequireConnectReason,
@@ -1770,6 +1771,11 @@ func run() error {
 	mssqlProxyDone := make(chan struct{})
 	if cfg.MSSQLAddr == "off" {
 		close(mssqlProxyDone)
+	}
+	// webProxyDone, for the web session listener (PAMv2's Phase 30).
+	webProxyDone := make(chan struct{})
+	if cfg.WebAddr == "off" {
+		close(webProxyDone)
 	}
 	// mysqlProxyDone mirrors it for the MySQL gateway (PAMv2's Phase 29).
 	mysqlProxyDone := make(chan struct{})
@@ -2006,11 +2012,36 @@ func run() error {
 		serveProxy(ctx, "mysql proxy", func(ctx context.Context) error { return my.ListenAndServe(ctx, cfg.MySQLAddr) }, mysqlProxyDone, errc, log)
 	}
 
+	// Web sessions to self-hosted consoles (PAMv2's Phase 30): the same
+	// gates, guards, recording and live hub; the consoles' certificates
+	// verified by PAM_WEB_UPSTREAM_CA / _TLS_VERIFY.
+	if cfg.WebAddr != "off" {
+		webCfg := proxy.WebConfig(sqlProxyCfg)
+		if webCfg.ClientTLS == nil {
+			cert, cerr := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+			if cerr != nil {
+				return fmt.Errorf("web listener tls: %w", cerr)
+			}
+			webCfg.ClientTLS = fips.TLS(&tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}})
+		}
+		webUp, err := upstreamTLSFrom(cfg.WebUpstreamCA, cfg.WebUpstreamTLSVerify)
+		if err != nil {
+			return fmt.Errorf("web upstream ca: %w", err)
+		}
+		webCfg.UpstreamTLS = webUp
+		wx, err := proxy.NewWeb(st, v, resolver, webCfg)
+		if err != nil {
+			return err
+		}
+		serveProxy(ctx, "web session listener", func(ctx context.Context) error { return wx.ListenAndServe(ctx, cfg.WebAddr) }, webProxyDone, errc, log)
+	}
+
 	return serveAndShutDown(ctx, stop, cfg, handler, clientCert, log, errc, []proxyDrain{
 		{"ssh proxy", proxyDone},
 		{"database proxy", dbProxyDone},
 		{"sql server proxy", mssqlProxyDone},
 		{"mysql proxy", mysqlProxyDone},
+		{"web session listener", webProxyDone},
 		{"agent broker", agentBrokerDone},
 	})
 }
@@ -2541,6 +2572,26 @@ func runOpenEscrow(file, keyFile string, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(map[string]any{"header": hdr, "secrets": p.Secrets, "left_out": p.LeftOut})
+}
+
+// upstreamTLSFrom is a pinned CA bundle's verification, or the system roots
+// when verify is set, or nil (trust any, warned of by the listener).
+func upstreamTLSFrom(caFile string, verify bool) (*tls.Config, error) {
+	if caFile != "" {
+		pem, err := os.ReadFile(caFile) // #nosec G304 -- the operator's CA bundle
+		if err != nil {
+			return nil, err
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("no certificates found in %s", caFile)
+		}
+		return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, nil
+	}
+	if verify {
+		return &tls.Config{MinVersion: tls.VersionTLS12}, nil
+	}
+	return nil, nil
 }
 
 // databaseUpstreamTLS is the verification of a database target's certificate

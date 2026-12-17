@@ -120,6 +120,8 @@ flowchart LR
     n_transittest[transittest]
     n_vaulttest[vaulttest]
     n_vendor[vendor]
+    n_webproxy[webproxy]
+    n_webtest[webtest]
   end
   n_alert --> n_auditfmt
   n_alert --> n_logging
@@ -177,6 +179,7 @@ flowchart LR
   n_api --> n_vault
   n_api --> n_vendor
   n_api --> n_web
+  n_api --> n_webproxy
   n_api --> n_winrm
   n_auditfwd --> n_auditfmt
   n_auditfwd --> n_ocsf
@@ -287,6 +290,7 @@ flowchart LR
   n_proxy --> n_tds
   n_proxy --> n_telnet
   n_proxy --> n_vault
+  n_proxy --> n_webproxy
   n_proxy --> n_winrm
   n_radius --> n_fips
   n_recording --> n_aesgcm
@@ -779,6 +783,7 @@ erDiagram
     ptr_int64 SafeID
     string RDPClipboard
     string RDPClipboardAudit
+    string WebLogin
     string Labels
     string ApprovalTiers
     string Rights
@@ -901,7 +906,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 284 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 285 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1145,6 +1150,7 @@ The 284 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/vendors/{id}/grants` | CapManageTargets |
 | POST | `/api/vendors/{id}/offboard` | CapManageUsers |
 | POST | `/api/vnc-token` | CapConnect |
+| POST | `/api/web-token` | CapConnect |
 | GET | `/api/webauthn/credentials` | authenticated |
 | DELETE | `/api/webauthn/credentials/{id}` | authenticated |
 | POST | `/api/webauthn/login/begin` | MFA-pending token (rate-limited) |
