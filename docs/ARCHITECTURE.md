@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -157,7 +157,7 @@ flowchart TB
 | **Code** | `cmd/`, `internal/` (58 packages) | `internal/agents/` (28 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
-| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` / `PAM_MYSQL_ADDR` are set | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
+| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` / `PAM_MYSQL_ADDR` are set, the web session listener when `PAM_WEB_ADDR` is | its console and API under the server's `/agents/` (Phase 7), and `/mcp` alone on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`) |
 | **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
 | **Audit** | an append-only trail with an actor on every row, chained always since Phase 6, with a signed head | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head; in `pam-server` both are the server's one trail since Phase 6 |
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
@@ -298,7 +298,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 61 tables, 101 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
+| **Database** | PostgreSQL, 61 tables, 102 migrations, applied at start; `targets`, `credentials` and `target_grants` carry the agent broker's columns too | PostgreSQL, 30 tables and 48 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its people, keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3, and `users`, since Phase 4 (merged with the operator's consent); the agent broker reads and writes them in the default schema | |
@@ -366,6 +366,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | Phase 30: 102 migrations (`targets.web_login`, 0102); the web session listener among the listeners. |
 | 2026-12-16 | Phase 29: ten CI jobs (`mysql`); the MySQL gateway among the listeners. No schema change. |
 | 2026-12-16 | Phase 28: 61 tables and 101 migrations of the server's (`ssh_key_scans` and `discovered_ssh_keys`, 0101). Phase 27 changed no schema. |
 | 2026-12-16 | Phase 26: 59 tables and 100 migrations of the server's (`rotation_subscriptions` and `rotation_notices`, 0100). A rotation the agent broker makes is written through the server's store, which writes its notices with it. Phases 24 and 25 changed no schema. |

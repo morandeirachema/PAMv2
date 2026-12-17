@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–29 are shipped. Phases 30–35 are planned.**
+**Phases 0–30 are shipped. Phases 31–35 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1736,7 +1736,7 @@ unless set; proven on the real thing, in CI. The order is the one of After Phase
 missing, the largest first, because the two sessions (30 and 31) change the gateway and the
 rest do not.
 
-## Phase 30 — Web sessions to self-hosted consoles ⬜
+## Phase 30 — Web sessions to self-hosted consoles ✅
 
 From Tier 3 of the comparison (web and SaaS session proxying). A web admin console is reached
 today by revealing its password, which is the thing a PAM exists to avoid; SSH, databases,
@@ -1760,6 +1760,33 @@ WinRM, RDP and VNC are brokered, and a browser is not.
   session ended by a supervisor.
 - **Done when** a person signs in to a real console through PAMv2 without the password, every
   request is in the trail, and a deployment that names no `web` target serves none.
+- **Shipped (2026-12-17).** `protocol: web` and `targets.web_login` (migration 0102);
+  `internal/webproxy`; `proxy.WebProxy` (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`,
+  `PAM_WEB_UPSTREAM_CA`, `_TLS_VERIFY`); `POST /api/web-token` and `auth.SessionScopeWeb`;
+  `web.token`, `web.session.start`, `web.request`, `web.session.end`, `web.session.denied`,
+  `web.session.error`; the portal's option 7. Decided here:
+  - **A listener of its own, on a port of its own**, so the console has an origin of its own:
+    its absolute paths work unrewritten, and the browser's one cookie names the session.
+  - **The door is the terminal's**: a token for one target, sixty seconds, single use, a scope
+    the API and every other door refuse; the admission is `gates.admit`, protocol `web`.
+  - **The console's cookies stay in PAMv2**, in the session's jar: what the console would take
+    as a login never reaches the browser. A `Location` naming the console is made relative.
+  - **Three logins**: a form read server-side with its hidden fields (CSRF token included),
+    which posts to the console or nowhere; basic; a header.
+  - **The record**: every request in the session's recording; in the trail, before it is passed
+    on, each request that changes something and each page opened (`Sec-Fetch-Dest: document`),
+    not every image a page loads. "Every request is in the trail" became this.
+  - **The rules read `METHOD /path?query`**: the command deny and allow lists, and the
+    restriction rules under a new kind, `web`.
+  - **https only, both sides**; WebSockets are not passed on; SaaS consoles stay out.
+
+  For agents: none (they keep `http_call`); the agent broker's inventory does not serve a `web`
+  target. Held by `TestAWebSessionWithTheVaultedLogin` (the form login with its CSRF token, the
+  browser holding only PAMv2's cookie, the token spent, a refused request never arriving, a
+  supervisor's kill), `TestBasicAndTheDoorsWebTokensKeep`, `TestAWebTargetAndItsLink`,
+  `TestAFormLoginIsMadeWithTheCSRFTokenTheConsoleGave` (and a form that posts elsewhere is not
+  filled), `TestParseLogin`, `TestAWebSessionsRefusalsAreFindings`, the store's contract, and in
+  CI's `real-software`, `web-session.sh`: Gitea over https and a real Chrome.
 
 ## Phase 31 — Kubernetes exec sessions for people ⬜
 
@@ -1991,6 +2018,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-17 | **Release v0.4.0**: Phases 23 to 29 and the thirty fixes of their review. |
 | 2026-12-17 | **Release v0.4.1**: the four findings the review left open, fixed, and a session id with one spelling. |
 | 2026-12-17 | Phases 30 to 35 planned: web sessions to self-hosted consoles, Kubernetes exec sessions for people, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per session, a standing key removed on a finding. |
+| 2026-12-17 | Phase 30 shipped: web sessions to self-hosted consoles. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

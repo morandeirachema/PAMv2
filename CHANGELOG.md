@@ -12,6 +12,20 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 30: web sessions to self-hosted consoles (2026-12-17)
+
+- **A `web` target**, a self-hosted web admin console, opened from the portal through PAMv2's
+  web session listener (`PAM_WEB_ADDR`, https only, `PAM_WEB_PUBLIC_URL`): PAMv2 makes the
+  console's login with the vaulted secret (a form with its CSRF token, basic, or a header) and
+  the person never sees it.
+- **The browser holds only PAMv2's cookie**; the console's stay in the session.
+- **Every request recorded**, and each that changes something or opens a page in the trail
+  before it is passed on; the command and restriction rules read it as `METHOD /path`.
+- The same admission, live list, supervisor's kill, idle clock and chained recording as every
+  session. WebSockets are not passed on; SaaS consoles are not covered. Agents have no web
+  session.
+- **Proven on Gitea** over https with a real Chrome in CI's `real-software` job.
+
 ### Planned: Phases 30 to 35 (2026-12-17)
 
 `ROADMAP.md` plans six phases, each to be proven in CI on free software a runner starts: web

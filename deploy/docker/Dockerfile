@@ -50,8 +50,8 @@ COPY --from=build /out/pam-server /pam-server
 # documentation rather than enforcement, so an incomplete list is a reader
 # quietly concluding a proxy does not exist. The database proxies default to
 # `off`; they listen here only when PAM_DB_ADDR / PAM_MSSQL_ADDR / PAM_MYSQL_ADDR
-# are set.
-EXPOSE 8080 2222 5433 1433 3306
+# / PAM_WEB_ADDR are set.
+EXPOSE 8080 2222 5433 1433 3306 8444
 # Numeric UID (distroless nonroot = 65532) so Kubernetes runAsNonRoot can verify
 # the container is non-root without resolving a username.
 USER 65532:65532

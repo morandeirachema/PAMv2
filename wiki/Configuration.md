@@ -30,6 +30,7 @@ value that makes no sense stops the program at startup rather than being ignored
 |---|---|
 | `PAM_SSH_ADDR` | The SSH gateway. Default `:2222`; `off` disables it. |
 | `PAM_DB_ADDR`, `PAM_MSSQL_ADDR`, `PAM_MYSQL_ADDR` | The PostgreSQL, SQL Server and MySQL session gateways. Off by default; MySQL's takes TLS only. |
+| `PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL` | The web session listener and where browsers reach it. Off by default; https only. |
 | `PAM_GUACD_ADDR` | The Guacamole daemon that renders RDP and VNC. Unset means no desktops. |
 | `PAM_BREAK_GLASS_KEY_HASH` | The SHA-256 of the emergency key, from `pam-server -hashkey`. Unset disables break-glass. |
 | `PAM_KEK_PROVIDER` | Where the key that wraps the vault lives: `local`, `vault-transit`, `aws-kms` or `pkcs11`. |

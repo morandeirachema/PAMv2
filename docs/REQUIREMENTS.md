@@ -15,7 +15,7 @@
 | Build toolchain | Go **1.26+** (only to build from source). Since PAMv2 `go.mod` names toolchain go1.27.4: an older Go fetches it on first use, unless `GOTOOLCHAIN=local` |
 | Container image | `gcr.io/distroless/static-debian13:nonroot` — runs as non-root UID **65532**, read-only root FS, no shell. (HSM/PKCS#11 KEK uses `Dockerfile.pkcs11`: cgo + glibc `distroless/base-debian13`, still non-root.) |
 | Database | **PostgreSQL 14+** (compose ships **18**); TLS strongly recommended (`sslmode=verify-full`) |
-| Ports | **8080** portal + REST API (HTTP or native HTTPS) · **2222** SSH session proxy · **5433** PostgreSQL session proxy (off by default) · **1433** SQL Server session proxy (off by default) · **3306** MySQL session gateway (off by default, TLS only) |
+| Ports | **8080** portal + REST API (HTTP or native HTTPS) · **2222** SSH session proxy · **5433** PostgreSQL session proxy (off by default) · **1433** SQL Server session proxy (off by default) · **3306** MySQL session gateway (off by default, TLS only) · **8444** web session listener (off by default, https only) |
 | Docker | Engine **24+**, Compose **v2** |
 | Kubernetes | **1.25+** (restricted Pod Security Standard); optional Prometheus Operator for the ServiceMonitor |
 | Architectures | linux/amd64, linux/arm64 |
@@ -29,6 +29,7 @@
 | 5433/tcp | PostgreSQL session proxy | Operators `psql "host=... port=5433 user=<cred>@<target> dbname=..."`. Enable with `PAM_DB_ADDR` (off by default). |
 | 1433/tcp | SQL Server session proxy | Operators `sqlcmd -S host,1433 -U '<cred>@<target>' -P "$PAM_TOKEN"`. Enable with `PAM_MSSQL_ADDR` (off by default); set `PAM_TLS_CERT/KEY` — TDS clients require encryption. |
 | 3306/tcp | MySQL session gateway | Operators `mysql -h host -P 3306 -u '<cred>@<target>' --password="$PAM_TOKEN" --ssl-mode=REQUIRED`. Enable with `PAM_MYSQL_ADDR` (off by default); `PAM_TLS_CERT/KEY` are required. |
+| 8444/tcp | Web session listener | Browsers open web sessions here from the portal. Enable with `PAM_WEB_ADDR` and `PAM_WEB_PUBLIC_URL` (off by default); `PAM_TLS_CERT/KEY` are required. |
 | 5900/tcp | Outbound — guacd to VNC targets | **guacd**, not pam-server, makes this connection (plaintext RFB; see [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md) §3.5). |
 | 636/5986/4822/5432 | Outbound to targets/IdP | LDAPS to AD, WinRM-HTTPS, **guacd on 4822** (it is *guacd*, not pam-server, that then reaches RDP on 3389), PostgreSQL to `postgres` targets — **egress** from the server, not listeners. See [PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md). |
 
