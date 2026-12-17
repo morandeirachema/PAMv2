@@ -371,6 +371,9 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_DB_ADDR` | | `off` | PostgreSQL session-proxy bind, e.g. `:5433`; `off` disables it. |
 | `PAM_MSSQL_ADDR` | | `off` | **SQL Server (TDS) session-proxy bind**, e.g. `:1433`; `off` disables it. Shares every database knob below — `PAM_REQUIRE_DB_CLIENT_TLS`, `PAM_DB_UPSTREAM_CA`/`_TLS_VERIFY`, command control, step-up, recording. |
 | `PAM_MYSQL_ADDR` | | `off` | **MySQL session-gateway bind** (PAMv2's Phase 29), e.g. `:3306`; `off` disables it. TLS only: needs `PAM_TLS_CERT/KEY`. Shares every database knob with the other two. See [MySQL](#database-targets-mysql) |
+| `PAM_WEB_ADDR` | | `off` | **Web session listener** (PAMv2's Phase 30), e.g. `:8444`; https only, needs `PAM_TLS_CERT/KEY` and `PAM_WEB_PUBLIC_URL`. See [Web targets](#web-targets-self-hosted-consoles) |
+| `PAM_WEB_PUBLIC_URL` | | (none) | The https address browsers reach the web session listener at (`https://host:port`); the links the portal opens point there |
+| `PAM_WEB_UPSTREAM_CA` / `PAM_WEB_UPSTREAM_TLS_VERIFY` | | (trust any, warned) | Verify the consoles' certificates against a CA bundle, or the system's roots |
 | `PAM_DB_UPSTREAM_CA` | | (trust-any + warn) | PEM CA bundle to VERIFY the upstream PostgreSQL server certificate (fail-closed upstream TLS on the credential-bearing leg). |
 | `PAM_DB_UPSTREAM_TLS_VERIFY` | | `false` | Verify the upstream PostgreSQL certificate against the system roots (alternative to `PAM_DB_UPSTREAM_CA`). |
 | `PAM_REQUIRE_DB_CLIENT_TLS` | | `false` | Refuse to start the DB proxy without operator-leg TLS (so the PAM key is never sent to it in cleartext). |
@@ -546,6 +549,8 @@ flowchart LR
     pg --> t2["postgres"]
     ms --> t3["mssql"]
     my --> t6["mysql"]
+    op -- "browser" --> wb["Web session listener<br/>PAM_WEB_ADDR"]
+    wb --> t7["web"]
     web -- "desktop viewer,<br/>through guacd" --> t4["rdp · vnc"]
     web -- "one operation at a time,<br/>never a session" --> t5["kubernetes"]
 ```
@@ -558,6 +563,7 @@ flowchart LR
 | `postgres` | the PostgreSQL proxy | `PAM_DB_ADDR` | [PostgreSQL](#database-targets-postgresql) |
 | `mssql` | the SQL Server proxy | `PAM_MSSQL_ADDR` | [SQL Server](#database-targets-sql-server) |
 | `mysql` | the MySQL gateway | `PAM_MYSQL_ADDR`, and `PAM_TLS_CERT/KEY` | [MySQL](#database-targets-mysql) |
+| `web` | the web session listener, from the portal's option 7 | `PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, and `PAM_TLS_CERT/KEY` | [Web targets](#web-targets-self-hosted-consoles) |
 | `telnet` | the SSH proxy | `PAM_TELNET_ENABLED=true` | [Telnet](#telnet-targets-and-startup-scenarios) |
 | `kubernetes` | the API, one operation at a time | nothing; the credential is a service-account token | [Kubernetes](#kubernetes-clusters) |
 
@@ -985,6 +991,63 @@ mysql --protocol=TCP -h pam.example -P 3306 -u 'app@my-01' --password="$PAM_TOKE
   the FIPS build. MariaDB, Percona, MySQL 5.7 and managed services (RDS, Cloud SQL, Azure) have
   not been run: treat the first deployment with one of them as a pilot. A per-session account
   made and dropped, as PostgreSQL's zero standing privilege does, is not offered for MySQL.
+
+### Web targets (self-hosted consoles)
+
+(PAMv2's Phase 30.) A self-hosted web admin console (Gitea, Grafana, a router's or a
+hypervisor's management page) is reached through PAMv2 instead of by revealing its
+password: PAMv2 makes the console's login with the vaulted secret and proxies the session
+under its own origin, and the person never sees the password.
+
+```bash
+PAM_WEB_ADDR=:8444                               # the web session listener; off by default
+PAM_WEB_PUBLIC_URL=https://pam.example:8444      # where browsers reach it
+PAM_TLS_CERT=/etc/pam/tls.crt                    # required: it serves https only
+PAM_TLS_KEY=/etc/pam/tls.key
+PAM_WEB_UPSTREAM_CA=/etc/pam/consoles-ca.pem     # verifies the consoles (or _TLS_VERIFY=true for system roots)
+```
+
+Create the target with `protocol: "web"`, the console's host and https port, and
+`web_login`, how its login is made:
+
+| `web_login` | The login |
+|---|---|
+| `form:<path>:<user field>:<password field>` | A form, read server-side once per session: the page at `<path>` is fetched, the form holding the password field is filled with its hidden fields (a CSRF token among them) and sent to the console, never elsewhere. Gitea: `form:/user/login:user_name:password` |
+| `basic` | HTTP basic authentication, added to every request |
+| `header:<name>` | The secret as one header's value on every request (an API token) |
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets \
+  -d '{"name":"gitea","host":"gitea.corp.example","port":443,"os_type":"linux","protocol":"web","web_login":"form:/user/login:user_name:password"}'
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials -d '{"target_id":7,"username":"admin","secret":"…"}'
+```
+
+A person opens it from the portal (*Work with Targets*, option **7**), which asks
+`POST /api/web-token` for a link and opens it in a new tab:
+
+- **The link** is for that one target, lives sixty seconds and opens one session. The API
+  and every other door refuse its token; the web session listener spends it.
+- **The same admission as any session**: grants, groups, approvals, restrictions, time
+  frames, a typed justification where the target asks for one, a second factor where the
+  session needs one.
+- **The browser holds PAMv2's cookie and nothing else.** The console's cookies stay in the
+  session, on PAMv2's side; a redirect that names the console is made relative, so the browser
+  stays on PAMv2's origin.
+- **Every request is in the session's recording** (method, path, status, bytes), and a
+  request that changes something, or opens a page, is `web.request` in the trail before it is
+  passed on. The command rules (`PAM_COMMAND_DENY_FILE`, `PAM_COMMAND_ALLOW_FILE`) and the
+  restriction rules (kind `web`) read each request as `METHOD /path?query`: `^DELETE ` or
+  `^POST /admin/` refuse those; a refused request never reaches the console.
+- **Watched and ended** as every session: it is in the live list, a supervisor ends it, the
+  idle clock and its deadline end it, and its recording is sealed and chained.
+- **What it does not do**: WebSockets are not passed on (a console's live view that needs one
+  will not update); SaaS consoles are not in this phase (they need accounts this repository
+  does not have); what a page shows is not recorded as video, the record is the requests.
+- **Agents** have no web session: they keep `http_call`, one request under a target's allow
+  list.
+- **What it has been run against**: CI runs Gitea over https in front of the image and drives
+  a session with a real Chrome. Other consoles have not been run: try yours on a non-production
+  PAMv2 first, a login form that needs script to submit it in particular.
 
 ### Telnet targets and startup scenarios
 
@@ -6951,6 +7014,7 @@ entitlement.
 | Date | Change |
 |---|---|
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-17 | PAMv2's Phase 30: *Web targets (self-hosted consoles)*, the web session listener (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, `PAM_WEB_UPSTREAM_CA`), `web_login`, what a session records and refuses; `web` in the table of protocols. |
 | 2026-12-17 | The four findings the review left open, fixed: a key file reached through a link into `/proc`, `/sys` or `/dev` is not read; a notice address holds no query string; a SCIM key for groups leaves a person a live sign-in makes privileged; PKCS#11 replicas make one key and reopen a dropped session. |
 | 2026-12-16 | The review of Phases 23 to 29: checkpoints (the newest is the highest row, a cut needs a verified anchor, the restore procedure, the trust anchor), the key scan (a vaulted key is managed on its own account, a foreign authority's line is reported, closed homes), MySQL (the commands that pass, `KILL`, the rotation's quoting and errors, the agents' read-only), SCIM PATCH paths, a delegate's own groups, the agents' console in `pam-server`, a Transit key that can leave Vault, a dead receiver. |
 | 2026-12-16 | PAMv2's Phase 29: *Database targets (MySQL)*, the gateway (`PAM_MYSQL_ADDR`), what it records and refuses, rotation and verification of a MySQL account, and what it has been run against; `mysql` in the table of protocols. |

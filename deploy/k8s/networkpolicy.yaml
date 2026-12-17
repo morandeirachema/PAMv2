@@ -40,6 +40,8 @@ spec:
         # - protocol: TCP
         #   port: 3306   # MySQL session gateway (PAM_MYSQL_ADDR)
         # - protocol: TCP
+        #   port: 8444   # web session listener (PAM_WEB_ADDR)
+        # - protocol: TCP
         #   port: 8081   # the agent broker in this process (PAM_POLICY_FILE)
   egress:
     # DNS resolution.

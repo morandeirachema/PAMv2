@@ -378,7 +378,7 @@ existing chokepoint architecture, and they map to candidate future phases.
 | ~~**Privileged threat analytics**~~ **✅ shipped** — behavioural risk scoring + automated response | CyberArk PTA, Wallix | `internal/analytics` scores the audit trail into explainable per-actor risk (`GET /api/analytics/risk`); a worker alerts on and can auto-kill a critical actor's sessions |
 | **Connector / plugin breadth** — network devices (Cisco/Juniper/F5/Palo Alto), database accounts, cloud IAM, VMware/SAP/mainframe | CyberArk's core moat | SSH (incl. network devices) / WinRM / PostgreSQL / ssh_key rotation — **needs real devices/DBs** to extend honestly |
 | ~~**Cloud CIEM (identity blast-radius)**~~ **✅ engine shipped** — effective-permission analysis + escalation-path detection | CyberArk, Wallix, Sonrai/Wiz | `internal/blast` is a real **AWS IAM effective-permission evaluator** + blast-radius traversal, toxic-combination findings and remediation-as-code over a normalized identity graph (`POST /api/blast/analyze`). The **engine** is complete and tested; only **live cloud ingestion** (boto3/Okta/GitHub) needs an account and stays external. (Short-lived cloud-credential *brokering* — the CIEM-lite mint path — remains the cloud-account-bound part) |
-| **Web / SaaS session proxying** — record + inject into web admin consoles | CyberArk Secure Web Sessions, Wallix | SSH/WinRM/RDP only (the heaviest lift; **needs a browser + SaaS console**) |
+| **Web / SaaS session proxying** — record + inject into web admin consoles — **self-hosted consoles ✅ shipped** (PAMv2's Phase 30: the login injected, every request recorded; SaaS consoles still need accounts) | CyberArk Secure Web Sessions, Wallix | SSH/WinRM/RDP only (the heaviest lift; **needs a browser + SaaS console**) |
 
 Three of the five Tier-3 gaps are closed (Zero Standing Privilege, threat
 analytics, and the cloud-CIEM blast-radius **engine**); connector breadth (of which MySQL
@@ -876,10 +876,10 @@ rows of Tiers 8–10 above, one each (Tier 15 is struck whole), and Phase 23 the
 16, Phase 24 ran three proofs on real software in CI, Phase 25 exports the trail's
 signed head on a schedule, Phase 26 sends a signed notice when a secret rotates, and Phase 27
 keeps the SSH authority's key in an HSM or in Vault, Phase 28 finds the SSH keys standing
-on targets (Tier 4), and [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sessions
-(Tier 3's connector breadth). [Phases 30 to 35](../ROADMAP.md#after-phase-29) are planned: web
-sessions to self-hosted consoles (Tier 3's web session proxying, without SaaS), Kubernetes exec
-sessions, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per
+on targets (Tier 4), [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sessions
+(Tier 3's connector breadth), and [Phase 30](../ROADMAP.md#after-phase-29) web sessions to
+self-hosted consoles (Tier 3's web session proxying, without SaaS). Phases 31 to 35 are planned:
+Kubernetes exec sessions, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per
 session, and a standing key removed on a finding. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is

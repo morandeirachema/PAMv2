@@ -832,6 +832,16 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 30: web sessions to self-hosted consoles
+
+- **Nothing listens until you set `PAM_WEB_ADDR`**, and then only with `PAM_TLS_CERT/KEY` and
+  `PAM_WEB_PUBLIC_URL`. Migration 0102 adds `targets.web_login`.
+- **The images expose 8444**; the Kubernetes network policy and the Helm values carry it
+  commented out, as they do the database gateways.
+- **A target's protocol may be `web`** now: an inventory export lists it, and a consumer that
+  reads protocols from it should expect it.
+- **Restriction rules** take a new kind, `web`.
+
 ## The four open findings, fixed (2026-12-17)
 
 - **A rotation notice address with a query string is refused**, at subscription and before

@@ -7,7 +7,7 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 29 of 35 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
+**Phase 30 of 35 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1, and Phases 23 to 29, with the fixes of their review, as release v0.4.0, fixed in
 v0.4.1. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
@@ -21,8 +21,8 @@ proofs on real software in CI, two of which found a defect, Phase 25 exports the
 trail's signed head on a schedule and checks the trail against it, Phase 26 sends a signed
 notice when a secret rotates, Phase 27 keeps the SSH certificate authority's key in an HSM
 or in Vault, Phase 28 finds the SSH keys standing on targets, and Phase 29 brokers MySQL
-sessions (2026-12-16). Phases 30 to 35 are planned (2026-12-17): web sessions to self-hosted
-consoles, Kubernetes exec sessions for people, evidence on write-once storage, just-in-time
+sessions (2026-12-16), and Phase 30 web sessions to self-hosted consoles (2026-12-17). Phases
+31 to 35 are planned (2026-12-17): Kubernetes exec sessions for people, evidence on write-once storage, just-in-time
 directory groups, MySQL accounts made per session, and a standing key removed on a finding.
 
 | What you can rely on | What is not there yet |
@@ -34,7 +34,7 @@ directory groups, MySQL accounts made per session, and a standing key removed on
 | One tag releases PAMv2, signed and attested: v0.4.1, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15), and a real SQL Server driver through the gateway, the browser extension in a real Chrome and External Secrets Operator on a real cluster (Phase 24) | |
-| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, MySQL, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets | Web sessions, Kubernetes exec sessions, write-once evidence, just-in-time directory groups, per-session MySQL accounts, key removal (Phases 30 to 35) |
+| Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, MySQL, web consoles, WinRM and Kubernetes operations; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets | Kubernetes exec sessions, write-once evidence, just-in-time directory groups, per-session MySQL accounts, key removal (Phases 31 to 35) |
 | Each program does everything it did before the merge | |
 | One package for each job: only the agent broker's four layers share a name with the server's | |
 | One name per person, whichever door they sign in through: one second factor, one set of grants | |
@@ -86,7 +86,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 27 | **An SSH CA key that never leaves its HSM.** The certificate authority signs through PKCS#11 or Vault | ✅ Shipped |
 | 28 | **Standing SSH keys, found.** The keys on targets that the vault does not manage, as findings | ✅ Shipped |
 | 29 | **MySQL sessions.** A MySQL gateway for people and `db_query` for agents | ✅ Shipped |
-| 30 | **Web sessions to self-hosted consoles.** A web admin console through PAMv2, its login injected, every request on record | Planned |
+| 30 | **Web sessions to self-hosted consoles.** A web admin console through PAMv2, its login injected, every request on record | ✅ Shipped |
 | 31 | **Kubernetes exec sessions for people.** A shell in a pod with a token made for the session | Planned |
 | 32 | **Evidence on write-once storage.** Checkpoints, archives and recordings in a bucket with Object Lock | Planned |
 | 33 | **Just-in-time directory groups.** A person in a directory group for an approved window | Planned |
