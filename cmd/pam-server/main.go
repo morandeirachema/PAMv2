@@ -49,7 +49,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditfwd"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/banner"
-	"github.com/morandeirachema/pamv2/internal/checkpoint"
 	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/config"
@@ -81,6 +80,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"github.com/morandeirachema/pamv2/internal/vendor"
 	"github.com/morandeirachema/pamv2/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/worm"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -131,7 +131,7 @@ func main() {
 	doRewrap := flag.Bool("rewrap", false, "re-seal every agent broker vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	// The offline check of an evidence pack (GET /api/audit/export?format=pack),
 	// both programs' since PAMv2's Phase 6 and this binary's alone since Phase 7.
-	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export?format=pack) offline and exit 1 unless it verifies")
+	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export?format=pack), a file or s3://BUCKET/KEY (with PAM_EVIDENCE_S3_*), offline and exit 1 unless it verifies")
 	var vx evidence.FileArgs
 	var trust, heads evidence.ListFlag
 	flag.Var(&trust, "trust", "with -verify-export: a public key (hex) or kid you archived; repeatable or comma-separated")
@@ -140,7 +140,7 @@ func main() {
 	flag.BoolVar(&vx.AllowUnanchored, "allow-unanchored", false, "with -verify-export: accept a pack no trusted key or archived head anchors")
 	// The offline check of exported checkpoints (PAMv2's Phase 25): the files
 	// and a trusted key, and no server.
-	verifyCheckpoints := flag.String("verify-checkpoints", "", "check a checkpoint file, or a directory of them (PAM_AUDIT_CHECKPOINT_DIR), offline with -trust, and exit 1 unless they verify")
+	verifyCheckpoints := flag.String("verify-checkpoints", "", "check a checkpoint file, a directory of them (PAM_AUDIT_CHECKPOINT_DIR), or a bucket's (s3://BUCKET[/KEY], with PAM_EVIDENCE_S3_*), offline with -trust, and exit 1 unless they verify")
 	// The offline opening of an escrow export (PAMv2's Phase 20): the file
 	// and the recipient's private key, and nothing else.
 	openEscrow := flag.String("open-escrow", "", "open an escrow export offline with -key and print its secrets as JSON, then exit")
@@ -197,7 +197,7 @@ func main() {
 			fatal(err)
 		}
 	case *verifyCheckpoints != "":
-		ok, err := checkpoint.Check(*verifyCheckpoints, trust, os.Stdout)
+		ok, err := runVerifyCheckpoints(*verifyCheckpoints, trust, os.Stdout)
 		if err != nil {
 			fatal(err)
 		}
@@ -205,7 +205,7 @@ func main() {
 			os.Exit(1)
 		}
 	case *verifyExport != "":
-		vx.Trust, vx.Heads = trust, heads
+		vx.Trust, vx.Heads, vx.Read = trust, heads, evidenceReader()
 		ok, err := evidence.CheckFile(*verifyExport, vx, os.Stdout)
 		if err != nil {
 			fatal(err)
@@ -1071,6 +1071,18 @@ func run() error {
 	// agent broker alike (PAMv2's Phase 6, step 3b).
 	trailSigners := api.TrailSigners(trail, st, v)
 
+	// Evidence on write-once storage (PAMv2's Phase 32): off unless a bucket
+	// is named, and then the server does not start against one that does not
+	// say it locks. recKeeper stays a nil interface without one.
+	evidenceBucket, evidenceKeeper, err := openEvidence(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	var recKeeper recording.Keeper
+	if evidenceKeeper != nil {
+		recKeeper = evidenceKeeper
+	}
+
 	// Phase 12: overlay DB-persisted configuration onto the env-derived config
 	// before building the identity backends and policy-driven components, so
 	// stored settings take effect (identity/SSO/policy only; bootstrap/transport
@@ -1630,6 +1642,8 @@ func run() error {
 		AuditTrail:              trail,
 		AuditSigners:            trailSigners,
 		CheckpointDir:           cfg.AuditCheckpointDir,
+		Evidence:                evidenceBucket,
+		RecordingKeeper:         recKeeper,
 		RotationNotices:         rotationSender,
 		AgentBroker:             agentsHTTP,
 		BrokerAuditKey:          brokerAuditKey,
@@ -1737,8 +1751,15 @@ func run() error {
 	// Rotation notices (PAMv2's Phase 26): sent as they come due, by one
 	// replica; with no subscription there is none.
 	go handler.RunRotationNoticeWorker(ctx, 15*time.Second)
-	// Audit checkpoints (PAMv2's Phase 25): with no directory, nothing.
-	if cfg.AuditCheckpointDir != "" {
+	// Recordings the evidence bucket keeps (PAMv2's Phase 32): sent as they
+	// finish, and what cannot be sent is on record.
+	if evidenceKeeper != nil {
+		evidenceKeeper.OnFail(handler.RecordingNotKept)
+		go evidenceKeeper.Run(ctx)
+	}
+	// Audit checkpoints (PAMv2's Phase 25): with no directory and no evidence
+	// bucket that keeps them (Phase 32), nothing.
+	if cfg.AuditCheckpointDir != "" || evidenceBucket.Keeps(worm.Checkpoints) {
 		go handler.RunCheckpointWorker(ctx, api.CheckpointPolicy{Dir: cfg.AuditCheckpointDir,
 			Interval: time.Duration(cfg.AuditCheckpointIntervalMin) * time.Minute})
 	}
@@ -1870,6 +1891,7 @@ func run() error {
 			PublicKeyLogin:       cfg.ProxyPublicKeyLogin,
 			HostKey:              hostKey,
 			RecordingDir:         cfg.RecordingDir,
+			Keeper:               recKeeper,
 			Sessions:             sessions,
 			RequireApproval:      cfg.RequireApproval,
 			SessionMFA:           cfg.SessionMFA,
@@ -1956,6 +1978,7 @@ func run() error {
 	// same value, so a setting cannot reach one listener and not the other.
 	sqlProxyCfg := proxy.DBConfig{
 		RecordingDir:         cfg.RecordingDir,
+		Keeper:               recKeeper,
 		Alerter:              alerter,
 		Sessions:             sessions,
 		RequireApproval:      cfg.RequireApproval,

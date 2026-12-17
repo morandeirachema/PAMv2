@@ -524,6 +524,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 			path, sum, n := rec.finish()
 			s.audit(auditCtx, proto.name+".record", fmt.Sprintf("target:%s cred_user:%s file:%s bytes:%d sha256:%s",
 				target.Name, cred.Username, path, n, sum))
+			s.keepRecording(path, sum)
 		}()
 	}
 

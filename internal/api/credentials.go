@@ -694,7 +694,9 @@ func (s *Server) recordExecTranscript(kind, suffix string, target *store.Target,
 		s.log.Error("exec recording write", "kind", kind, "err", err)
 		return "", ""
 	}
-	return path, hashHex(stored.String())
+	sum := hashHex(stored.String())
+	s.keepRecording(path, sum)
+	return path, sum
 }
 
 // sanitizeName reduces a string to filename-safe characters (alphanumerics and

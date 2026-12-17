@@ -20,8 +20,8 @@ func TestRecordChain(t *testing.T) {
 
 	h1 := hexSHA("recording-1")
 	h2 := hexSHA("recording-2")
-	c1 := c.append(h1)
-	c2 := c.append(h2)
+	c1 := c.append("", h1)
+	c2 := c.append("", h2)
 
 	if c1 == "" || c2 == "" || c1 == c2 {
 		t.Fatalf("chain hashes should be non-empty and distinct: %q %q", c1, c2)
@@ -36,7 +36,7 @@ func TestRecordChain(t *testing.T) {
 	}
 
 	// The head persists: a new chain over the same dir continues from c2.
-	c3 := newRecordChain(dir).append(hexSHA("recording-3"))
+	c3 := newRecordChain(dir).append("", hexSHA("recording-3"))
 	c2b, _ := hex.DecodeString(c2)
 	h3b, _ := hex.DecodeString(hexSHA("recording-3"))
 	want3 := sha256.Sum256(append(append([]byte{}, c2b...), h3b...))

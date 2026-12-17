@@ -57,7 +57,10 @@ type Config struct {
 	Addr         string     // listen address, e.g. ":2222"
 	HostKey      ssh.Signer // proxy SSH host key
 	RecordingDir string     // where session recordings are written
-	DialTimeout  time.Duration
+	// Keeper sends each finished recording to the evidence bucket (PAMv2's
+	// Phase 32); nil sends none.
+	Keeper      recording.Keeper
+	DialTimeout time.Duration
 	// TelnetEnabled lets the gateway broker telnet targets (Phase 279,
 	// PAM_TELNET_ENABLED); ScenarioStepTimeout bounds each expect of a
 	// startup scenario (0 = expect.DefaultStepTimeout).
@@ -416,7 +419,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		onBreakGlass:   cfg.OnBreakGlass,
 		allowedProto:   protocolSet(cfg.AllowedProtocols),
 		winrm:          cfg.WinRMRunner,
-		chain:          newRecordChain(cfg.RecordingDir),
+		chain:          newRecordChain(cfg.RecordingDir).keeping(cfg.Keeper),
 		requireRec:     cfg.RequireRecording,
 		requireSup:     cfg.RequireSupervision,
 		portForward:    cfg.PortForward,
@@ -2388,7 +2391,7 @@ func (p *Proxy) closeSessionRecording(ctx context.Context, actor string, target 
 		return
 	}
 	path, sum, n := rec.Close()
-	chain := p.chain.append(sum)
+	chain := p.chain.append(path, sum)
 	p.auditClosing(ctx, actor, "session.record",
 		fmt.Sprintf("target:%s cred_user:%s file:%s bytes:%d sha256:%s chain:%s%s", target.Name, cred.Username, path, n, sum, chain, protocolField(proto)))
 }

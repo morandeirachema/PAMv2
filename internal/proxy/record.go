@@ -26,10 +26,15 @@ var errRecordingLimit = errors.New("proxy: session recording size limit reached"
 // recording's chain hash is SHA-256(previousChainHash || fileHash). To alter one
 // recording undetected you would have to rewrite every later chain hash too. The
 // head is persisted to a file so the chain survives restarts.
+//
+// Every recording a proxy closes passes through append, which is why the
+// evidence bucket's keeper is told of it here (PAMv2's Phase 32): one place,
+// whatever the protocol.
 type recordChain struct {
 	mu   sync.Mutex
 	path string
 	head []byte
+	keep recording.Keeper
 }
 
 // newRecordChain opens the hash chain stored under dir, loading any persisted
@@ -44,20 +49,32 @@ func newRecordChain(dir string) *recordChain {
 	return c
 }
 
+// keeping sets the keeper finished recordings are sent to (nil sends none)
+// and returns c.
+func (c *recordChain) keeping(k recording.Keeper) *recordChain {
+	c.keep = k
+	return c
+}
+
 // append advances the chain with a recording's file hash (hex) and returns the
-// new chain hash (hex).
-func (c *recordChain) append(fileSHAHex string) string {
+// new chain hash (hex). path is the recording's file, which the keeper, when
+// there is one, sends to the evidence bucket once it is chained.
+func (c *recordChain) append(path, fileSHAHex string) string {
 	fh, err := hex.DecodeString(fileSHAHex)
 	if err != nil {
 		return ""
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	sum := sha256.Sum256(append(append([]byte{}, c.head...), fh...))
 	c.head = sum[:]
 	_ = os.MkdirAll(filepath.Dir(c.path), 0o700)
 	_ = os.WriteFile(c.path, []byte(hex.EncodeToString(c.head)), 0o600)
-	return hex.EncodeToString(c.head)
+	head := hex.EncodeToString(c.head)
+	c.mu.Unlock()
+	if c.keep != nil && path != "" {
+		c.keep.Keep(path, fileSHAHex)
+	}
+	return head
 }
 
 // Recording writes a session's terminal output in asciicast v2 format while

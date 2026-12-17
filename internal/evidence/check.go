@@ -33,30 +33,44 @@ func (l *ListFlag) Set(v string) error {
 
 // FileArgs are the check's inputs: the keys or kids the operator trusts, the
 // heads they archived (GET /api/audit/head), the pack of the period before,
-// and whether a pack nothing anchors may pass.
+// and whether a pack nothing anchors may pass. Read reads the pack, the heads
+// and the previous pack by the names given; nil reads files (PAMv2's Phase 32
+// reads an evidence bucket's objects with it too).
 type FileArgs struct {
 	Trust, Heads    []string
 	Previous        string
 	AllowUnanchored bool
+	Read            func(path string) ([]byte, error)
+}
+
+func (a FileArgs) read(path string) ([]byte, error) {
+	if a.Read != nil {
+		return a.Read(path)
+	}
+	return os.ReadFile(path) // #nosec G304 -- the operator names the file to check
 }
 
 // CheckFile verifies the pack at path and writes the report to out; it reports
 // whether the pack verified. An error is a file that could not be read.
 func CheckFile(path string, a FileArgs, out io.Writer) (bool, error) {
-	file, err := os.ReadFile(path) // #nosec G304 -- the operator names the file to check
+	file, err := a.read(path)
 	if err != nil {
 		return false, err
 	}
 	opt := Options{Trust: a.Trust, AllowUnanchored: a.AllowUnanchored}
 	for _, h := range a.Heads {
-		head, err := ReadHead(h)
+		raw, err := a.read(h)
+		if err != nil {
+			return false, fmt.Errorf("-head %s: %w", h, err)
+		}
+		head, err := ParseHead(raw)
 		if err != nil {
 			return false, fmt.Errorf("-head %s: %w", h, err)
 		}
 		opt.Heads = append(opt.Heads, head)
 	}
 	if a.Previous != "" {
-		if opt.Previous, err = os.ReadFile(a.Previous); err != nil {
+		if opt.Previous, err = a.read(a.Previous); err != nil {
 			return false, fmt.Errorf("-previous: %w", err)
 		}
 	}
@@ -105,6 +119,11 @@ func ReadHead(path string) (auditchain.SignedHead, error) {
 	if err != nil {
 		return auditchain.SignedHead{}, err
 	}
+	return ParseHead(raw)
+}
+
+// ParseHead is ReadHead of the bytes.
+func ParseHead(raw []byte) (auditchain.SignedHead, error) {
 	var wrapped struct {
 		Head *auditchain.SignedHead `json:"head"`
 	}

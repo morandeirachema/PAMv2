@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/morandeirachema/pamv2/internal/worm"
 )
 
 // errArchiveExists guards the write-once property: an archive file for a given
@@ -60,6 +62,30 @@ func writeArchiveFile(dir, name string, data []byte) (string, string, error) {
 	sum := sha256.Sum256(data)
 	return path, hex.EncodeToString(sum[:]), nil
 }
+
+// writeArchive writes one file of the archive where the archive is kept: the
+// evidence bucket when it keeps the archive (PAMv2's Phase 32), written once
+// and locked in compliance mode until its retention date, and dir when one is
+// set, as writeArchiveFile does. It returns the SHA-256 of the bytes. A place
+// that fails fails the archive, and the caller prunes nothing behind it.
+func (s *Server) writeArchive(ctx context.Context, dir, name string, data []byte) (string, error) {
+	if s.evidence.Keeps(worm.Archive) {
+		if err := s.evidence.Put(ctx, s.evidence.KeyOf(worm.Archive, name), data); err != nil {
+			return "", err
+		}
+	}
+	if dir != "" {
+		if _, _, err := writeArchiveFile(dir, name, data); err != nil {
+			return "", err
+		}
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// archived reports whether retention has an archive to write to: a
+// directory, or the evidence bucket keeping the archive.
+func (s *Server) archived(dir string) bool { return dir != "" || s.evidence.Keeps(worm.Archive) }
 
 // archiveAuditBefore exports every audit event older than cutoff as JSON Lines
 // into the archive directory and audits the export with its digest. It returns
@@ -102,7 +128,7 @@ func (s *Server) archiveAuditBefore(ctx context.Context, dir string, cutoff time
 		buf = append(buf, '\n')
 	}
 	name := fmt.Sprintf("audit-before-%s.jsonl", cutoff.UTC().Format("20060102T150405Z"))
-	path, digest, err := writeArchiveFile(dir, name, buf)
+	digest, err := s.writeArchive(ctx, dir, name, buf)
 	if err != nil {
 		return 0, err
 	}
@@ -116,8 +142,8 @@ func (s *Server) archiveAuditBefore(ctx context.Context, dir string, cutoff time
 	// in the system attests to, which could then be swapped or truncated
 	// undetectably, and the lost marker would silently widen the next window.
 	if aerr := s.auditAs(ctx, actorFrom(ctx), "audit.archived", fmt.Sprintf("file:%s count:%d sha256:%s older_than:%s",
-		filepath.Base(path), len(events), digest, cutoff.UTC().Format(time.RFC3339))); aerr != nil {
-		return 0, fmt.Errorf("archive written to %s but its digest could not be audited, so the rows must not be pruned: %w", path, aerr)
+		name, len(events), digest, cutoff.UTC().Format(time.RFC3339))); aerr != nil {
+		return 0, fmt.Errorf("archive %s written but its digest could not be audited, so the rows must not be pruned: %w", name, aerr)
 	}
 	return len(events), nil
 }
@@ -220,7 +246,12 @@ func sameFileContents(a, b string) (bool, error) {
 }
 
 // archiveRecordingsBefore moves every recording older than cutoff into the
-// archive directory, returning how many were archived.
+// archive directory, returning how many were archived. With an evidence
+// bucket that keeps recordings or the archive (PAMv2's Phase 32), each is
+// first in the bucket under recordings/<name> (already, when it was sent as
+// its session ended; otherwise sent now), and only then moved to dir, or,
+// with no directory, removed: the local copy goes only once the bucket holds
+// the same bytes.
 //
 // It continues past a failing file and returns the accumulated errors, rather
 // than stopping at the first one. Both halves matter: returning an error keeps
@@ -248,6 +279,22 @@ func (s *Server) archiveRecordingsBefore(ctx context.Context, dir string, cutoff
 		info, err := e.Info()
 		if err != nil || !info.ModTime().Before(cutoff) {
 			continue
+		}
+		if s.evidence.Keeps(worm.Recordings) || s.evidence.Keeps(worm.Archive) {
+			src := filepath.Join(s.recordingDir, e.Name())
+			if perr := s.evidence.PutFile(ctx, s.evidence.KeyOf(worm.Recordings, e.Name()), src, ""); perr != nil {
+				s.log.Error("recording archive failed: not in the evidence bucket", "file", e.Name(), "err", perr)
+				failures = append(failures, fmt.Errorf("%s: %w", e.Name(), perr))
+				continue
+			}
+			if dir == "" {
+				if rerr := os.Remove(src); rerr != nil {
+					failures = append(failures, fmt.Errorf("%s: %w", e.Name(), rerr))
+					continue
+				}
+				moved++
+				continue
+			}
 		}
 		if aerr := archiveRecording(s.recordingDir, dir, e.Name()); aerr != nil {
 			s.log.Error("recording archive failed", "file", e.Name(), "err", aerr)

@@ -124,6 +124,9 @@ type MSSQLConfig struct {
 	StepUpGuard *cmdguard.Guard
 	StepUp      *session.StepUp
 	StepUpTTL   time.Duration
+	// Keeper sends each finished recording to the evidence bucket (PAMv2's
+	// Phase 32); nil sends none.
+	Keeper recording.Keeper
 }
 
 // MSSQLProxy brokers SQL Server sessions with just-in-time credential injection.
@@ -201,7 +204,7 @@ func NewMSSQL(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg MSSQL
 		guard:        cfg.CommandGuard,
 		allowGuard:   cfg.CommandAllowGuard,
 		live:         cfg.Live,
-		chain:        newRecordChain(cfg.RecordingDir),
+		chain:        newRecordChain(cfg.RecordingDir).keeping(cfg.Keeper),
 		authLimiter:  ratelimit.New(cfg.AuthRatePerMin),
 		upstreamTLS:  cfg.UpstreamTLS,
 		maxRecBytes:  cfg.MaxRecordingBytes,
@@ -438,7 +441,7 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	defer func() {
 		if rec != nil {
 			path, sum, n := rec.Close()
-			chainHash := m.chain.append(sum)
+			chainHash := m.chain.append(path, sum)
 			m.auditClosing(ctx, actor, "session.record",
 				fmt.Sprintf("proto:mssql target:%s file:%s sha256:%s bytes:%d chain:%s", target.Name, filepath.Base(path), sum, n, chainHash))
 		}

@@ -18,6 +18,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/store"
 
 	"github.com/morandeirachema/pamv2/internal/maint"
+	"github.com/morandeirachema/pamv2/internal/worm"
 )
 
 // RetentionPolicy configures the retention worker. Days <= 0 disables that
@@ -38,14 +39,32 @@ type RetentionPolicy struct {
 // enabled reports whether either dimension will prune anything.
 func (p RetentionPolicy) enabled() bool { return p.RecordingDays > 0 || p.AuditDays > 0 }
 
-// RunRetentionWorker prunes aged recordings and audit rows every interval until
-// ctx is cancelled. It is a no-op when nothing is configured to prune.
+// RunRetentionWorker prunes aged recordings and audit rows when it starts and
+// then every interval until ctx is cancelled. It is a no-op when nothing is
+// configured to prune.
+//
+// The pass at start is PAMv2's Phase 32: until then the first pass came one
+// interval after the start, so a server restarted more often than its
+// interval (a daily rollout, and the default interval is a day) never pruned,
+// and never archived, at all.
 func (s *Server) RunRetentionWorker(ctx context.Context, interval time.Duration, p RetentionPolicy) {
 	if !p.enabled() || interval <= 0 {
 		return
 	}
 	s.log.Info("retention worker started",
 		"interval", interval.String(), "recording_days", p.RecordingDays, "audit_days", p.AuditDays, "audit_chained", p.AuditChained)
+	pass := func() {
+		ran, err := s.store.WithLeaderLock(systemContext(ctx), retentionLockKey, func(c context.Context) error {
+			s.retentionPass(c, time.Now(), p)
+			return nil
+		})
+		if err != nil {
+			s.log.Warn("retention lock unavailable; skipping pass", "err", err)
+		} else if !ran {
+			s.log.Debug("retention pass skipped (another replica is leader)")
+		}
+	}
+	pass()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -53,15 +72,7 @@ func (s *Server) RunRetentionWorker(ctx context.Context, interval time.Duration,
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			ran, err := s.store.WithLeaderLock(systemContext(ctx), retentionLockKey, func(c context.Context) error {
-				s.retentionPass(c, time.Now(), p)
-				return nil
-			})
-			if err != nil {
-				s.log.Warn("retention lock unavailable; skipping pass", "err", err)
-			} else if !ran {
-				s.log.Debug("retention pass skipped (another replica is leader)")
-			}
+			pass()
 		}
 	}
 }
@@ -70,11 +81,14 @@ func (s *Server) RunRetentionWorker(ctx context.Context, interval time.Duration,
 // now. It audits the count removed in each dimension; a failure in one dimension
 // is logged and does not stop the other.
 func (s *Server) retentionPass(ctx context.Context, now time.Time, p RetentionPolicy) {
+	archives := s.archived(p.ArchiveDir) // a directory, or the evidence bucket (PAMv2's Phase 32)
 	if p.RecordingDays > 0 && s.recordingDir != "" {
 		cutoff := now.AddDate(0, 0, -p.RecordingDays)
 		// With an archive configured, aged recordings are MOVED there rather
 		// than deleted — and a failed move means nothing is pruned this pass.
-		if p.ArchiveDir != "" {
+		// With an evidence bucket that keeps recordings, a local recording
+		// goes only once the bucket holds it.
+		if archives || s.evidence.Keeps(worm.Recordings) {
 			moved, err := s.archiveRecordingsBefore(ctx, p.ArchiveDir, cutoff)
 			if err != nil {
 				s.log.Error("recording retention: archive failed; NOT pruning (evidence is kept)", "archived", moved, "err", err)
@@ -97,21 +111,21 @@ func (s *Server) retentionPass(ctx context.Context, now time.Time, p RetentionPo
 	// Archive first, whether or not the prune can follow: with the HMAC chain on
 	// the delete must stay a manual re-anchor, but the operator should still get
 	// the scheduled WORM export rather than nothing.
-	if p.ArchiveDir != "" {
+	if archives {
 		n, err := s.archiveAuditBefore(ctx, p.ArchiveDir, cutoff)
 		if err != nil {
 			s.log.Error("audit retention: archive failed; NOT pruning (the trail is kept)", "err", err)
 			return
 		}
-		s.log.Info("audit archived before pruning", "count", n, "dir", p.ArchiveDir)
+		s.log.Info("audit archived before pruning", "count", n, "dir", p.ArchiveDir, "bucket", s.archiveBucket())
 	}
 
 	if p.AuditChained {
 		// The chained trail is cut behind a signed anchor (PAMv2's Phase 17),
-		// and only after its rows are archived: without an archive directory
-		// nothing is deleted, as before.
-		if p.ArchiveDir == "" || s.trail == nil {
-			s.log.Warn("audit retention skipped: the trail is chained, and is cut only behind an archive; set PAM_RETENTION_ARCHIVE_DIR")
+		// and only after its rows are archived: without an archive, in a
+		// directory or the evidence bucket, nothing is deleted, as before.
+		if !archives || s.trail == nil {
+			s.log.Warn("audit retention skipped: the trail is chained, and is cut only behind an archive; set PAM_RETENTION_ARCHIVE_DIR, or keep the archive in PAM_EVIDENCE_S3_BUCKET")
 			return
 		}
 		cut, err := s.cutTrail(ctx, p.ArchiveDir, cutoff)
@@ -120,7 +134,7 @@ func (s *Server) retentionPass(ctx context.Context, now time.Time, p RetentionPo
 			return
 		}
 		if cut > 0 {
-			s.log.Info("audit trail cut behind a signed anchor", "rows", cut, "dir", p.ArchiveDir)
+			s.log.Info("audit trail cut behind a signed anchor", "rows", cut, "dir", p.ArchiveDir, "bucket", s.archiveBucket())
 		}
 		return
 	}
@@ -132,6 +146,14 @@ func (s *Server) retentionPass(ctx context.Context, now time.Time, p RetentionPo
 	if removed > 0 {
 		s.audit(ctx, "audit.pruned", fmt.Sprintf("count:%d older_than_days:%d", removed, p.AuditDays))
 	}
+}
+
+// archiveBucket names the bucket the archive is kept in, "" for none.
+func (s *Server) archiveBucket() string {
+	if !s.evidence.Keeps(worm.Archive) {
+		return ""
+	}
+	return s.evidence.String()
 }
 
 // cutTrail cuts the one trail behind a signed anchor (PAMv2's Phase 17): the
@@ -194,14 +216,14 @@ func (s *Server) cutTrail(ctx context.Context, dir string, cutoff time.Time) (in
 	}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
 	packName := fmt.Sprintf("audit-cut-%d-%s.pack.json", through, stamp)
-	if _, _, err := writeArchiveFile(dir, packName, pack); err != nil {
+	if _, err := s.writeArchive(ctx, dir, packName, pack); err != nil {
 		return 0, err
 	}
 	headJSON, err := json.Marshal(anchor)
 	if err != nil {
 		return 0, err
 	}
-	if _, _, err := writeArchiveFile(dir, fmt.Sprintf("audit-cut-%d-%s.head.json", through, stamp), headJSON); err != nil {
+	if _, err := s.writeArchive(ctx, dir, fmt.Sprintf("audit-cut-%d-%s.head.json", through, stamp), headJSON); err != nil {
 		return 0, err
 	}
 	// The cut is on the record, naming the anchor, before anything goes.

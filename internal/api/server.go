@@ -47,6 +47,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"github.com/morandeirachema/pamv2/internal/vendor"
 	"github.com/morandeirachema/pamv2/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/worm"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -463,6 +464,15 @@ type Options struct {
 	// also says whether the trail still reaches the newest checkpoint there.
 	// The export itself is RunCheckpointWorker's.
 	CheckpointDir string
+	// Evidence is the bucket with Object Lock the server's evidence is kept
+	// in (PAMv2's Phase 32, PAM_EVIDENCE_S3_*): the checkpoints, the archive
+	// retention writes, and the recordings, each when it Keeps that kind.
+	// nil keeps nothing there, as before.
+	Evidence *worm.Bucket
+	// RecordingKeeper sends each recording the REST side makes (a command's
+	// transcript, a graphical session) to the bucket when it is finished; nil
+	// sends none.
+	RecordingKeeper recording.Keeper
 	// DoubleLockMinLength raises the minimum DoubleLock password length above the
 	// built-in floor (PAM_DOUBLELOCK_MIN_LENGTH). 0 uses the floor.
 	DoubleLockMinLength int
@@ -721,6 +731,9 @@ type Server struct {
 	signers *auditchain.Signers
 	// checkpointDir is Options.CheckpointDir.
 	checkpointDir string
+	// evidence and recKeeper are Options.Evidence and Options.RecordingKeeper.
+	evidence  *worm.Bucket
+	recKeeper recording.Keeper
 	// rotationSender is Options.RotationNotices, never nil.
 	rotationSender *rotationnotice.Sender
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
@@ -1050,6 +1063,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		s.auditChain = chain.WithRotation(opts.BrokerAuditSignPrevKeys...)
 	}
 	s.checkpointDir = opts.CheckpointDir
+	s.evidence, s.recKeeper = opts.Evidence, opts.RecordingKeeper
 	if s.rotationSender = opts.RotationNotices; s.rotationSender == nil {
 		s.rotationSender = rotationnotice.NewSender(nil, nil, rotationNoticeTimeout)
 	}

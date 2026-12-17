@@ -49,6 +49,16 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"ssh ca transit without a key", map[string]string{"PAM_SSH_CA_PROVIDER": "vault-transit", "PAM_SSH_CA_TRANSIT_ADDR": "https://vault:8200", "PAM_SSH_CA_TRANSIT_TOKEN": "t"}, "PAM_SSH_CA_PROVIDER=vault-transit needs PAM_SSH_CA_TRANSIT_KEY"},
 		{"ssh ca key file beside a provider", map[string]string{"PAM_SSH_CA_PROVIDER": "pkcs11", "PAM_SSH_CA_PKCS11_MODULE": "/lib/softhsm.so", "PAM_SSH_CA_KEY": "/data/ca"}, "PAM_SSH_CA_KEY is the local provider's key file"},
 		{"ssh ca provider cert ttl", map[string]string{"PAM_SSH_CA_PROVIDER": "vault-transit", "PAM_SSH_CA_TRANSIT_ADDR": "https://vault:8200", "PAM_SSH_CA_TRANSIT_TOKEN": "t", "PAM_SSH_CA_TRANSIT_KEY": "k", "PAM_SSH_CERT_TTL_MIN": "0"}, "PAM_SSH_CERT_TTL_MIN must be >= 1"},
+		// PAMv2's Phase 32: the evidence bucket, off unless named.
+		{"an evidence setting with no bucket", map[string]string{"PAM_EVIDENCE_S3_ENDPOINT": "https://minio:9000"}, "PAM_EVIDENCE_S3_ENDPOINT needs PAM_EVIDENCE_S3_BUCKET"},
+		{"evidence retention with no bucket", map[string]string{"PAM_EVIDENCE_S3_RETAIN_DAYS": "30"}, "PAM_EVIDENCE_S3_RETAIN_DAYS needs PAM_EVIDENCE_S3_BUCKET"},
+		{"an evidence bucket with no retention", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence"}, "PAM_EVIDENCE_S3_RETAIN_DAYS must be between 1 and 36500"},
+		{"an evidence kind unknown", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_STORE": "checkpoints,videos"}, "PAM_EVIDENCE_S3_STORE"},
+		{"one evidence key of two", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ACCESS_KEY": "AKIA"}, "the access key and the secret key are set together"},
+		{"an evidence endpoint with a path", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ENDPOINT": "https://minio:9000/pam"}, "PAM_EVIDENCE_S3_*: endpoint"},
+		{"checkpoints in the bucket, interval", map[string]string{"PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN": "0"}, "PAM_AUDIT_CHECKPOINT_INTERVAL_MIN"},
+		{"an evidence bucket on AWS, air-gapped", map[string]string{"PAM_OT_AIRGAP": "true", "PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30"}, "PAM_EVIDENCE_S3_BUCKET with no PAM_EVIDENCE_S3_ENDPOINT is AWS S3"},
+		{"an evidence endpoint not allowed, air-gapped", map[string]string{"PAM_OT_AIRGAP": "true", "PAM_EVIDENCE_S3_BUCKET": "pam-evidence", "PAM_EVIDENCE_S3_RETAIN_DAYS": "30", "PAM_EVIDENCE_S3_ENDPOINT": "https://minio.ot.local"}, "add PAM_EVIDENCE_S3_ENDPOINT to PAM_OT_AIRGAP_ALLOW"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -101,10 +111,21 @@ func TestLoadAcceptsRichValidConfig(t *testing.T) {
 		"PAM_AUDIT_FORWARD_INTERVAL_SEC": "10",
 		"PAM_SSH_CA_KEY":                 "/data/ca",
 		"PAM_SSH_CERT_TTL_MIN":           "15",
+		"PAM_EVIDENCE_S3_BUCKET":         "pam-evidence",
+		"PAM_EVIDENCE_S3_ENDPOINT":       "http://minio:9000",
+		"PAM_EVIDENCE_S3_PREFIX":         "pam/prod",
+		"PAM_EVIDENCE_S3_ACCESS_KEY":     "pam-writer",
+		"PAM_EVIDENCE_S3_SECRET_KEY":     "pam-writer-secret-0123456789",
+		"PAM_EVIDENCE_S3_RETAIN_DAYS":    "2555",
+		"PAM_EVIDENCE_S3_STORE":          "checkpoints, archive",
 	} {
 		t.Setenv(k, v)
 	}
-	if _, err := Load(); err != nil {
+	cfg, err := Load()
+	if err != nil {
 		t.Fatalf("Load() rejected a valid rich config: %v", err)
+	}
+	if !cfg.EvidenceKeeps("checkpoints") || cfg.EvidenceKeeps("recordings") || cfg.EvidenceConfig().RetainDays != 2555 {
+		t.Fatalf("the evidence bucket's settings: %+v", cfg.EvidenceConfig())
 	}
 }

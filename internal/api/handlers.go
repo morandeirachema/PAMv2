@@ -391,14 +391,15 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The newest exported checkpoint (PAMv2's Phase 25): a chain whose tail
-	// was deleted still verifies, and the head kept outside is what says so.
-	// A directory that cannot be read is said, and fails nothing: the chain
-	// was verified, and the check against the checkpoint was not made.
-	if s.trail != nil && s.checkpointDir != "" {
+	// was deleted still verifies, and the head kept outside is what says so,
+	// from the directory or the evidence bucket (Phase 32). A place that
+	// cannot be read is said, and fails nothing: the chain was verified, and
+	// the check against the checkpoint was not made.
+	if s.trail != nil && s.checkpointsKept(s.checkpointDir) {
 		state, _, err := s.checkpointState(r.Context(), s.checkpointDir)
 		if err != nil {
-			s.log.Warn("the checkpoint directory could not be read for a verification", "err", err)
-			out["checkpoint"] = map[string]any{"checked": false, "error": "the checkpoint directory could not be read"}
+			s.log.Warn("the checkpoints could not be read for a verification", "err", err)
+			out["checkpoint"] = map[string]any{"checked": false, "error": "the checkpoints could not be read"}
 		} else {
 			out["checkpoint"] = state
 			if state.Reach == auditchain.Unreached {

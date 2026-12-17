@@ -138,7 +138,7 @@ func NewWeb(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg WebConf
 		dialTimeout:  cfg.DialTimeout,
 		clientTLS:    cfg.ClientTLS,
 		upstreamTLS:  cfg.UpstreamTLS,
-		chain:        newRecordChain(cfg.RecordingDir),
+		chain:        newRecordChain(cfg.RecordingDir).keeping(cfg.Keeper),
 		authLimiter:  ratelimit.New(cfg.AuthRatePerMin),
 		maxRecBytes:  cfg.MaxRecordingBytes,
 		guard:        cfg.CommandGuard,
@@ -389,7 +389,7 @@ func (w *WebProxy) end(s *webSession, why string) {
 	w.mu.Unlock()
 	if s.rec != nil {
 		path, sum, n := s.rec.Close()
-		chainHash := w.chain.append(sum)
+		chainHash := w.chain.append(path, sum)
 		w.auditClosing(s.ctx, s.actor, "session.record",
 			fmt.Sprintf("proto:web target:%s file:%s sha256:%s bytes:%d chain:%s", s.target.Name, filepath.Base(path), sum, n, chainHash))
 	}
