@@ -35,6 +35,7 @@ flowchart LR
 | `eso/` | The other direction: PAMv2 as the source of a workload's secret, through [External Secrets Operator](eso/README.md) |
 | `agent-broker-discovery-rbac.example.yaml` | Optional, not in the kustomization: the agent broker's Kubernetes discovery (`PAM_K8S_DISCOVERY=in-cluster`), a service account for pam-server that may list pods |
 | `agent-broker-target-rbac.example.yaml` | Not for this cluster: what a **target** cluster grants the agent broker's `k8s_*` tools, a namespace-scoped role, and a minter for tokens made per call |
+| `k8s-exec-session-rbac.example.yaml` | Not for this cluster: what a **target** cluster grants people's exec sessions (`PAM_K8S_EXEC_SESSIONS`, PAMv2's Phase 31): a service account that may exec in the namespaces you grant, a minter for its tokens and the Secrets they are bound to, and the admission policy that holds the minter to those |
 
 ## Install
 

@@ -271,6 +271,7 @@ data:
   # PAM_K8S_CA_FILE: "/etc/pamv2/cluster-ca.pem"   # mount the cluster CA; unset = system roots
   # PAM_K8S_TIMEOUT_SEC: "30"
   # PAM_K8S_MAX_RESPONSE_KB: "1024"
+  # PAM_K8S_EXEC_SESSIONS: "false"      # a person's shell in a pod (PAMv2's Phase 31); see k8s-exec-session-rbac.example.yaml
 
   # --- Outbound-only endpoint agents (Phase 153) --------------------------
   # PAM_ENDPOINT_AGENTS_ENABLED: "false" # accept pam-agent reverse tunnels on :2222 (the agents run ON endpoints, not here)

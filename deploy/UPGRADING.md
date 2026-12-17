@@ -832,6 +832,22 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 31: Kubernetes exec sessions for people
+
+- **Nothing changes until you set `PAM_K8S_EXEC_SESSIONS=true`.** Off, a login that names a pod
+  is refused (`session.denied … why:k8s-exec-off`) and no cluster sees a `pods/exec` from
+  PAMv2. No migration.
+- **A session needs a `k8s_token_request` credential on the target**, which the server's
+  credential API now takes (`"template":"namespace/name"`, the account the tokens are minted
+  for). A standing `k8s_token` is never used for one, and `POST /api/targets/{id}/kubectl` goes
+  on using it as before. The cluster needs what
+  `deploy/k8s/k8s-exec-session-rbac.example.yaml` grants: the minter may make and delete
+  Secrets in its account's namespace, because each session's token is bound to one.
+- **A person's grant on a `kubernetes` target may name namespaces**, where only an agent's
+  could; a grant that names none reaches every namespace, as an existing grant does.
+- **The portal's terminal** now closes with the gateway's own reason (a refused grant, a
+  namespace) where it said "could not open a session".
+
 ## Phase 30: web sessions to self-hosted consoles
 
 - **Nothing listens until you set `PAM_WEB_ADDR`**, and then only with `PAM_TLS_CERT/KEY` and
