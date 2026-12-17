@@ -59,3 +59,32 @@ func TestAMySQLRotationSaysNoPassword(t *testing.T) {
 		t.Fatalf("a refusal must say its code and no password: %v", err)
 	}
 }
+
+// TestMariaDBRotation (PAMv2's Phase 34): on MariaDB, whose ALTER USER needs
+// CREATE USER even of oneself, the account sets its own password with SET
+// PASSWORD = PASSWORD(…), which any account may; no ALTER USER is sent, the
+// new password signs in and the old one does not.
+func TestMariaDBRotation(t *testing.T) {
+	srv := mysqltest.Start(t, "app", "Old-Pa55")
+	srv.SetVersion("11.4.4-MariaDB-pamv2-test")
+	tg := store.Target{Name: "maria-01", Host: srv.Host, Port: srv.Port, Protocol: "mysql"}
+	c := MySQLConnector{}
+	ctx := context.Background()
+	if err := c.Rotate(ctx, tg, "app", "Old-Pa55", "New'Pa55-m"); err != nil {
+		t.Fatal(err)
+	}
+	if srv.Password() != "New'Pa55-m" {
+		t.Fatalf("the server holds %q", srv.Password())
+	}
+	for _, q := range srv.Queries() {
+		if strings.HasPrefix(q, "ALTER USER") {
+			t.Fatalf("an ALTER USER reached MariaDB: %q", q)
+		}
+	}
+	if err := c.Verify(ctx, tg, "app", "Old-Pa55"); err == nil {
+		t.Fatal("the old password still signs in")
+	}
+	if err := c.Verify(ctx, tg, "app", "New'Pa55-m"); err != nil {
+		t.Fatal(err)
+	}
+}

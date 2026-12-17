@@ -42,6 +42,34 @@ func TestNoToolOpensATunnel(t *testing.T) {
 	}
 }
 
+// TestNoAgentHoldsAProvisioner (PAMv2's Phase 34): a provisioner makes the
+// accounts of people's sessions; the agents' inventory never lists it, opens
+// it, or lets db_query pick it, while the target's other password stays an
+// agent's to use.
+func TestNoAgentHoldsAProvisioner(t *testing.T) {
+	ctx := context.Background()
+	srv := servermem.New()
+	tg := &serverstore.Target{Name: "my-01", Host: "10.0.0.8", Port: 3306, OSType: "linux", Protocol: "mysql"}
+	if err := srv.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	prov := &serverstore.Credential{TargetID: tg.ID, Username: "pam_admin", SecretType: "password", Provisioner: true, SecretEnc: "v2:prov"}
+	app := &serverstore.Credential{TargetID: tg.ID, Username: "app", SecretType: "password", SecretEnc: "v2:app"}
+	for _, c := range []*serverstore.Credential{prov, app} {
+		if err := srv.CreateCredential(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv := inventory.Over(memstore.New(), srv)
+	if _, err := inv.GetCredential(ctx, prov.ID); err != store.ErrNotFound {
+		t.Fatalf("the agents' inventory opens a provisioner: %v", err)
+	}
+	cs, err := inv.ListCredentials(ctx, tg.ID)
+	if err != nil || len(cs) != 1 || cs[0].Username != "app" {
+		t.Fatalf("the agents' inventory lists %+v (%v)", cs, err)
+	}
+}
+
 // TestTheAgentBrokersRotationIsToldToo (PAMv2's Phase 26): a rotation the
 // agent broker makes is written through the server's store, which writes the
 // notices it owes with it, naming the agent broker as what started it. And an

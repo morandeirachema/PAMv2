@@ -16,7 +16,10 @@ import (
 // Phase 29): it signs in as the account, over TLS, and changes its own
 // password with ALTER USER CURRENT_USER(), naming the old one with REPLACE so
 // a server that requires the current password (password_require_current)
-// takes it too. No administrator account is needed.
+// takes it too. No administrator account is needed. On MariaDB (PAMv2's
+// Phase 34), whose ALTER USER needs CREATE USER even of oneself and has no
+// REPLACE, the account sets its own with SET PASSWORD = PASSWORD(…), which
+// any account may.
 type MySQLConnector struct {
 	// TLS verifies the server; nil trusts any certificate, as the database
 	// gateways do without PAM_DB_UPSTREAM_CA or _TLS_VERIFY.
@@ -60,6 +63,9 @@ func (c MySQLConnector) Rotate(ctx context.Context, target store.Target, usernam
 		noBackslash = strings.Contains(strings.ToUpper(*res.Rows[0][0]), "NO_BACKSLASH_ESCAPES")
 	}
 	quote := func(v string) string { return mysqlQuote(v, noBackslash) }
+	if cl.MariaDB() {
+		return quiet(cl.Exec("SET PASSWORD = PASSWORD(" + quote(newSecret) + ")"))
+	}
 	// REPLACE names the current password, for a server that requires it
 	// (password_require_current); MariaDB and MySQL before 8.0.13 have no
 	// REPLACE, and are asked again without it.

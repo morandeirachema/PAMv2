@@ -43,6 +43,28 @@ type Leg struct {
 	// CA, PEM, verifies the server; empty trusts any certificate (warned
 	// of at start).
 	CA []byte
+	// Ready, when set, readies a session signed in as an account made for
+	// this call (PAMv2's Phase 34): the leg signs in with no database, and
+	// Ready sets the account's role, checks its grants and opens Database,
+	// before anything else is sent.
+	Ready func(cl *mysqlwire.Client) error
+}
+
+// TLSFor is the leg's TLS: verified against the target's CA when it names
+// one, against the system's roots with Verify, else trusting any certificate
+// (nil).
+func (c Config) TLSFor(host string, ca []byte) (*tls.Config, error) {
+	if len(ca) > 0 {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(ca) {
+			return nil, errors.New("the target's CA holds no certificate")
+		}
+		return &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12, ServerName: host}, nil
+	}
+	if c.Verify {
+		return &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}, nil
+	}
+	return nil, nil
 }
 
 // escapes are statements that reach the server's files, which a read-only
@@ -91,13 +113,23 @@ func ReadsOnly(sql string) bool {
 	return reads[strings.ToUpper(s[:end])]
 }
 
-// Query runs sql on the leg.
-func (c Config) Query(ctx context.Context, leg Leg, sql string, readOnly bool) (dbexec.Result, error) {
+// Refused is what Query refuses before a connection: Precheck, and in
+// read_only a statement that does not read. The caller of a per-call account
+// (PAMv2's Phase 34) asks it before the account is made.
+func Refused(sql string, readOnly bool) error {
 	if err := Precheck(sql); err != nil {
-		return dbexec.Result{}, err
+		return err
 	}
 	if readOnly && !ReadsOnly(sql) {
-		return dbexec.Result{}, errors.New("read_only runs a statement that reads (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, TABLE, VALUES): ask for read_write")
+		return errors.New("read_only runs a statement that reads (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, TABLE, VALUES): ask for read_write")
+	}
+	return nil
+}
+
+// Query runs sql on the leg.
+func (c Config) Query(ctx context.Context, leg Leg, sql string, readOnly bool) (dbexec.Result, error) {
+	if err := Refused(sql, readOnly); err != nil {
+		return dbexec.Result{}, err
 	}
 	timeout := c.Timeout
 	if timeout <= 0 {
@@ -109,24 +141,27 @@ func (c Config) Query(ctx context.Context, leg Leg, sql string, readOnly bool) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	var tcfg *tls.Config
-	if len(leg.CA) > 0 {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(leg.CA) {
-			return dbexec.Result{}, errors.New("the target's CA holds no certificate")
-		}
-		tcfg = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12, ServerName: leg.Host}
-	} else if c.Verify {
-		tcfg = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: leg.Host}
+	tcfg, err := c.TLSFor(leg.Host, leg.CA)
+	if err != nil {
+		return dbexec.Result{}, err
+	}
+	database := leg.Database
+	if leg.Ready != nil {
+		database = "" // Ready opens it, once the account's role may
 	}
 	cl, err := mysqlwire.Dial(ctx, mysqlwire.DialConfig{Addr: mysqlwire.Addr(leg.Host, leg.Port), User: leg.User,
-		Password: leg.Secret, Database: leg.Database, TLS: tcfg, Timeout: timeout})
+		Password: leg.Secret, Database: database, TLS: tcfg, Timeout: timeout})
 	if err != nil {
 		return dbexec.Result{}, err
 	}
 	defer cl.Close()
 	if dl, ok := ctx.Deadline(); ok {
 		_ = cl.Net().SetDeadline(dl)
+	}
+	if leg.Ready != nil {
+		if err := leg.Ready(cl); err != nil {
+			return dbexec.Result{}, err
+		}
 	}
 	if readOnly {
 		for _, s := range []string{"SET SESSION TRANSACTION READ ONLY", "START TRANSACTION READ ONLY"} {

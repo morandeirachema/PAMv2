@@ -175,6 +175,11 @@ type admitRequest struct {
 	// time). nil means always decrypt. When it returns true, admit leaves secret
 	// empty and does not touch the vault.
 	skipDecrypt func(*store.Credential) bool
+	// refuseCred, when non-nil, says why the resolved credential opens no
+	// session at this door ("" when it does), refused right after the
+	// exact-protocol gate, before anything is spent or decrypted (PAMv2's
+	// Phase 34: the MySQL gateway's administrative logins).
+	refuseCred func(*store.Credential) string
 	// startAudit builds the fail-closed session-start audit — action and detail —
 	// that must land BEFORE any secret is decrypted. Its wording is
 	// protocol-specific (session.start vs db.session.start, and the detail
@@ -424,6 +429,12 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// a target of any other protocol here.
 	if req.expectProtocol != "" && target.Protocol != req.expectProtocol {
 		return admitResult{outcome: admitDenied, gate: gateProtocolMatch, target: target, cred: cred}
+	}
+	// 9a. A credential this door never signs in as (PAMv2's Phase 34).
+	if req.refuseCred != nil {
+		if why := req.refuseCred(cred); why != "" {
+			return admitResult{outcome: admitDenied, gate: gateResolve, reason: why, target: target, cred: cred}
+		}
 	}
 
 	// 10. Protocol allowlist (OT policy): refuse a forbidden protocol.

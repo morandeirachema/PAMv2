@@ -637,6 +637,11 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	// target's CA when it has one.
 	opts.MySQL = mysqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows,
 		Verify: cfg.DBSSLMode == "verify-full" || cfg.DBSSLMode == "verify-ca"}
+	// Its per-call accounts (PAMv2's Phase 34) are recorded in the server's
+	// store, which pam-server sweeps.
+	if o.Inventory != nil {
+		opts.MySQLAccounts = o.Inventory
+	}
 	if !opts.MySQL.Verify {
 		log.Warn("db_query's MySQL leg trusts a target's certificate unchecked unless the target names its CA; set PAM_DB_SSLMODE=verify-full to check it against the system's roots")
 	}

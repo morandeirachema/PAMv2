@@ -15,6 +15,13 @@ package proxy
 // _TLS_VERIFY says so. A client's request to sign in again as somebody else
 // (COM_CHANGE_USER), replication and cloning are refused; LOCAL INFILE is
 // never offered.
+//
+// A target that asks for it (PAMv2's Phase 34) holds no standing account for
+// people: a db_zsp credential names the template, a role, and the target's
+// provisioner makes 'pam_<session>'@'<host>' with it for the session alone
+// (internal/mysqlacct), which is dropped when the session ends, whatever
+// happened. Nobody signs in as the provisioner, nor as an agent's
+// administrative login, at this door.
 
 import (
 	"context"
@@ -31,9 +38,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/mysqlacct"
 	"github.com/morandeirachema/pamv2/internal/mysqlwire"
 	"github.com/morandeirachema/pamv2/internal/ratelimit"
 	"github.com/morandeirachema/pamv2/internal/recording"
@@ -73,6 +82,9 @@ type MySQLProxy struct {
 	gate         *gates
 	pol          sqlPolicy
 	onBreakGlass func(ctx context.Context, actor, detail string)
+	// maker makes, records and drops a session's own account (PAMv2's Phase
+	// 34).
+	maker *mysqlacct.Maker
 }
 
 // NewMySQL constructs the gateway.
@@ -139,6 +151,19 @@ func NewMySQL(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg MySQL
 		prompt:      "mysql> ",
 		via:         "mysql",
 		viaInQuery:  true,
+	}
+	m.maker = &mysqlacct.Maker{
+		Record: st,
+		Audit: func(ctx context.Context, actor, action, detail string) error {
+			return appendAuditErr(ctx, st, m.log, actor, action, detail)
+		},
+		Alert: func(ctx context.Context, actor, action, detail string) {
+			if cfg.Alerter != nil {
+				cfg.Alerter.Notify(ctx, alert.Event{Type: action, Actor: actor, Detail: detail, Time: time.Now().UTC()})
+			}
+		},
+		Log:     m.log,
+		Timeout: cfg.DialTimeout,
 	}
 	if m.clientTLS == nil {
 		m.log.Warn("MySQL gateway has no certificate (set PAM_TLS_CERT/KEY): it takes TLS only, so every sign-in is refused")
@@ -268,6 +293,15 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		credUser:       credUser,
 		remoteAddr:     remote,
 		expectProtocol: "mysql",
+		// A session's own account (PAMv2's Phase 34) is made at dial time:
+		// its credential stores no secret.
+		skipDecrypt: func(c *store.Credential) bool { return c.IsZSP() },
+		refuseCred: func(c *store.Credential) string {
+			if c.MakesAccounts() {
+				return "an administrative login that makes accounts opens no session"
+			}
+			return ""
+		},
 		startAudit: func(t *store.Target, cr *store.Credential) (string, string) {
 			return "db.session.start", fmt.Sprintf("target:%s db:%s cred_user:%s via:mysql", t.Name, auditValueDB(database), cr.Username)
 		},
@@ -293,7 +327,26 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		}
 	}
 
-	up, err := m.dialUpstream(ctx, target, cred.Username, secret, rsp)
+	// Zero standing privilege (PAMv2's Phase 34): a db_zsp credential has the
+	// provisioner make the session's own account, which the session signs in
+	// as and which is dropped when it ends. The drop is deferred before the
+	// upstream connection's close, so it runs after it: a server keeps an
+	// account dropped under an open session until that session ends.
+	dialUser := cred.Username
+	var made *mysqlacct.Made
+	if cred.SecretType == store.SecretTypeDBZSP {
+		var merr error
+		if made, merr = m.makeAccount(ctx, actor, target, cred); merr != nil {
+			m.log.Error("the session's account could not be made", "actor", actor, "target", target.Name, "err", merr)
+			m.audit(ctx, actor, "db.session.error", fmt.Sprintf("target:%s db:%s via:mysql error:%s", target.Name, auditValueDB(database), auditField(merr.Error(), 200)))
+			fail(mysqlErrAccessDenied, "28000", "PAMv2: the session's account could not be made")
+			return
+		}
+		defer m.maker.Drop(context.WithoutCancel(ctx), made)
+		dialUser, secret = made.Name, made.Password
+	}
+
+	up, err := m.dialUpstream(ctx, target, dialUser, secret, rsp, made)
 	secret = ""
 	if err != nil {
 		m.log.Error("upstream database connection failed", "actor", actor, "target", target.Name, "err", err)
@@ -347,11 +400,20 @@ func (m *MySQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 // the client's capabilities, database, character set and attributes. The
 // capabilities that frame a server's answers must be the same on both legs,
 // since the answers are passed on unchanged.
-func (m *MySQLProxy) dialUpstream(ctx context.Context, target *store.Target, user, secret string, client *mysqlwire.Response) (*mysqlwire.Client, error) {
+//
+// A session's own account (made, PAMv2's Phase 34) signs in with no
+// database, since its privileges are its template's, a role it holds only
+// once it is set; the session is readied (the role set, its grants read and
+// refused if they administer the server, the client's database opened)
+// before the client is told it is in.
+func (m *MySQLProxy) dialUpstream(ctx context.Context, target *store.Target, user, secret string, client *mysqlwire.Response, made *mysqlacct.Made) (*mysqlwire.Client, error) {
 	cfg := mysqlwire.DialConfig{
 		Addr: net.JoinHostPort(target.Host, strconv.Itoa(target.Port)), User: user, Password: secret,
 		Database: client.Database, TLS: m.upstreamTLS, Caps: client.Capabilities &^ mysqlwire.ClientSSL,
 		Charset: client.Charset, Attrs: client.Attrs, Timeout: m.dialTimeout,
+	}
+	if made != nil {
+		cfg.Database, cfg.Caps = "", cfg.Caps&^mysqlwire.ClientConnectWithDB
 	}
 	up, err := mysqlwire.Dial(ctx, cfg)
 	if err != nil {
@@ -361,7 +423,35 @@ func (m *MySQLProxy) dialUpstream(ctx context.Context, target *store.Target, use
 		up.Net().Close()
 		return nil, fmt.Errorf("the target does not frame its answers as the client asked (capabilities %#x, the target agreed %#x)", want, got)
 	}
+	if made != nil {
+		_ = up.Net().SetDeadline(time.Now().Add(m.dialTimeout))
+		if err := m.maker.Ready(ctx, made, up, client.Database); err != nil {
+			up.Net().Close()
+			return nil, err
+		}
+		_ = up.Net().SetDeadline(time.Time{})
+	}
 	return up, nil
+}
+
+// makeAccount has the target's provisioner make the session's own account
+// with the db_zsp credential's template (PAMv2's Phase 34). The provisioner's
+// password is opened here and again for the drop, never held in between.
+func (m *MySQLProxy) makeAccount(ctx context.Context, actor string, target *store.Target, cred *store.Credential) (*mysqlacct.Made, error) {
+	prov, err := findProvisioner(ctx, m.store, target.ID)
+	if err != nil {
+		return nil, err
+	}
+	if prov.SecretType != store.SecretTypePassword {
+		return nil, errors.New("the target's provisioner is not a password credential")
+	}
+	sid := session.IDFrom(ctx)
+	return m.maker.Make(ctx, mysqlacct.Request{
+		Addr: net.JoinHostPort(target.Host, strconv.Itoa(target.Port)), TLS: m.upstreamTLS,
+		TargetID: target.ID, Target: target.Name, CredentialID: prov.ID, User: prov.Username,
+		Secret:   func(ctx context.Context) (string, error) { return jitDecrypt(ctx, m.vault, target, prov) },
+		Template: cred.Template, ID: sid, Holder: "session:" + sid, Actor: actor, Via: "mysql",
+	})
 }
 
 // passedCommands are the commands a brokered session may send, beside the

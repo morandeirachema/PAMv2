@@ -141,8 +141,11 @@ import (
 // target's latest scan of its authorized_keys files, and the keys it found.
 // Phase 33 added DirectoryGroupStore (9): the directory side of a request for
 // a group, on the request's own row, and the latest reading of each group.
+// Phase 34 added MySQLAccountStore (5): the accounts made per session and per
+// call on mysql targets, recorded before they are made, beaten while they are
+// held, and kept until they are dropped.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 325
+	const want = 330
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

@@ -3288,6 +3288,7 @@ type Store interface {
 	RotationNoticeStore
 	SSHKeyStore
 	DirectoryGroupStore
+	MySQLAccountStore
 	SessionIndexStore
 	TargetStore
 	CredentialStore

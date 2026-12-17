@@ -680,6 +680,10 @@ type Server struct {
 	bgTTL              time.Duration
 	unseal             *unsealState
 	alerter            alert.Notifier
+	// dbUpstreamTLS verifies a database target where the API signs in to one
+	// itself: the MySQL rotation and the sweep of the accounts made per
+	// session (PAMv2's Phase 34).
+	dbUpstreamTLS      *tls.Config
 	ticketValidator    *ticket.Validator
 	requireTicket      bool
 	revalidateTicket   bool
@@ -1008,6 +1012,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		bgTTL:               bgTTL,
 		unseal:              newUnsealState(),
 		alerter:             alerter,
+		dbUpstreamTLS:       opts.DBUpstreamTLS,
 		rotators:            rotators,
 		verifiers:           verifiers,
 		sshConnector:        sshConn,

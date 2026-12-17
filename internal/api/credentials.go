@@ -15,6 +15,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/mysqlacct"
 	"github.com/morandeirachema/pamv2/internal/recording"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -28,8 +29,9 @@ type credentialIn struct {
 	SecretType  string `json:"secret_type"`
 	Provisioner bool   `json:"provisioner"`
 	// Template is a k8s_token_request credential's "namespace/name": the
-	// service account the tokens it mints are for (PAMv2's Phase 31). No
-	// other type takes one.
+	// service account the tokens it mints are for (PAMv2's Phase 31); or the
+	// role a db_zsp credential on a mysql target makes each session's account
+	// with (PAMv2's Phase 34). No other type takes one.
 	Template string `json:"template"`
 }
 
@@ -55,8 +57,8 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	case in.SecretType == store.SecretTypeK8sTokenRequest && !validTokenTemplate(in.Template):
 		writeError(w, http.StatusUnprocessableEntity, "a k8s_token_request credential names the service account its tokens are minted for: template namespace/name")
 		return
-	case in.SecretType != store.SecretTypeK8sTokenRequest && in.Template != "":
-		writeError(w, http.StatusUnprocessableEntity, "only a k8s_token_request credential takes a template")
+	case in.SecretType != store.SecretTypeK8sTokenRequest && in.SecretType != store.SecretTypeDBZSP && in.Template != "":
+		writeError(w, http.StatusUnprocessableEntity, "only a k8s_token_request credential, or a db_zsp credential on a mysql target, takes a template")
 		return
 	case !zsp && in.Secret == "":
 		writeError(w, http.StatusUnprocessableEntity, "secret is required")
@@ -100,6 +102,22 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			in.SecretType+" credentials are only valid on "+strings.Join(protocolsFor(in.SecretType), " or ")+" targets")
 		return
 	}
+	// A session's own MySQL account (PAMv2's Phase 34): the db_zsp credential
+	// names the role it is made with, which an administrator chooses and the
+	// account checks it holds nothing that administers the server each time
+	// it is made; the provisioner that makes it signs in with a password.
+	mysqlZSP := in.SecretType == store.SecretTypeDBZSP && target.Protocol == "mysql"
+	switch {
+	case mysqlZSP && !mysqlacct.ValidTemplate(in.Template):
+		writeError(w, http.StatusUnprocessableEntity, "template (the role each session's account is made with: a plain identifier of at most 32 characters, not beginning with pam_) is required for a db_zsp credential on a mysql target")
+		return
+	case in.SecretType == store.SecretTypeDBZSP && !mysqlZSP && in.Template != "":
+		writeError(w, http.StatusUnprocessableEntity, "template applies to a db_zsp credential on a mysql target")
+		return
+	case target.Protocol == "mysql" && in.Provisioner && in.SecretType != store.SecretTypePassword:
+		writeError(w, http.StatusUnprocessableEntity, "a mysql target's provisioner is a password credential")
+		return
+	}
 	if !s.guardPersonalTargetWrite(w, r, target) {
 		return
 	}
@@ -130,7 +148,11 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		}
 		c.SecretEnc = enc
 	}
-	s.audit(r.Context(), "credential.create", fmt.Sprintf("%s/%s", target.Name, c.Username))
+	detail := fmt.Sprintf("%s/%s", target.Name, c.Username)
+	if c.Template != "" {
+		detail += " template:" + c.Template
+	}
+	s.audit(r.Context(), "credential.create", detail)
 	writeJSON(w, http.StatusCreated, c)
 }
 
@@ -151,7 +173,7 @@ func protocolsFor(secretType string) []string {
 	case store.SecretTypeSSHCA:
 		return []string{"ssh"}
 	case store.SecretTypeDBZSP:
-		return []string{"postgres", "mssql"}
+		return []string{"postgres", "mssql", "mysql"}
 	case store.SecretTypeK8sToken, store.SecretTypeK8sTokenRequest:
 		return []string{"kubernetes"}
 	}

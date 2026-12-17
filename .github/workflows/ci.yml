@@ -505,8 +505,13 @@ jobs:
   # MySQL (PAMv2's Phase 29): the gateway with the real mysql client in front
   # and a real MySQL behind, db_query's MySQL leg and the rotation, against
   # MySQL 8.4 with its own self-signed certificate (TLS is required on both
-  # legs; verification is the deployment's PAM_DB_UPSTREAM_CA). MariaDB and
-  # managed services are not run, and the documents say so.
+  # legs; verification is the deployment's PAM_DB_UPSTREAM_CA). Since Phase 34
+  # the accounts made per session and per call too, for people (through the
+  # gateway) and agents (db_query), each run proving no pam_ account is left;
+  # and all of it again on MariaDB 11.4 (LTS), started with a certificate of
+  # its own, in the standard build: MariaDB signs in with
+  # mysql_native_password, which the FIPS build refuses by name. Managed
+  # services are not run, and the documents say so.
   # ---------------------------------------------------------------------------
   mysql:
     runs-on: ubuntu-24.04
@@ -527,13 +532,13 @@ jobs:
           check-latest: true
       - name: the mysql client
         run: command -v mysql || { sudo apt-get update && sudo apt-get install -y mysql-client; }
-      - name: the gateway, db_query and the rotation on a real MySQL
+      - name: the gateway, db_query, the rotation and the accounts made per session on a real MySQL
         env:
           PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-84@127.0.0.1:3306
         run: |
           export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
           mysql --version
-          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec -run 'TestMySQLGatewayLive|TestMySQLLive'
+          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
       - name: the same, in the FIPS build's enforcing mode
         env:
           PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-84@127.0.0.1:3306
@@ -541,7 +546,39 @@ jobs:
           GODEBUG: fips140=only
         run: |
           export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
-          go test -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec -run 'TestMySQLGatewayLive|TestMySQLLive'
+          go test -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
+      - name: a MariaDB LTS, with a certificate of its own
+        # PAMv2's Phase 34. The certificate is made here and given to the
+        # server, rather than trusting an image's defaults: the gateway, the
+        # rotation and db_query refuse a target that offers no TLS.
+        run: |
+          d="$RUNNER_TEMP/mariadb-tls"
+          mkdir -p "$d"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" \
+            -keyout "$d/key.pem" -out "$d/cert.pem"
+          chmod 0644 "$d/key.pem" "$d/cert.pem"
+          docker run -d --name mariadb -p 3307:3306 -e MARIADB_ROOT_PASSWORD=Pam-Test-Pa55-114 \
+            -v "$d:/etc/mysql/pam-tls:ro" \
+            --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 30 \
+            mariadb:11.4 --ssl-cert=/etc/mysql/pam-tls/cert.pem --ssl-key=/etc/mysql/pam-tls/key.pem
+          for i in $(seq 1 90); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' mariadb)" = healthy ]; then
+              docker exec mariadb mariadb --version
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs mariadb
+          exit 1
+      - name: the gateway, db_query, the rotation and the accounts made per session on MariaDB
+        env:
+          PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-114@127.0.0.1:3307
+        run: |
+          export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
+          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
+      - name: MariaDB's logs
+        if: failure()
+        run: docker logs mariadb || true
 
   # ---------------------------------------------------------------------------
   # Real software (PAMv2's Phase 15): the runs docs/MAC-MINI.md listed, each a

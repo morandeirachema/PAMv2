@@ -29,8 +29,8 @@ import (
 // through the SSH gateway.
 
 // A k8s_token_request credential lives on a kubernetes target only and names
-// the service account its tokens are for; no other type takes a template. A
-// person's grant names namespaces only on a kubernetes target, and real ones.
+// the service account its tokens are for; no other type takes a template but
+// a db_zsp credential on a mysql target (Phase 34). A person's grant names namespaces only on a kubernetes target, and real ones.
 func TestMintingCredentialAndNamespacedGrants(t *testing.T) {
 	srv, st := newTestServerStore(t)
 	ctx := context.Background()

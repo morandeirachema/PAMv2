@@ -263,9 +263,9 @@ ${rows}
     render() {
       const t = S.data.target;
       const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option><option value="ssh_ca">ssh_ca</option>'
-        : t.kind === 'postgres' ? '<option value="password">password</option><option value="ephemeral_role">ephemeral_role</option>'
+        : t.kind === 'postgres' || t.kind === 'mysql' ? '<option value="password">password</option><option value="ephemeral_role">ephemeral_role</option>'
         : t.kind === 'k8s' ? '<option value="bearer">bearer</option>'
-        : t.kind === 'winrm' || t.kind === 'mssql' || t.kind === 'mysql' ? '<option value="password">password</option>'
+        : t.kind === 'winrm' || t.kind === 'mssql' ? '<option value="password">password</option>'
         : '<option value="bearer">bearer</option><option value="header">header</option>';
       return header(`Create Credential — ${esc(t.name)}`) + `
  Type choices, press Enter.
@@ -273,7 +273,7 @@ ${rows}
    Kind . . . . . . . . <select id="f-kind">${kinds}</select>
    Username . . . . . . <input id="f-user" size="30" autocomplete="off">   <span class="dim">the account (ssh), the database role (postgres), the service account (k8s), a local Windows account (winrm), or a SQL login (mssql)</span>
    Header name  . . . . <input id="f-hdr" size="30" autocomplete="off">   <span class="dim">header kind only, e.g. X-Api-Key</span>
-   Template . . . . . . <input id="f-tpl" size="30" autocomplete="off">   <span class="dim">ephemeral_role: the role each call's login joins; mssql: the read-only user read_only runs as</span>
+   Template . . . . . . <input id="f-tpl" size="30" autocomplete="off">   <span class="dim">ephemeral_role: the role each call's login (postgres) or account (mysql) is made with; mssql: the read-only user read_only runs as</span>
    Secret . . . . . . . <textarea id="f-secret" autocomplete="off"></textarea>
    <span class="dim">Paste a password, a PEM private key, or a bearer (for k8s, the service account's token). It is sealed in the vault on Enter.</span>
    <span class="dim">ssh_ca: the certificate authority's private key; Username is the principal. Hosts trust its public key.</span>

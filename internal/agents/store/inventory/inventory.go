@@ -6,8 +6,9 @@
 //
 // The agent broker sees only what it serves: targets of its kinds (the
 // server's protocol "kubernetes" is its kind "k8s"; rdp, vnc and telnet are
-// not its), credentials of its types, and grants to agents. A person's grant
-// and a credential type only the server uses stay the server's alone.
+// not its), credentials of its types, and grants to agents. A person's grant,
+// a credential type only the server uses, and a provisioner (PAMv2's Phase
+// 34) stay the server's alone.
 package inventory
 
 import (
@@ -100,7 +101,10 @@ func toServerTarget(t *store.Target) *serverstore.Target {
 }
 
 func fromServerCredential(c *serverstore.Credential) (*store.Credential, bool) {
-	if !credKinds[c.SecretType] {
+	// A provisioner makes accounts for people's sessions (PAMv2's Phase 34):
+	// it is a password to the server's door, and never an agent's credential,
+	// which would let db_query run as the login that makes accounts.
+	if !credKinds[c.SecretType] || c.Provisioner {
 		return nil, false
 	}
 	return &store.Credential{ID: c.ID, TargetID: c.TargetID, Username: c.Username, Kind: c.SecretType,
