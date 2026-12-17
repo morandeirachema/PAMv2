@@ -177,7 +177,9 @@ func RemoveCommand(path, hash string, lines []int) (string, error) {
 	// mode and inode stay. A write that fails keeps the new content in its
 	// temporary file and says where. A target without /proc removes nothing.
 	return `r=` + quote(path) + `; h=` + hash + `; ` +
-		`exec 3<"$r" || { echo '` + markNoFile + `'; exit 0; }; p=/proc/$$/fd/3; ` +
+		// A redirection that fails on exec ends a POSIX shell, so the file
+		// is tried in a subshell first; one gone in between still refuses.
+		`if ! ( : <"$r" ) 2>/dev/null; then echo '` + markNoFile + `'; exit 0; fi; exec 3<"$r"; p=/proc/$$/fd/3; ` +
 		`if ! [ -e "$p" ]; then echo '` + markNoProc + `'; exit 0; fi; ` +
 		`if ! [ -f "$p" ] || [ "$(readlink "$p")" != "$r" ] || [ "$(stat -L -c %h "$p")" != 1 ]; then echo '` + markChanged + `'; exit 0; fi; ` +
 		`c=$({ sha256sum < "$p" 2>/dev/null || shasum -a 256 < "$p"; } | cut -d' ' -f1); ` +
