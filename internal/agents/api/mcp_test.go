@@ -269,8 +269,20 @@ func TestMCPFrontDoor(t *testing.T) {
 	// replica needs to be told. A forged or foreign id is still refused.
 	resp, _ = h.rpc(h.botKey, sid, "", "ping", nil)
 	h.want(resp, 200)
-	resp, _ = h.rpc(h.botKey, sid[:len(sid)-2]+"zz", "", "ping", nil)
+	// A forgery changes a character that carries data (the middle one), and
+	// another spelling of the same bytes (the last character's unused bits)
+	// is no id either.
+	mid := len(sid) / 2
+	other := byte('A')
+	if sid[mid] == 'A' {
+		other = 'B'
+	}
+	resp, _ = h.rpc(h.botKey, sid[:mid]+string(other)+sid[mid+1:], "", "ping", nil)
 	h.want(resp, 404)
+	if spelled := respell(sid); spelled != sid {
+		resp, _ = h.rpc(h.botKey, spelled, "", "ping", nil)
+		h.want(resp, 404)
+	}
 
 	// A disabled agent is 401 at once.
 	k, _ := h.st.GetAgentKeyByName(t.Context(), "bot")
@@ -384,4 +396,16 @@ func TestBatchInitializeOnLiveSessionRefused(t *testing.T) {
 	if last := evs[len(evs)-1]; last.Client != "first/1" {
 		t.Fatalf("provenance overwritten: %q", last.Client)
 	}
+}
+
+// respell is id with its last character's unused low bits set, where it has
+// any: the same bytes under another spelling, which a strict decoder refuses.
+func respell(id string) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	unused := map[int]int{2: 4, 3: 2}[len(id)%4] // trailing chars of a partial group -> unused bits
+	if unused == 0 {
+		return id
+	}
+	v := strings.IndexByte(alphabet, id[len(id)-1])
+	return id[:len(id)-1] + string(alphabet[v|(1<<unused-1)])
 }

@@ -103,7 +103,13 @@ func (r *Sessions) Open(owner, version string) *Session {
 // Get verifies id for subject and returns the session, or nil when the id is
 // malformed, forged, expired or belongs to another identity (all one answer).
 func (r *Sessions) Get(id, subject string) *Session {
-	raw, err := base64.RawURLEncoding.DecodeString(id)
+	// Strict: an id has one spelling. The unused low bits of the last
+	// character are otherwise ignored, so other spellings decoded to the same
+	// id, and anything keyed by the string (the cached client provenance a
+	// DELETE forgets) could be missed by one. Found by a test that forged an
+	// id by its last two characters and, about once in a few hundred runs,
+	// forged the id itself.
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(id)
 	if err != nil || len(raw) != tokenLen {
 		return nil
 	}
