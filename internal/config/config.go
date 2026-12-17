@@ -510,6 +510,10 @@ type Config struct {
 	// rescue code before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's
 	// Phase 12; default false).
 	MFARescueFourEyes bool
+	// SSHKeyRemoval (PAM_SSH_KEY_REMOVAL) lets a standing key a scan found be
+	// removed from its file on an administrator's request and a second
+	// one's approval (PAMv2's Phase 35). Off by default: nothing is removed.
+	SSHKeyRemoval bool
 	// MFARememberMin is how long a browser that proved a second factor is
 	// not asked for it again at sign-in (PAM_MFA_REMEMBER_MIN, PAMv2's Phase
 	// 12; 0, the default, asks every time; at most 43200, thirty days).
@@ -1135,6 +1139,7 @@ func Load() (*Config, error) {
 		LoginTTLHours:        integer("PAM_LOGIN_TTL_HOURS", 12),
 		LoginIdleMin:         integer("PAM_LOGIN_IDLE_MIN", 0),
 		MFARescueFourEyes:    boolean("PAM_MFA_RESCUE_FOUR_EYES", false),
+		SSHKeyRemoval:        boolean("PAM_SSH_KEY_REMOVAL", false),
 		MFARememberMin:       integer("PAM_MFA_REMEMBER_MIN", 0),
 		ProxyPublicKeyLogin:  boolean("PAM_PROXY_PUBLICKEY_LOGIN", false),
 		CheckoutMaxExtend:    time.Duration(integer("PAM_CHECKOUT_MAX_EXTEND_MIN", 240)) * time.Minute,

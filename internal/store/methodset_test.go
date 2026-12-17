@@ -144,8 +144,10 @@ import (
 // Phase 34 added MySQLAccountStore (5): the accounts made per session and per
 // call on mysql targets, recorded before they are made, beaten while they are
 // held, and kept until they are dropped.
+// Phase 35 added SSHKeyRemovalStore (5): a request to remove one of those
+// keys, its second person's decision, and what the removal did.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 330
+	const want = 335
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

@@ -7,6 +7,12 @@
 # on both targets, a second one, and a 1024-bit RSA key is weak. Nothing on the
 # targets changes: every file is the same after the scans as before.
 #
+# Then PAMv2's Phase 35: with PAM_SSH_KEY_REMOVAL on, one administrator asks to
+# remove the stranger's key from root's file on the first target, the one who
+# asked cannot approve it, a second one does, and exactly that line leaves
+# that file (its mode and owner kept), on record before it does; every other
+# file is as it was, and the scan after finds the key gone.
+#
 # Usage: ssh-key-discovery.sh [NEW_IMAGE] (default pamv2:ci). Needs
 # ssh-keygen and jq besides lib.sh's.
 . "$(dirname "$0")/lib.sh"
@@ -33,7 +39,7 @@ run "$T1" --network "$NET" "$RUN_ID-rootsshd"
 run "$T2" --network "$NET" "$RUN_ID-rootsshd"
 run "$SRV" --network "$NET" -p 127.0.0.1:18140:8080 \
 	-e PAM_MASTER_KEY="$(docker run --rm "$NEW_IMAGE" -genkey)" -e PAM_API_KEY="$ADMIN_KEY" \
-	-e PAM_DATABASE_URL="postgres://pam:pam@$PG:5432/pam?sslmode=disable" -e PAM_SSH_CA_KEY=/tmp/pam_ssh_ca "$NEW_IMAGE"
+	-e PAM_DATABASE_URL="postgres://pam:pam@$PG:5432/pam?sslmode=disable" -e PAM_SSH_CA_KEY=/tmp/pam_ssh_ca -e PAM_SSH_KEY_REMOVAL=true "$NEW_IMAGE"
 wait_http "$API/healthz"
 api() { curl -s -H "X-API-Key: $ADMIN_KEY" -H 'Content-Type: application/json' -X "$1" "$API$2" ${3:+-d "$3"}; }
 
@@ -92,3 +98,31 @@ api GET /api/reports/hygiene | jq -e '.checks | index("ssh_key_unmanaged_privile
 pass "both scans are on record, and the hygiene report carries the checks"
 [ "$(before)" = "$BEFORE" ] || fail "a scan changed a file on a target"
 pass "every authorized_keys file is as it was: a scan removes nothing"
+
+say "a standing key removed on a finding (PAMv2's Phase 35)"
+BOB=$(api POST /api/users '{"username":"bob","role":"admin"}' | jq -r .token)
+[ -n "$BOB" ] && [ "$BOB" != null ] || fail "a second administrator"
+KID=$(api GET "/api/standing-ssh-keys?target_id=$ID1" | jq -r --arg f "$STRANGER" '.keys[] | select(.account == "root" and .fingerprint == $f) | .id')
+[ -n "$KID" ] || fail "the stranger's key on root of db-01"
+ROOT_FILE=/root/.ssh/authorized_keys
+ROOT_BEFORE=$(docker exec "$T1" cat "$ROOT_FILE")
+MODE_BEFORE=$(docker exec "$T1" stat -c '%a %U' "$ROOT_FILE")
+others() { docker exec "$T1" sh -c 'cat /home/*/.ssh/authorized_keys | sha256sum'; docker exec "$T2" sha256sum "$ROOT_FILE"; }
+OTHERS=$(others)
+REM=$(api POST "/api/standing-ssh-keys/$KID/removal" '{"reason":"a stranger key on root, found by the scan"}')
+RID=$(echo "$REM" | jq -r .id)
+echo "$REM" | jq -e '.state == "pending"' >/dev/null || fail "asking for the removal: $REM"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $ADMIN_KEY" -X POST "$API/api/ssh-key-removals/$RID/approve")
+[ "$code" = 403 ] || fail "the one who asked approved it: $code"
+[ "$(docker exec "$T1" cat "$ROOT_FILE")" = "$ROOT_BEFORE" ] || fail "the file changed before a second person approved"
+pass "a removal asked for by one administrator; the one who asked cannot approve it, and nothing changed"
+OUT=$(curl -s -H "X-API-Key: $BOB" -X POST "$API/api/ssh-key-removals/$RID/approve")
+echo "$OUT" | jq -e '.state == "removed" and .decided_by == "bob" and (.result | contains("finds it gone"))' >/dev/null || fail "the approval: $OUT"
+WANT=$(printf '%s\n' "$ROOT_BEFORE" | grep -vxF "$(cat "$WORK/stranger.pub")")
+[ "$(docker exec "$T1" cat "$ROOT_FILE")" = "$WANT" ] || fail "root's file after: $(docker exec "$T1" cat "$ROOT_FILE")"
+[ "$(docker exec "$T1" stat -c '%a %U' "$ROOT_FILE")" = "$MODE_BEFORE" ] || fail "the file's mode or owner changed"
+[ "$(others)" = "$OTHERS" ] || fail "another file changed"
+pass "approved by a second administrator: the stranger's line left root's file, the CA line stayed, mode and owner kept, no other file changed"
+api GET "/api/standing-ssh-keys?target_id=$ID1" | jq -e --arg f "$STRANGER" '[.keys[] | select(.account == "root" and .fingerprint == $f)] | length == 0' >/dev/null || fail "the scan after still finds the key"
+[ "$(psql_in "$PG" pam "select (select min(id) from audit_events where action = 'ssh_key.removing') < (select min(id) from audit_events where action = 'ssh_key.removed')")" = t ] || fail "the removal's lines were not on record before the file changed"
+pass "the scan after finds it gone, and the lines removed were on record before the file changed"
