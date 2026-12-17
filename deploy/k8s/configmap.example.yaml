@@ -213,6 +213,17 @@ data:
   # schedule, on a volume the database's administrators cannot write to.
   # PAM_AUDIT_CHECKPOINT_DIR: "/checkpoints"
   # PAM_AUDIT_CHECKPOINT_INTERVAL_MIN: "60"
+  # Evidence on write-once storage (PAMv2's Phase 32): an S3 bucket with
+  # Object Lock for checkpoints, the retention archive and recordings, each
+  # locked in compliance mode for RETAIN_DAYS; the start refuses a bucket
+  # without Object Lock. Its keys are in the Secret; unset there, the AWS
+  # default chain signs (an IRSA role, say).
+  # PAM_EVIDENCE_S3_BUCKET: "pam-evidence"
+  # PAM_EVIDENCE_S3_RETAIN_DAYS: "2555"
+  # PAM_EVIDENCE_S3_STORE: "checkpoints,archive,recordings"
+  # PAM_EVIDENCE_S3_ENDPOINT: "https://s3.eu-west-1.amazonaws.com"
+  # PAM_EVIDENCE_S3_REGION: "eu-west-1"
+  # PAM_EVIDENCE_S3_PREFIX: "pam/prod"
 
   # --- Audit → SIEM forwarding ---------------------------------------------
   # Leader-locked, so N replicas do not emit duplicate records.

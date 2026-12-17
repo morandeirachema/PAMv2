@@ -3,7 +3,7 @@
 > Every protocol PAMv2 speaks or brokers, and every cryptographic mechanism it
 > relies on — with the file that implements each one.
 >
-> Last updated: 2026-12-13 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
 
 **The FIPS build and the cipher profile** (PAMv2's Phase 22) have a page of their own,
 [FIPS](FIPS.md): every algorithm below marked approved or not by the Go Cryptographic Module
@@ -383,6 +383,7 @@ containment rather than cryptography:
 | **ICAP** (RFC 3507 RESPMOD) to an AV/DLP gateway — SFTP files, and RDP/VNC files and clipboard held until judged | `internal/icap` | **Plain TCP only in v1** — no `icaps://`/TLS support; deploy the ICAP gateway on a trusted internal network, the same posture as guacd above |
 | **CyberArk Conjur** | `internal/conjur` | TLS 1.2, optional pinned CA. Sources `PAM_MASTER_KEY`/`PAM_API_KEY` at boot, fail-loud |
 | **AWS KMS** | `internal/vault/awskms.go` | Yes (SDK) |
+| **S3** (an evidence bucket with Object Lock: GetObjectLockConfiguration, HeadObject, PutObject, GetObject, ListObjectVersions; PAMv2's Phase 32) | `internal/worm` | Per `PAM_EVIDENCE_S3_ENDPOINT`'s scheme (`https://s3.<region>.amazonaws.com` by default; `http://` is warned about at start); TLS 1.2 floor, system roots. Every request is signed with **SigV4** (HMAC-SHA-256, the AWS SDK's signer) over a SHA-256 of its body; each write carries `x-amz-checksum-sha256` and, outside the FIPS build's enforcing mode, `Content-MD5` (S3's integrity header, not a security primitive). No redirect is followed |
 | **PostgreSQL LISTEN/NOTIFY** | `internal/store/pgstore/killbus.go`, `livebus.go`, `stepupbus.go` | Per connection string. The live-monitor relay's payloads are additionally **sealed with AES-256-GCM** under a shared-custody key (`internal/session/livecrypto.go`) — necessary because NOTIFY channels have no privilege model, so `sslmode` protects the hop but not the *readers* of the channel. The kill bus is sealed by the same key: its selectors carry an AES-256-GCM seal over a timestamp bound to the target fields, so a kill can be neither forged nor replayed. The step-up decision bus is sealed the same way — session/**pause**/verdict/decider as AAD, ±2 min freshness — and the shared `stepups` inventory stores each paused **statement** as an AES-256-GCM envelope under that key (AAD: session/actor/replica), so a database observer reads ciphertext and a fabricated pending row fails to open and is never listed. The **pause** in the decision's AAD is what makes freshness enough: a session pauses once per flagged statement, so a seal naming only the session stayed applicable to the *next* pause for as long as its timestamp held |
 | **TCP reachability probes** | `internal/discovery` | n/a — connect-only, ports 22/1433/3389/5985/5986 |
 
@@ -551,8 +552,9 @@ whole set.
 egressing integrations they gate — the ITSM webhook, the vendor-attestation
 webhook, the posture-attestation webhook, the on-call-attestation webhook,
 the Slack notification webhook, the ICAP AV/DLP gateway, the SIEM
-forwarder, Conjur and the webhook alerter — and **hard-refuse**
-the AWS-KMS KEK and Entra outright. Name a variable in `PAM_OT_AIRGAP_ALLOW` to
+forwarder, Conjur, the webhook alerter and the evidence bucket's endpoint — and
+**hard-refuse** the AWS-KMS KEK, Entra and an evidence bucket with no endpoint
+(AWS S3) outright. Name a variable in `PAM_OT_AIRGAP_ALLOW` to
 assert it resolves inside the enclave. Four caveats an auditor should know:
 **alerting is disabled entirely** under air-gap regardless of the allow-list (the
 alerter is replaced with a no-op, so allow-listing the webhook does not bring it
@@ -611,6 +613,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | Phase 32: S3 to an evidence bucket with Object Lock (`internal/worm`, SigV4), outbound and under the air gap. |
 | 2026-12-13 | Phase 22: the FIPS build and the cipher profile ([FIPS](FIPS.md)); `internal/aesgcm`; Phase 18's `SharedAccountAAD`. |
 | 2026-12-12 | The audit of 2026-12-12: §2.3's table says what its prose said since Phase 6 (the chain and its signed head are always on, and the chain library's). |
 | 2026-12-07 | Phase 6, step 3a: the primary trail is chained always. |

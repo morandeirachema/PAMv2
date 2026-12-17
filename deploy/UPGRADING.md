@@ -832,6 +832,34 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 32: evidence on write-once storage
+
+- **Nothing reaches a bucket until you name one.** With `PAM_EVIDENCE_S3_BUCKET` unset no
+  request leaves for S3 and every directory works as before. No migration.
+- **Set, the bucket must have Object Lock, and say so**: the server does not start against a
+  bucket whose `GetObjectLockConfiguration` is not `Enabled`, that is not there, or that does
+  not answer within 30 seconds. Object Lock is chosen when a bucket is made; make a new one
+  (`aws s3api create-bucket … --object-lock-enabled-for-bucket`, `mc mb --with-lock`).
+- **`PAM_EVIDENCE_S3_RETAIN_DAYS` has no default** and is final for every object written:
+  a compliance-mode lock is not shortened by anyone, the bucket's administrators included.
+  Choose it before the first start, and give the server's keys no permission to delete
+  (the policy is in the [admin guide](../docs/ADMIN-GUIDE.md#92a-evidence-on-write-once-storage)).
+- **The directories stay as they are.** The bucket is written beside
+  `PAM_AUDIT_CHECKPOINT_DIR` and `PAM_RETENTION_ARCHIVE_DIR`, and either may be unset once it
+  is there: the trail is held to the newest checkpoint of both places, and retention cuts the
+  trail behind the bucket's archive alone. Recordings are still written to
+  `PAM_RECORDING_DIR` first; retention removes one only after the bucket holds it.
+- **The retention worker now sweeps at start**, and then every
+  `PAM_RETENTION_INTERVAL_HOURS`. Before, the first sweep came one interval after the start,
+  so a server restarted daily with the default interval never swept. If you set retention
+  windows and restart often, expect the first start after the upgrade to archive and prune
+  what had been waiting.
+- **`GET /api/audit/verify`'s `checkpoint`** says where the newest came from, `source:
+  directory` or `bucket`, and its unreadable case says `the checkpoints could not be read`.
+- **`-verify-checkpoints` and `-verify-export` read `s3://` addresses**, with
+  `PAM_EVIDENCE_S3_*` from the environment.
+- **Leave recordings out** of `PAM_EVIDENCE_S3_STORE` if a locked copy of each costs more
+  than it is worth to you, and turn on `PAM_RECORDING_ENCRYPT` if you keep them there.
 ## Phase 31: Kubernetes exec sessions for people
 
 - **Nothing changes until you set `PAM_K8S_EXEC_SESSIONS=true`.** Off, a login that names a pod

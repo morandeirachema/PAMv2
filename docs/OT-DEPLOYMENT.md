@@ -2,7 +2,7 @@
 
 > **Living document.** Update when an OT-relevant control or flow changes.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
 
 > ⚠️ **Alpha · for learning purposes. Not production, not externally audited.** This guide
 > describes how PAMv2 is *designed* to fit an OT architecture; validate every
@@ -145,8 +145,8 @@ PAM_OT_AIRGAP=true
   used to be read in exactly one place — choosing the alerter — so it silenced
   alerts and nothing else while the ITSM webhook, the vendor-attestation webhook,
   the SIEM forwarder, Conjur, a cloud KEK and a cloud identity provider all still
-  reached the network. It now enforces its own name. Today the list is the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook and the report digest,
-  and a cloud KEK (`aws-kms`) or Entra ID is refused with no escape hatch.
+  reached the network. It now enforces its own name. Today the list is the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook, the report digest and the evidence bucket's endpoint (`PAM_EVIDENCE_S3_ENDPOINT`, an in-enclave MinIO, say),
+  and a cloud KEK (`aws-kms`), Entra ID or an evidence bucket with no endpoint (AWS S3) is refused with no escape hatch.
 - **The rule is default-deny with a per-variable escape hatch**, because
   "air-gapped" rarely means "no network" — it usually means *nothing leaves this
   enclave*. A local Conjur, an in-DMZ SIEM collector or a self-hosted Keycloak
@@ -206,4 +206,5 @@ unbuilt (it needs hardware to verify honestly) is:
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | PAMv2's Phase 32: the evidence bucket's endpoint is in the air gap's list, and a bucket on AWS S3 is refused under it. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |
