@@ -418,6 +418,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_K8S_CA_FILE` | | (system roots) | PEM CA bundle verifying a Kubernetes API server's certificate. Most on-prem clusters use a private CA, so most deployments set this; several clusters' CAs may be concatenated into one file. |
 | `PAM_K8S_INSECURE_SKIP_VERIFY` | | `false` | Disable that verification entirely (kind/minikube demos only). The vaulted bearer token would then be handed to whoever answers for the API server; the server logs a warning at startup when it is on. |
 | `PAM_K8S_TIMEOUT_SEC` / `PAM_K8S_MAX_RESPONSE_KB` | | `30` / `1024` | Bounds on one brokered Kubernetes operation: how long it may take, and how large a response may be before it fails closed (a truncated object or log is worse than none). |
+| `PAM_K8S_EXEC_SESSIONS` | | `false` | A person's shell, or one command, in a pod of a `kubernetes` target, through the SSH gateway (`ssh <namespace>/<pod>[/<container>]@<target>@pam-host`) and the portal's terminal, on a token made for the session by the target's `k8s_token_request` credential and bound to a Secret deleted when the session ends (PAMv2's Phase 31). Off: no pod login is brokered and the cluster sees no `pods/exec`. See *Kubernetes exec sessions*. |
 | `PAM_ENDPOINT_AGENTS_ENABLED` | | `false` | Accept **outbound-only endpoint agents** on the SSH listener (`endpoint-agent:<name>` login with the agent's own bearer key) and register the `/api/endpoint-agents` routes; a target bound to an agent is then reached only through its reverse tunnel, never dialed. Off = the login is refused and the routes are absent. See "Outbound-only endpoint agents" under §5. Also enables **session probes** (`PAM_AGENT_MODE=probe` on the agent): the `/api/probes*` and `/api/probe-rules*` routes. |
 | `PAM_SSH_JUMP_HOST` / `_USER` / `_KEY` | | (direct) | Reach SSH targets only routable through a **bastion**: the proxy opens a `direct-tcpip` channel through the jump host, authenticating to it with the private key at `_KEY` (public-key only). Set all three; leave unset for a direct dial. |
 | `PAM_GUACD_ADDR` | | (RDP off) | `host:port` of the `guacd` daemon that brokers RDP (the Docker/K8s/Helm deploys ship one). See §5 → *RDP*. |
@@ -1209,11 +1210,10 @@ operation form and shows the cluster's answer.
 
 **Deliberate boundaries (v1):**
 
-- **`exec`, `attach` and `port-forward` are not brokered.** kubectl upgrades
-  those to a multiplexed SPDY/WebSocket stream; auditing what crosses it needs a
-  stream parser this codebase has no precedent for, so they are documented as
-  out of scope rather than half-built. Use the SSH proxy to reach a node, or a
-  cluster-side break-glass procedure, when you need an interactive shell in a pod.
+- **`exec`, `attach` and `port-forward` are not operations.** A shell in a pod
+  is a *session* instead, through the SSH gateway and the portal's terminal, on
+  a token made for it (*Kubernetes exec sessions*, next). `attach` and
+  `port-forward` are not brokered.
 - **Bearer tokens only.** Client-certificate credentials are a keypair, not a
   string, and a cluster cannot revoke one — which conflicts with PAMv2's
   revoke-and-rotate model. Use a service-account token (ideally short-lived and
@@ -1232,6 +1232,87 @@ Audit: `k8s.run` (target, service account, the command, the cluster's status,
 the transcript + its hash), `k8s.denied` (target policy / vendor contract),
 `k8s.refused` (recording required), `k8s.error` (the call never got an answer),
 plus `command.blocked` and the usual `access.denied` from the shared gates.
+
+### Kubernetes exec sessions — a shell in a pod
+
+With **`PAM_K8S_EXEC_SESSIONS=true`** (PAMv2's Phase 31) a person opens a shell,
+or runs one command, in a pod of a `kubernetes` target through the SSH gateway,
+or the portal's terminal, instead of taking a token and running `kubectl exec`
+outside PAMv2. The login names the pod, `<namespace>/<pod>[/<container>]`,
+where an SSH login names an account:
+
+```bash
+ssh -t -p 2222 -l 'payments/web-0@prod-cluster' pam-host          # a shell
+ssh -p 2222 -l 'payments/web-0/app@prod-cluster' pam-host 'ls /'  # one command, in container app
+```
+
+**No standing token.** The target holds a **`k8s_token_request`** credential:
+the token of a *minting* service account whose only rights are to ask
+TokenRequest for tokens of one account (the credential's `template`,
+`namespace/name`) and to make and delete Secrets in that account's namespace.
+Per session PAMv2, as the minter, makes an empty Secret
+`pamv2-session-<session id>`, asks for a token of the template's account
+**bound to that Secret**, for ten minutes (the least the API takes), uses it
+once to open `pods/exec`, and deletes the Secret when the session ends. The API
+server refuses a bound token whose object is gone, so the token ends with the
+session; if the deletion fails, at its ten minutes. Nobody is shown it, and a
+standing `k8s_token` on the same target is never used for a session. Apply
+[`deploy/k8s/k8s-exec-session-rbac.example.yaml`](../deploy/k8s/k8s-exec-session-rbac.example.yaml)
+to the cluster (the two accounts, an exec role in each namespace you grant, and
+an admission policy that holds the minter to empty, labelled Secrets), then:
+
+```bash
+kubectl -n pamv2-exec create token pamv2-exec-minter --duration=720h
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/credentials \
+  -d '{"target_id":42,"username":"pamv2-exec-minter","secret_type":"k8s_token_request","template":"pamv2-exec/pamv2-exec","secret":"eyJhbGci..."}'
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/grants \
+  -d '{"subject_type":"group","subject":"sre","namespaces":["payments"]}'
+```
+
+**Every gate of an SSH session**, in its order: the role, the source lists,
+posture and on-call, the target's grants and safe, per-session MFA, a typed
+reason, approvals (a single-use one is spent), the vendor contract, the session
+cap, and `session.start` on record before the credential is opened. On top of
+them, **the namespaces a grant names**: a person's grant on a `kubernetes`
+target may name namespaces, and the pod's namespace must be one that a grant
+admitting the person names, or any when one of them names none (an
+administrator admitted without a grant, and a target no grant gates, are not
+narrowed). A pod outside them is refused before anything is spent:
+`session.denied … namespace:<ns> reason:namespace-not-granted`. The cluster's
+RBAC for the template's account is the outer boundary.
+
+**Inside the session.** The canonical line, `kubectl exec -it web-0 -c app -n
+payments -- /bin/sh` for a shell or `kubectl exec -i web-0 -n payments -- ls /`
+for a command, is what the deny and allow lists and the person's restriction
+rules (subprotocol `kubernetes`) match before the cluster hears of it: `^kubectl
+exec ` in `PAM_COMMAND_DENY_FILE` forbids exec sessions outright. The target's
+rights apply (`ssh_shell` for a shell, `ssh_exec` for a command); SFTP, X11 and
+forwards are refused. The session is recorded (the canonical line first),
+watched live, listed by `GET /api/sessions` as protocol `kubernetes`, ended by a
+kill, the idle clock or the grant's deadline, and held to mandatory supervision.
+One shell or command per connection, so one token per session. An observer
+login (`+observe`) gets a shell it cannot type into, and no command.
+
+**The portal's terminal.** *Work with Targets* → **11** on a `kubernetes`
+target asks for the pod; `POST /api/ssh-token` with `"pod":"payments/web-0"`
+mints the terminal token, and the gateway decides as above.
+
+**For agents: none.** An agent's key opens no session at the gateway (the agent
+role may not connect), the agents' door has no tool that reaches a pod's exec,
+and the agent broker's threat model keeps it so.
+
+Audit: `session.start … protocol:kubernetes pod:<namespace>/<pod>`, `k8s.exec`
+(the canonical line, written before it runs), `k8s.token_issued` (the account,
+the minter, the expiry, the bound Secret and the token's `jti`, which the
+cluster's own audit log records as `authentication.kubernetes.io/credential-id:
+JTI=…`), `k8s.token_ended` (`outcome:deleted`, or `delete-failed`),
+`session.record`, `session.end … protocol:kubernetes`; the refusals
+`session.denied reason:namespace-not-granted`, `session.denied
+reason:protocol-not-proxyable why:k8s-exec-off|no-pod|no-minting-credential`,
+`session.error reason:token-failed|exec-failed|bad-template`,
+`command.blocked`, `restriction.killed`. CI runs it on a real cluster
+(`k8s-exec-session.sh`): a kind cluster with the example manifests as written,
+a real OpenSSH client, and the cluster's audit log read back.
 
 ### Outbound-only endpoint agents — reaching targets PAMv2 cannot dial
 
@@ -7013,6 +7094,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | PAMv2's Phase 31: *Kubernetes exec sessions*, a person's shell in a pod through the SSH gateway and the portal's terminal (`PAM_K8S_EXEC_SESSIONS`), on a token made for the session from a `k8s_token_request` credential and bound to a Secret deleted at its end; a person's grant names namespaces on a `kubernetes` target. |
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
 | 2026-12-17 | PAMv2's Phase 30: *Web targets (self-hosted consoles)*, the web session listener (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, `PAM_WEB_UPSTREAM_CA`), `web_login`, what a session records and refuses; `web` in the table of protocols. |
 | 2026-12-17 | The four findings the review left open, fixed: a key file reached through a link into `/proc`, `/sys` or `/dev` is not read; a notice address holds no query string; a SCIM key for groups leaves a person a live sign-in makes privileged; PKCS#11 replicas make one key and reopen a dropped session. |
