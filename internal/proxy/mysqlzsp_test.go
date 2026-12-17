@@ -99,6 +99,26 @@ func TestMySQLGatewayAccountPerSession(t *testing.T) {
 		if q[len(q)-1] != "SELECT name FROM customers" || q[len(q)-3] != "SET ROLE `app_reader`" {
 			t.Fatalf("%s: the server ran %q", version, q)
 		}
+		// The account is PAMv2's: the session cannot give it a password of
+		// its own (the review of Phase 34). MySQL's also needs the current
+		// one (PASSWORD REQUIRE CURRENT), which only PAMv2 knew.
+		for _, sql := range []string{"SET PASSWORD = 'mine'", "ALTER USER USER() IDENTIFIED BY 'mine'"} {
+			if _, err := cl.Query(sql, 0); err == nil || !strings.Contains(err.Error(), "is not changed") {
+				t.Fatalf("%s: %q through the gateway: %v", version, sql, err)
+			}
+		}
+		if got := fake.Queries(); len(got) != len(q) {
+			t.Fatalf("%s: a refused statement reached the server: %q", version, got[len(q):])
+		}
+		create := ""
+		for _, s := range q {
+			if strings.HasPrefix(s, "CREATE USER ") {
+				create = s
+			}
+		}
+		if strings.Contains(version, "MariaDB") == strings.HasSuffix(create, " PASSWORD REQUIRE CURRENT") {
+			t.Fatalf("%s: %q", version, create)
+		}
 		rows, _ := st.ListMySQLAccounts(context.Background())
 		if len(rows) != 1 || rows[0].Account != name || rows[0].Holder != "session:"+strings.TrimPrefix(name, "pam_") || rows[0].Actor == "" {
 			t.Fatalf("%s: the record during the session: %+v", version, rows)

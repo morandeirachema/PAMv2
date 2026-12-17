@@ -1041,7 +1041,11 @@ mysql … -u 'reader@my-01' …   # the session runs as pam_<session id>, holdin
   by the same route; a gateway behind a NAT pool whose source address changes from one
   connection to the next is not supported (the session is refused, not opened wider). The
   password is 24 random bytes, never logged, never shown, and the account is made `REQUIRE SSL
-  WITH MAX_USER_CONNECTIONS 1` (on MySQL `IDENTIFIED WITH caching_sha2_password`).
+  WITH MAX_USER_CONNECTIONS 1` (on MySQL `IDENTIFIED WITH caching_sha2_password` and `PASSWORD
+  REQUIRE CURRENT`). The session cannot change the account: a statement that would (`SET
+  PASSWORD`, `ALTER USER`, `RENAME USER`, anything `IDENTIFIED`) is refused at the gateway and
+  in `db_query` (`command.blocked … pattern:account_change`), so no account outlives a failed
+  drop with a password somebody knows.
 - **On record before it is made**: a row in the store (`mysql_accounts`, migration 0106) and
   `db.account.create` in the trail; if either cannot be written, nothing is made and the
   session is refused. A making the server refuses part way (the grant) drops what it made
@@ -1065,7 +1069,11 @@ mysql … -u 'reader@my-01' …   # the session runs as pam_<session id>, holdin
   holds. A live session beats its row every minute, on whichever replica it runs; a row unbeaten
   for five minutes belongs to nobody alive (a crash, a failed drop), and is dropped as the
   credential that made it (`credential.use` first, then `db.account.drop … via:sweep`), at most
-  once every five minutes; its third failure is said again (`db.account.drop_failed`, actor
+  once every five minutes, on the server it was made on (the row keeps its address) and under
+  verification no weaker than the door's that made it (the row keeps that too: the target's CA,
+  the system's roots, `PAM_DB_UPSTREAM_CA`/`_TLS_VERIFY`, or none). A row whose target now names
+  another server is said at once (`db.account.drop_failed`, a finding and an alert) and dropped
+  nowhere; drop the account by hand where it was made. Its third failure is said again (`db.account.drop_failed`, actor
   `system`). Only the record is swept, never the server's own list of accounts: the record is
   written before an account is made, so it holds every one PAMv2 made, and reading the server's
   list would need the provisioner to read `mysql.user`. A record whose target or credential is

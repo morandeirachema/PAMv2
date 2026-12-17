@@ -1296,7 +1296,11 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/8/credentials" -d '{"kind
 
 `template` is a role (`CREATE ROLE`) each call's account is made with: a plain identifier of at
 most 32 characters, never beginning with `pam_`. A statement refused without a connection
-(read_only's rule, a second statement, the server's files) makes no account. Per call:
+(read_only's rule, a second statement, the server's files) makes no account, and neither does a
+statement that would change the account (`SET PASSWORD`, `ALTER USER`, `RENAME USER`, anything
+`IDENTIFIED`), refused even in `read_write`. The sweep drops a left-behind account on the
+server it was made on, under verification no weaker than this leg's (`PAM_DB_SSLMODE`, the
+target's CA). Per call:
 1. As the administrative login, the agent broker reads where the server sees it from (`USER()`),
    records `'pam_<call id>'@'<that host>'` in the server's record of accounts made
    (`mysql_accounts`) and the trail (`db.account.create`, `via:db_query`), and only then makes

@@ -15,6 +15,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/mysqlacct"
 	"github.com/morandeirachema/pamv2/internal/mysqlwire"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )
 
 // dbQueryTool runs one SQL statement on a granted postgres, mssql or mysql target
@@ -212,14 +213,26 @@ func (t *dbQueryTool) runMySQLEphemeral(ctx context.Context, agent string, targe
 	if t.s.opts.MySQLAccounts == nil {
 		return dbexec.Result{}, errors.New("an account made per call needs pam-server's record of the accounts it makes; call refused")
 	}
+	// The account is PAMv2's: a statement that would change it, its password
+	// above all, is refused before it is made (the review of Phase 34).
+	if mysqlacct.ChangesAccount(sql) {
+		return dbexec.Result{}, errors.New("a call's account is PAMv2's: a statement that changes an account is refused")
+	}
 	tcfg, err := t.s.opts.MySQL.TLSFor(target.Host, []byte(target.CA))
 	if err != nil {
 		return dbexec.Result{}, err
 	}
+	tlsMode := serverstore.TLSAny
+	switch {
+	case target.CA != "":
+		tlsMode = serverstore.TLSTargetCA
+	case tcfg != nil:
+		tlsMode = serverstore.TLSSystemRoots
+	}
 	maker := &mysqlacct.Maker{Record: t.s.opts.MySQLAccounts, Audit: t.s.mustAudit, Log: t.s.log, Timeout: t.s.opts.MySQL.Timeout,
 		Alert: func(ctx context.Context, actor, action, detail string) { t.s.alert(ctx, action, actor, detail) }}
 	call := broker.CallIDOf(ctx)
-	made, err := maker.Make(ctx, mysqlacct.Request{Addr: mysqlwire.Addr(target.Host, target.Port), TLS: tcfg,
+	made, err := maker.Make(ctx, mysqlacct.Request{Addr: mysqlwire.Addr(target.Host, target.Port), TLS: tcfg, TLSMode: tlsMode,
 		TargetID: target.ID, Target: target.Name, CredentialID: cred.ID, User: cred.Username,
 		Secret: func(ctx context.Context) (string, error) {
 			return t.s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))

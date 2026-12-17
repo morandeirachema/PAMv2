@@ -105,15 +105,28 @@ func NewPassword() string {
 // CreateSQL is the statement that makes a: TLS required, one connection at a
 // time (the one PAMv2 opens), and on MySQL caching_sha2_password named, so a
 // server whose default is still mysql_native_password (SHA-1, refused in the
-// FIPS build) does not choose it. MariaDB has no caching_sha2_password; it
-// takes its default.
+// FIPS build) does not choose it, and PASSWORD REQUIRE CURRENT, so the
+// session cannot set a password of its own choosing without the one only
+// PAMv2 knows (the review of Phase 34). MariaDB has neither; it takes its
+// default plugin, and the doors refuse a statement that changes the account
+// (ChangesAccount).
 func CreateSQL(a Account, password string, mariadb bool) string {
-	auth := "IDENTIFIED WITH caching_sha2_password BY '" + password + "'"
 	if mariadb {
-		auth = "IDENTIFIED BY '" + password + "'"
+		return "CREATE USER " + a.String() + " IDENTIFIED BY '" + password + "' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1"
 	}
-	return "CREATE USER " + a.String() + " " + auth + " REQUIRE SSL WITH MAX_USER_CONNECTIONS 1"
+	return "CREATE USER " + a.String() + " IDENTIFIED WITH caching_sha2_password BY '" + password +
+		"' REQUIRE SSL WITH MAX_USER_CONNECTIONS 1 PASSWORD REQUIRE CURRENT"
 }
+
+// accountChange is a statement that changes an account, its password above
+// all, written anywhere in a statement (a PREPARE … FROM '…' included).
+var accountChange = regexp.MustCompile(`(?is)\bset\s+password\b|\balter\s+user\b|\brename\s+user\b|\bidentified\b`)
+
+// ChangesAccount reports whether sql may change an account (SET PASSWORD,
+// ALTER USER, RENAME USER, anything IDENTIFIED): refused to a session or call
+// that runs as an account PAMv2 made, so nobody gives it a password they know,
+// which would outlive a drop that failed (the review of Phase 34).
+func ChangesAccount(sql string) bool { return accountChange.MatchString(sql) }
 
 // GrantSQL grants a its template, the one role it holds.
 func GrantSQL(a Account) string { return "GRANT `" + a.Template + "` TO " + a.String() }

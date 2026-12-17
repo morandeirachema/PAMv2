@@ -65,6 +65,16 @@ func (s *Server) openMySQLAdmin(ctx context.Context, row store.MySQLAccount) (my
 	if err != nil || t.Protocol != "mysql" {
 		return mysqlwire.DialConfig{}, errors.New("its target is gone: " + byHand)
 	}
+	// Where it was made, and nowhere else: a target pointed at another
+	// server since would take a DROP USER IF EXISTS for a drop (the review of
+	// Phase 34). A row from before the address was recorded has none.
+	if row.Addr != "" && row.Addr != mysqlwire.Addr(t.Host, t.Port) {
+		return mysqlwire.DialConfig{}, fmt.Errorf("%w (made on %s, now %s): %s", mysqlacct.ErrMoved, row.Addr, mysqlwire.Addr(t.Host, t.Port), byHand)
+	}
+	tcfg, err := s.sweepTLS(t, row)
+	if err != nil {
+		return mysqlwire.DialConfig{}, err
+	}
 	c, err := s.store.GetCredential(ctx, row.CredentialID)
 	if err != nil || c.TargetID != t.ID || !c.MakesAccounts() {
 		return mysqlwire.DialConfig{}, errors.New("the administrative login that made it is gone: " + byHand)
@@ -77,15 +87,34 @@ func (s *Server) openMySQLAdmin(ctx context.Context, row store.MySQLAccount) (my
 	if err != nil {
 		return mysqlwire.DialConfig{}, errors.New("the administrative login that made it cannot be opened")
 	}
-	tcfg := s.dbUpstreamTLS
-	if t.CA != "" {
-		// A target that names its own CA (the agent broker's) is verified
-		// against it, as db_query's leg is.
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(t.CA)) {
-			return mysqlwire.DialConfig{}, errors.New("the target's CA holds no certificate")
-		}
-		tcfg = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-	}
 	return mysqlwire.DialConfig{Addr: mysqlwire.Addr(t.Host, t.Port), User: c.Username, Password: secret, TLS: tcfg, Timeout: 10 * time.Second}, nil
+}
+
+// sweepTLS is the verification the sweep signs in under: never weaker than the
+// door that made the account (the review of Phase 34), since the
+// administrative password crosses inside it. The door's own verification is
+// on the row; the deployment's PAM_DB_UPSTREAM_CA / _TLS_VERIFY is used when
+// it is at least as strong.
+func (s *Server) sweepTLS(t *store.Target, row store.MySQLAccount) (*tls.Config, error) {
+	switch row.TLS {
+	case store.TLSTargetCA:
+		pool := x509.NewCertPool()
+		if t.CA == "" || !pool.AppendCertsFromPEM([]byte(t.CA)) {
+			return nil, errors.New("the target's CA, which the account was made under, is gone: drop it by hand")
+		}
+		return &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12, ServerName: t.Host}, nil
+	case store.TLSSystemRoots:
+		if s.dbUpstreamTLS != nil {
+			return s.dbUpstreamTLS, nil // a pinned CA, or the system's roots
+		}
+		return &tls.Config{MinVersion: tls.VersionTLS12, ServerName: t.Host}, nil
+	case store.TLSUpstream:
+		if s.dbUpstreamTLS == nil {
+			return nil, errors.New("the account was made under PAM_DB_UPSTREAM_CA or _TLS_VERIFY, which this server does not set")
+		}
+		return s.dbUpstreamTLS, nil
+	case store.TLSAny, "":
+		return s.dbUpstreamTLS, nil
+	}
+	return nil, errors.New("the account's record names no verification PAMv2 knows")
 }

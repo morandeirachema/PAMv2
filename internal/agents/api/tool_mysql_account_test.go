@@ -158,3 +158,39 @@ func TestMySQLAccountPerCallNeedsTheRecord(t *testing.T) {
 		t.Fatalf("the server was sent %q", fake.Queries())
 	}
 }
+
+const mysqlWritePolicy = `
+rules:
+  - id: writes
+    tool: db_query
+    agents: [bot]
+    when: { args.target: shop-db, args.mode: read_write }
+    effect: allow
+`
+
+// TestACallsAccountIsNotChanged (the review of Phase 34): even read_write, a
+// statement that would change the call's account (its password above all) is
+// refused before any account is made.
+func TestACallsAccountIsNotChanged(t *testing.T) {
+	fake := mysqltest.Start(t, "agents_admin", mysqlAdminPassword)
+	fake.SetRole("shop_reader", "SELECT ON `shop`.*")
+	h := newMCPHarnessWith(t, mysqlWritePolicy, func(o *api.Options) {
+		o.MySQL = mysqlexec.Config{Timeout: 5 * time.Second}
+		o.MySQLAccounts = servermem.New()
+	})
+	var tgt map[string]any
+	h.want(h.do("POST", "/api/targets", adminKey, map[string]any{"name": "shop-db", "kind": "mysql", "host": fake.Host, "port": fake.Port, "database": "shop"}, &tgt), 201)
+	id := int(tgt["id"].(float64))
+	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "ephemeral_role", "username": "agents_admin", "secret": mysqlAdminPassword, "template": "shop_reader"}, nil), 201)
+	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/grants", id), adminKey, map[string]any{"agent": "bot"}, nil), 201)
+	sid := h.initialize(h.botKey)
+	for _, sql := range []string{"SET PASSWORD = 'mine'", "ALTER USER USER() IDENTIFIED BY 'mine'"} {
+		_, out := h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "db_query", "arguments": map[string]any{"target": "shop-db", "sql": sql, "mode": "read_write"}})
+		if res := callResult(t, out); res["status"] == "executed" || !strings.Contains(fmt.Sprint(res), "changes an account") {
+			t.Fatalf("%q: %v", sql, res)
+		}
+	}
+	if len(fake.Queries()) != 0 {
+		t.Fatalf("the server was sent %q", fake.Queries())
+	}
+}
