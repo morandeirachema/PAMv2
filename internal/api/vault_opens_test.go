@@ -20,6 +20,7 @@ const recordedByUse = "recordUse"
 // why it does not need to.
 var vaultOpens = map[string]string{
 	"Server.runAccountScan":          recordedByUse,
+	"Server.removeSSHKey":            recordedByUse, // PAMv2's Phase 35: the login that reads and rewrites one key file
 	"Server.reconcileOne":            recordedByUse,
 	"Server.rotateCredential":        recordedByUse,
 	"Server.loadGroupMembers":        recordedByUse,

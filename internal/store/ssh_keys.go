@@ -53,3 +53,58 @@ type SSHKeyStore interface {
 	// of all, by target then id.
 	ListDiscoveredSSHKeys(ctx context.Context, targetID int64) ([]DiscoveredSSHKey, error)
 }
+
+// SSHKeyRemoval is a request to remove one standing key from one account's
+// file on a target (PAMv2's Phase 35), and what came of it. One person asks,
+// another decides; PAMv2 removes exactly the lines holding that key, through
+// the target's vaulted login, and scans the target again.
+type SSHKeyRemoval struct {
+	ID          int64     `json:"id"`
+	TargetID    int64     `json:"target_id"`
+	Target      string    `json:"target"`
+	Account     string    `json:"account"`
+	File        string    `json:"file"`
+	Fingerprint string    `json:"fingerprint"`
+	Reason      string    `json:"reason,omitempty"`
+	RequestedBy string    `json:"requested_by"`
+	RequestedAt time.Time `json:"requested_at"`
+	// DecidedBy is the second person, who approved or refused it.
+	DecidedBy string     `json:"decided_by,omitempty"`
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
+	// State is one of the SSHKeyRemoval* states.
+	State string `json:"state"`
+	// Result says what the removal did: the lines it removed, and what the
+	// scan after it found; or why it failed.
+	Result     string     `json:"result,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// The states of a key removal: pending, then refused, or approved and then
+// removed or failed.
+const (
+	SSHKeyRemovalPending  = "pending"
+	SSHKeyRemovalApproved = "approved"
+	SSHKeyRemovalRefused  = "refused"
+	SSHKeyRemovalRemoved  = "removed"
+	SSHKeyRemovalFailed   = "failed"
+)
+
+// SSHKeyRemovalStore keeps the requests to remove a standing key (PAMv2's
+// Phase 35).
+type SSHKeyRemovalStore interface {
+	// CreateSSHKeyRemoval inserts r as pending, assigning ID, Target and
+	// RequestedAt; ErrNotFound when the target is gone, ErrConflict when a
+	// removal of the same key from the same file is pending or approved.
+	CreateSSHKeyRemoval(ctx context.Context, r *SSHKeyRemoval) error
+	// GetSSHKeyRemoval returns one removal, or ErrNotFound.
+	GetSSHKeyRemoval(ctx context.Context, id int64) (*SSHKeyRemoval, error)
+	// ListSSHKeyRemovals returns every removal, newest first.
+	ListSSHKeyRemovals(ctx context.Context) ([]SSHKeyRemoval, error)
+	// DecideSSHKeyRemoval moves a pending removal to approved (approve) or
+	// refused, by decider at now: ErrConflict when it is not pending, so two
+	// decisions never both take effect.
+	DecideSSHKeyRemoval(ctx context.Context, id int64, decider string, approve bool, now time.Time) error
+	// FinishSSHKeyRemoval moves an approved removal to removed or failed
+	// with its result: ErrConflict when it is not approved.
+	FinishSSHKeyRemoval(ctx context.Context, id int64, state, result string, now time.Time) error
+}

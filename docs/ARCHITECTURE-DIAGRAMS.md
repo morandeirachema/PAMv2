@@ -906,7 +906,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 285 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 289 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1105,12 +1105,16 @@ The 285 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/shared-accounts/{id}/rotate` | CapManageCredentials |
 | POST | `/api/shared-accounts/{id}/targets` | CapManageCredentials |
 | POST | `/api/slack/interactivity` | Slack request signature (HMAC) |
+| GET | `/api/ssh-key-removals` | CapManageTargets |
+| POST | `/api/ssh-key-removals/{id}/approve` | CapManageTargets |
+| POST | `/api/ssh-key-removals/{id}/refuse` | CapManageTargets |
 | GET | `/api/ssh-keys` | CapManageUsers |
 | DELETE | `/api/ssh-keys/{id}` | CapManageUsers |
 | POST | `/api/ssh-token` | CapConnect |
 | GET | `/api/sso-subjects` | CapManageUsers |
 | DELETE | `/api/sso-subjects/{id}` | CapManageUsers |
 | GET | `/api/standing-ssh-keys` | CapReadAudit |
+| POST | `/api/standing-ssh-keys/{id}/removal` | CapManageTargets |
 | GET | `/api/targets` | CapReadInventory |
 | POST | `/api/targets` | CapManageTargets |
 | DELETE | `/api/targets/{id}` | CapManageTargets |

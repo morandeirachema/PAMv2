@@ -89,3 +89,102 @@ func sshKeyContract(t *testing.T, st store.Store) {
 		t.Fatalf("scans after the target went: %+v", scans)
 	}
 }
+
+// sshKeyRemovalContract is PAMv2's Phase 35 in the store: a removal is
+// pending when made, one key from one file is open once, a decision takes
+// effect once, only an approved removal finishes, and a target that is gone
+// takes its removals with it.
+func sshKeyRemovalContract(t *testing.T, st store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	tg := &store.Target{Name: "skr-db-01", Host: "10.8.0.2", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := st.CreateTarget(ctx, tg); err != nil {
+		t.Fatalf("CreateTarget: %v", err)
+	}
+	gone := false
+	defer func() {
+		if !gone {
+			_ = st.DeleteTarget(ctx, tg.ID)
+		}
+	}()
+	mk := func(fp string) (*store.SSHKeyRemoval, error) {
+		r := &store.SSHKeyRemoval{TargetID: tg.ID, Account: "root", File: "/root/.ssh/authorized_keys", Fingerprint: fp, Reason: "left by a contractor", RequestedBy: "alice"}
+		return r, st.CreateSSHKeyRemoval(ctx, r)
+	}
+	a, err := mk("SHA256:aaa")
+	if err != nil {
+		t.Fatalf("CreateSSHKeyRemoval: %v", err)
+	}
+	if a.ID == 0 || a.Target != "skr-db-01" || a.State != store.SSHKeyRemovalPending || a.RequestedAt.IsZero() {
+		t.Fatalf("a new removal: %+v", a)
+	}
+	if _, err := mk("SHA256:aaa"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second open removal of one key: %v, want ErrConflict", err)
+	}
+	if err := st.CreateSSHKeyRemoval(ctx, &store.SSHKeyRemoval{TargetID: tg.ID + 100000, Account: "root", File: "/f", Fingerprint: "SHA256:x", RequestedBy: "alice"}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a removal on no target: %v, want ErrNotFound", err)
+	}
+	b, err := mk("SHA256:bbb")
+	if err != nil {
+		t.Fatalf("a second key: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := st.FinishSSHKeyRemoval(ctx, a.ID, store.SSHKeyRemovalRemoved, "early", now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("finishing a pending removal: %v, want ErrConflict", err)
+	}
+	if err := st.DecideSSHKeyRemoval(ctx, a.ID, "bob", true, now); err != nil {
+		t.Fatalf("DecideSSHKeyRemoval: %v", err)
+	}
+	if err := st.DecideSSHKeyRemoval(ctx, a.ID, "carol", false, now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second decision: %v, want ErrConflict", err)
+	}
+	if _, err := mk("SHA256:aaa"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a removal of a key whose removal is approved: %v, want ErrConflict", err)
+	}
+	if err := st.DecideSSHKeyRemoval(ctx, 9999999, "bob", true, now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deciding no removal: %v, want ErrNotFound", err)
+	}
+	if err := st.FinishSSHKeyRemoval(ctx, a.ID, store.SSHKeyRemovalRemoved, "removed:1 line", now); err != nil {
+		t.Fatalf("FinishSSHKeyRemoval: %v", err)
+	}
+	if err := st.FinishSSHKeyRemoval(ctx, a.ID, store.SSHKeyRemovalFailed, "again", now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("finishing twice: %v, want ErrConflict", err)
+	}
+	if err := st.DecideSSHKeyRemoval(ctx, b.ID, "bob", false, now); err != nil {
+		t.Fatalf("refusing: %v", err)
+	}
+	if err := st.FinishSSHKeyRemoval(ctx, b.ID, store.SSHKeyRemovalRemoved, "", now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("finishing a refused removal: %v, want ErrConflict", err)
+	}
+	got, err := st.GetSSHKeyRemoval(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("GetSSHKeyRemoval: %v", err)
+	}
+	if got.State != store.SSHKeyRemovalRemoved || got.DecidedBy != "bob" || got.DecidedAt == nil || !got.DecidedAt.Equal(now) ||
+		got.Result != "removed:1 line" || got.FinishedAt == nil || got.Reason != "left by a contractor" || got.RequestedBy != "alice" || got.Target != "skr-db-01" {
+		t.Fatalf("the removal read back: %+v", got)
+	}
+	if _, err := mk("SHA256:aaa"); err != nil {
+		t.Fatalf("a new removal once the last is finished: %v", err)
+	}
+	list, err := st.ListSSHKeyRemovals(ctx)
+	if err != nil {
+		t.Fatalf("ListSSHKeyRemovals: %v", err)
+	}
+	var mine []store.SSHKeyRemoval
+	for _, r := range list {
+		if r.TargetID == tg.ID {
+			mine = append(mine, r)
+		}
+	}
+	if len(mine) != 3 || mine[0].ID <= mine[1].ID || mine[1].ID <= mine[2].ID || mine[1].State != store.SSHKeyRemovalRefused {
+		t.Fatalf("the removals, newest first: %+v", mine)
+	}
+	if err := st.DeleteTarget(ctx, tg.ID); err != nil {
+		t.Fatalf("DeleteTarget: %v", err)
+	}
+	gone = true
+	if _, err := st.GetSSHKeyRemoval(ctx, a.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a removal of a target that is gone: %v, want ErrNotFound", err)
+	}
+}
