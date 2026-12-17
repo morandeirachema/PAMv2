@@ -877,7 +877,10 @@ rows of Tiers 8–10 above, one each (Tier 15 is struck whole), and Phase 23 the
 signed head on a schedule, Phase 26 sends a signed notice when a secret rotates, and Phase 27
 keeps the SSH authority's key in an HSM or in Vault, Phase 28 finds the SSH keys standing
 on targets (Tier 4), and [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sessions
-(Tier 3's connector breadth). No phase is planned. Multi-tenancy stays a
+(Tier 3's connector breadth). [Phases 30 to 35](../ROADMAP.md#after-phase-29) are planned: web
+sessions to self-hosted consoles (Tier 3's web session proxying, without SaaS), Kubernetes exec
+sessions, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per
+session, and a standing key removed on a finding. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.

@@ -595,7 +595,11 @@ vinieron las tres pruebas con software real de la Fase 24, los puntos de control
 forma programada de la Fase 25, el aviso firmado cuando rota un secreto de la Fase 26, la
 clave de la CA de SSH en un HSM o en Vault de la Fase 27, las claves SSH encontradas en los
 objetivos (Nivel 4) de la Fase 28 y las sesiones de MySQL (la amplitud de conectores del
-Nivel 3) de la [Fase 29](../ROADMAP.md#after-phase-22). No hay ninguna fase planificada. La multitenencia sigue siendo una
+Nivel 3) de la [Fase 29](../ROADMAP.md#after-phase-22). Las [fases 30 a 35](../ROADMAP.md#after-phase-29)
+están planificadas: sesiones web a consolas propias (las sesiones web del Nivel 3, sin SaaS),
+sesiones exec de Kubernetes, pruebas en almacenamiento de una sola escritura, grupos del
+directorio justo a tiempo, cuentas de MySQL creadas por sesión y una clave permanente retirada
+a partir de un hallazgo. La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)

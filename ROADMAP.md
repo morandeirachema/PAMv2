@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–29 are shipped.** No phase is planned.
+**Phases 0–29 are shipped. Phases 30–35 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1721,15 +1721,141 @@ PostgreSQL and SQL Server sessions are brokered. MySQL, which is as common as ei
   the gateway to MySQL 8.4) and `TestMySQLLive` (`db_query` and the rotation). MariaDB and
   managed services are not run.
 
+## After Phase 29
+
+Every phase planned on 2026-12-15 has shipped, and v0.4.1 carries the fixes of their review:
+no finding of [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is open. The comparison was read
+two days before (Tier 16) and the weekly watch has found nothing since, so what is left comes
+from three places, read on 2026-12-17: the two rows of the comparison that are not struck, the
+[deferred capabilities](docs/SECURITY-GAPS.md#deferred-capabilities), and what the shipped
+phases left half done. Six can be built and proven on free software a runner starts; the rest
+stay where they are (below, *Not a phase*).
+
+The four rules of [After Phase 22](#after-phase-22) hold: every door, people and agents; off
+unless set; proven on the real thing, in CI. The order is the one of After Phase 13: what is
+missing, the largest first, because the two sessions (30 and 31) change the gateway and the
+rest do not.
+
+## Phase 30 — Web sessions to self-hosted consoles ⬜
+
+From Tier 3 of the comparison (web and SaaS session proxying). A web admin console is reached
+today by revealing its password, which is the thing a PAM exists to avoid; SSH, databases,
+WinRM, RDP and VNC are brokered, and a browser is not.
+
+- **A `web` target**: an https console, its vaulted login, and how the login is made (a form,
+  basic authentication, a header). A person opens it from the portal; PAMv2 proxies the
+  session under its own origin, makes the login with the vaulted secret, and the person never
+  sees it. Cookies stay on PAMv2's side of the proxy.
+- **The same admission as any session**: grants, groups, approvals, restrictions, time frames.
+  Every request is on record (method, path, status, bytes), a session is watched live and
+  ended as the others are, and the restriction rules and command control reach requests by
+  method and path. What a page shows is not recorded as video: the record is the requests.
+- **What it does not do**: SaaS consoles (they need accounts this repository does not have,
+  and stay in the external-infrastructure list), browser isolation, or rewriting what a page's
+  own script asks for beyond the proxied origin.
+- For agents: none. An agent has `http_call`, one request under a target's allow list; a
+  session for a person is not a tool.
+- **Proven on real software**: a self-hosted console (Gitea or Grafana) in Docker, driven by the
+  runner's Chrome: the login made with the vaulted password, a request refused by a rule, the
+  session ended by a supervisor.
+- **Done when** a person signs in to a real console through PAMv2 without the password, every
+  request is in the trail, and a deployment that names no `web` target serves none.
+
+## Phase 31 — Kubernetes exec sessions for people ⬜
+
+A `kubernetes` target is brokered one operation at a time. An operator who needs a shell in a
+pod takes a token and runs `kubectl exec` outside PAMv2, which is the standing access the
+target exists to remove.
+
+- **A shell in a pod** through the SSH gateway and the portal's terminal: the person names the
+  cluster, the namespace and the pod; PAMv2 opens `pods/exec` with a token made for this
+  session alone (TokenRequest, bounded to the session's end), and the session is recorded,
+  watched and ended as an SSH session is.
+- **Every door**: the same admission, the namespaces a grant names, the restriction rules; the
+  token is on record when it is made and is never shown.
+- For agents: none, as the agent broker's threat model decides: no tool opens `pods/exec`.
+- **Proven on real software**: a kind cluster in CI, a pod's shell reached with no standing
+  token, the token expired when the session ends.
+- **Done when** a person runs a command in a pod through PAMv2 and the cluster's own audit log
+  names the session's token, and a deployment that grants no exec opens none.
+
+## Phase 32 — Evidence on write-once storage ⬜
+
+From the admin guide's advice (*a WORM bucket*), which PAMv2 does not follow itself: checkpoints
+(Phase 25), the archive retention writes before it cuts (Phase 17) and sealed recordings are
+written to a directory, and a directory is as safe as whoever can delete in it.
+
+- **An S3 bucket with Object Lock** as the destination of each: written with a retention date in
+  compliance mode, so nobody, an administrator of the bucket included, removes it before then.
+  Read back from the bucket by the checks that read the directory today (the trail against its
+  newest checkpoint, `-verify-checkpoints`, `-verify-export`).
+- **Every door**: nothing reaches the bucket but the server's own writers; no route lists or
+  removes what is there.
+- For agents: none.
+- **Proven on real software**: MinIO with Object Lock in CI: a write, a refused delete, a read
+  back that verifies.
+- **Done when** a checkpoint, an archive and a recording each land in a locked bucket, and
+  removing one before its date is refused by the bucket itself.
+
+## Phase 33 — Just-in-time directory groups ⬜
+
+A grant can be just in time; a directory group cannot. Membership in a domain's administrators
+is standing until somebody takes it away.
+
+- **A request for a group**: approved as any access request, it puts the person's directory
+  account in an LDAP or Active Directory group for a window, and takes them out at its end, on
+  revocation, and when their access is cut. What the directory holds is reconciled: a member
+  added outside PAMv2 is a finding, one taken out is said.
+- **Every door**: the approvers of the group's rule, the person's own account only, on record
+  before the directory is changed.
+- For agents: none. An agent holds no directory account.
+- **Proven on real software**: a Samba Active Directory domain controller in CI: a member added
+  and removed on time, and a member added by hand found.
+- **Done when** a person is in a domain group for the window they were approved for and not a
+  second after, and a deployment that names no directory group changes none.
+
+## Phase 34 — MySQL accounts made per session ⬜
+
+Phase 29 brokers MySQL with the vaulted account. PostgreSQL's zero standing privilege makes a
+role for the session and drops it after; MySQL has nothing of the kind, and MariaDB is untested.
+
+- **An account per session**: an administrative login makes `pam_<session>` with a template's
+  grants, the session runs as it, and it is dropped at the end, whatever happened, with a sweep
+  for any a crash left behind. The same for an agent's `db_query` on a `mysql` target that asks
+  for it, as SQL Server's per-call logins do.
+- **Every door**: the template is an administrator's choice, and never one with `GRANT OPTION`
+  or `SUPER`.
+- **Proven on real software**: MySQL 8.4 and MariaDB in CI, for people and for agents.
+- **Done when** a session leaves no account behind on either server, and MariaDB runs the
+  gateway, the rotation and `db_query` as MySQL does.
+
+## Phase 35 — A standing key removed on a finding ⬜
+
+Phase 28 finds the keys that stand on targets and removes none: taking one out is an
+administrator's act on the target, outside PAMv2.
+
+- **Removing a key from a finding**: an administrator asks to remove one key, by fingerprint,
+  from one account's file; a second person approves; PAMv2 removes exactly that line through
+  the target's vaulted login, on record before it does, and scans the target again to show it
+  gone. Nothing else in the file changes.
+- **Every door**: four eyes always; a key PAMv2 manages is removed by rotating it, not here.
+- For agents: none. An agent's reach is its grants, and the keys on a target are not one.
+- **Proven on real software**: OpenSSH in `real-software`: a key placed by hand removed, the
+  others in the file untouched.
+- **Done when** a key found on a target is gone after an approved removal and the next scan
+  says so, and a deployment that removes nothing changes no file.
+
 **Not a phase.** Multi-tenancy stays a scope decision: one deployment serves one organisation.
 Endpoint privilege management stays a non-goal. What needs infrastructure this repository
 cannot exercise honestly stays in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md):
-web and SaaS session proxying, live cloud CIEM and cloud credentials made per call (accounts),
+SaaS session proxying (self-hosted consoles are Phase 30), live cloud CIEM and cloud credentials made per call (accounts),
 the rest of connector breadth (network devices, Oracle, SAP, mainframes), a Terraform provider
 (a module and a registry of its own), a sync out to a cloud's secret store (accounts, and a
 decision to send secrets out), and thick-client components (Windows RemoteApp hosts).
-Kerberos sign-in and serial consoles stay on the deferred list: each needs a domain or a
-device to prove, and neither has been asked for. The comparison itself is kept current by the
+Kerberos sign-in and serial consoles stay on the deferred list: Kerberos can be proven against
+a KDC in a container, and needs a decision first (a library this module does not have, or one
+written here); serial consoles need a device. Oracle sessions stay deferred: a protocol of its
+own to write, against an image of several gigabytes. The comparison itself is kept current by the
 weekly watch (CONTRIBUTING, *Keeping up with the market*): a new row is checked against the
 code and planned here before it is built.
 
@@ -1864,6 +1990,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-07 | **Phase 3, step 4: the server's inventory tables carry the agent broker's columns** (migration `0078`), ready for its rows. |
 | 2026-12-17 | **Release v0.4.0**: Phases 23 to 29 and the thirty fixes of their review. |
 | 2026-12-17 | **Release v0.4.1**: the four findings the review left open, fixed, and a session id with one spelling. |
+| 2026-12-17 | Phases 30 to 35 planned: web sessions to self-hosted consoles, Kubernetes exec sessions for people, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per session, a standing key removed on a finding. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

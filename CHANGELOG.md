@@ -12,6 +12,15 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Planned: Phases 30 to 35 (2026-12-17)
+
+`ROADMAP.md` plans six phases, each to be proven in CI on free software a runner starts: web
+sessions to self-hosted consoles (Gitea or Grafana, through a real Chrome), Kubernetes exec
+sessions for people (kind), evidence on write-once storage (MinIO with Object Lock),
+just-in-time directory groups (a Samba AD domain controller), MySQL accounts made per session
+(MySQL 8.4 and MariaDB), and a standing key removed on a finding (OpenSSH). Kerberos sign-in and
+Oracle sessions stay deferred, each with its reason.
+
 ## [0.4.1] - 2026-12-17
 
 PAMv2's seventh release: the fixes of the four findings the review of Phases 23 to 29 left open
