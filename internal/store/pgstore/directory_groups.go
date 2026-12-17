@@ -11,7 +11,7 @@ import (
 )
 
 // PAMv2's Phase 33: the directory side of a request for a group, on the
-// request's own row (migration 0105). The due rule is store.DirectoryGroupDue,
+// request's own row (migration 0103). The due rule is store.DirectoryGroupDue,
 // written here as SQL.
 
 // DueDirectoryGroupRequests returns the requests for a group that owe the
