@@ -36,6 +36,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -68,6 +69,9 @@ func (s *Server) sshTerminalToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		TargetID     int64  `json:"target_id"`
 		CredentialID *int64 `json:"credential_id"`
+		// Pod is <namespace>/<pod>[/<container>] on a kubernetes target
+		// (PAMv2's Phase 31).
+		Pod string `json:"pod"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -77,13 +81,30 @@ func (s *Server) sshTerminalToken(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	if target.Protocol != "ssh" {
-		writeError(w, http.StatusUnprocessableEntity, "the in-portal terminal opens SSH targets only")
+	var cred *store.Credential
+	var ok bool
+	pod := ""
+	switch {
+	case target.Protocol == "kubernetes" && s.k8sExec:
+		// A pod of a kubernetes target (PAMv2's Phase 31): the session the
+		// terminal opens is the gateway's exec session, on a token minted for
+		// it by the target's k8s_token_request credential.
+		ref, perr := k8s.ParsePodRef(in.Pod)
+		if perr != nil {
+			writeError(w, http.StatusUnprocessableEntity, "pod: name it <namespace>/<pod>[/<container>]")
+			return
+		}
+		pod = ref.String()
+		if cred, ok = s.terminalMintingCredential(w, r, target, in.CredentialID); !ok {
+			return
+		}
+	case target.Protocol != "ssh":
+		writeError(w, http.StatusUnprocessableEntity, "the in-portal terminal opens SSH targets, and pods of kubernetes targets where exec sessions are on")
 		return
-	}
-	cred, ok := s.terminalCredential(w, r, target, in.CredentialID)
-	if !ok {
-		return
+	default:
+		if cred, ok = s.terminalCredential(w, r, target, in.CredentialID); !ok {
+			return
+		}
 	}
 	// The proxy will decide again; deciding here too makes the refusal
 	// answerable. The same credential-scoped reading admit() makes.
@@ -115,11 +136,47 @@ func (s *Server) sshTerminalToken(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "ssh.terminal_token", fmt.Sprintf("target:%s cred_user:%s ttl:%s", target.Name, cred.Username, terminalTokenTTL))
-	writeJSON(w, http.StatusOK, map[string]any{
+	podDetail := ""
+	if pod != "" {
+		podDetail = " pod:" + pod
+	}
+	s.audit(r.Context(), "ssh.terminal_token", fmt.Sprintf("target:%s cred_user:%s ttl:%s", target.Name, cred.Username, terminalTokenTTL)+podDetail)
+	out := map[string]any{
 		"token": token, "expires_at": sess.ExpiresAt, "target": target.Name, "cred_user": cred.Username,
 		"session_mfa_required": mfaRequired,
-	})
+	}
+	if pod != "" {
+		out["pod"] = pod
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// terminalMintingCredential is terminalCredential for a pod of a kubernetes
+// target (PAMv2's Phase 31): the target's one k8s_token_request credential,
+// or the one named, which must be one. It writes the 4xx itself.
+func (s *Server) terminalMintingCredential(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64) (*store.Credential, bool) {
+	creds, err := s.store.ListCredentials(r.Context(), target.ID, 0, 0)
+	if err != nil {
+		storeError(w, err)
+		return nil, false
+	}
+	var minting []*store.Credential
+	for i := range creds {
+		if creds[i].SecretType == store.SecretTypeK8sTokenRequest && (credID == nil || creds[i].ID == *credID) {
+			minting = append(minting, &creds[i])
+		}
+	}
+	switch {
+	case len(minting) == 1:
+		return minting[0], true
+	case credID != nil:
+		writeError(w, http.StatusUnprocessableEntity, "credential_id must name a k8s_token_request credential on this target")
+	case len(minting) == 0:
+		writeError(w, http.StatusUnprocessableEntity, "target has no k8s_token_request credential to make a session's token with")
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "target has several k8s_token_request credentials; an exec session needs exactly one")
+	}
+	return nil, false
 }
 
 // terminalCredential resolves the credential a terminal will log in as: the
@@ -209,7 +266,17 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	credUser := r.URL.Query().Get("cred_user")
-	if credUser == "" {
+	if target.Protocol == "kubernetes" {
+		// A pod's session (PAMv2's Phase 31): the login names the pod; the
+		// gateway resolves the credential, holds the namespace to the grants
+		// and mints the session's token.
+		ref, perr := k8s.ParsePodRef(r.URL.Query().Get("pod"))
+		if !s.k8sExec || perr != nil {
+			writeError(w, http.StatusUnprocessableEntity, "a kubernetes target's terminal names its pod: ?pod=<namespace>/<pod>[/<container>]")
+			return
+		}
+		credUser = ref.String()
+	} else if credUser == "" {
 		cred, ok := s.terminalCredential(w, r, target, nil)
 		if !ok {
 			return
@@ -270,6 +337,14 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 
 	sess, err := client.NewSession()
 	if err != nil {
+		// The gateway refuses a session after the sign-in (a grant, a pod's
+		// namespace): it said why on the channel's refusal, and the browser
+		// is told the same, as it is for a refused dial.
+		var refused *ssh.OpenChannelError
+		if errors.As(err, &refused) {
+			ws.Close(websocket.StatusPolicyViolation, terminalCloseReason(err))
+			return
+		}
 		ws.Close(websocket.StatusInternalError, "could not open a session")
 		return
 	}

@@ -90,6 +90,7 @@ const (
 	gateDecrypt                     // JIT decryption failed
 	gateTerminalTarget              // a terminal token (Phase 254) presented for a target other than the one it was minted for
 	gateNarrowScope                 // any other narrow-scope token (a terminal token off its door, a watch token): refused under the generic name
+	gateNamespace                   // a pod's namespace no admitting grant names (PAMv2's Phase 31; reason = the namespace)
 	numGates                        // not a gate: one past the last, so a test can walk every gate
 )
 
@@ -160,8 +161,15 @@ type admitRequest struct {
 	// Empty skips that gate (the SSH proxy, which uses proxyable below instead).
 	expectProtocol string
 	// proxyable, when non-nil, is the SSH proxy's post-vendor "can this gateway
-	// actually broker this target's protocol" gate. nil skips it (the DB proxies).
-	proxyable func(*store.Target) bool
+	// actually broker this target's protocol" gate. nil skips it (the DB
+	// proxies). It sees the credential too: a kubernetes target's exec session
+	// (PAMv2's Phase 31) is brokered only on a credential that mints.
+	proxyable func(*store.Target, *store.Credential) bool
+	// namespace is the Kubernetes namespace of the pod a login names (PAMv2's
+	// Phase 31), or "". On a kubernetes target it is held to the namespaces
+	// the admitting grants name (auth.NamespaceGranted); on any other it means
+	// nothing.
+	namespace string
 	// skipDecrypt reports a credential that carries no stored secret to decrypt
 	// (SSH "ssh_ca" Zero Standing Privilege, whose certificate is minted at dial
 	// time). nil means always decrypt. When it returns true, admit leaves secret
@@ -266,7 +274,7 @@ func sessionMFARefusal(reason string, prompt bool) string {
 //  8. resolve target+credential  — WITHOUT decrypting the secret
 //  9. exact-protocol match       — DB proxies only (expectProtocol)
 //  10. protocol allowlist         — OT policy may forbid the protocol
-//  11. per-target authorization  — effective grants ∪ safe membership
+//  11. per-target authorization  — effective grants ∪ safe membership; a pod login's namespace (PAMv2's Phase 31)
 //  12. per-session MFA           — a factor proven for THIS session; a ticket is spent here; break-glass bypasses
 //  13. approval gate             — 4-eyes / OT window; break-glass bypasses; single-use burned here
 //  14. vendor contract gate      — a vendor needs an active, in-window contract
@@ -472,6 +480,14 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 		g.log.Error("restriction set load failed", "actor", principal.Name, "err", rerr)
 		return admitResult{outcome: admitCheckFailed, gate: gateTargetGrants, target: target, cred: cred}
 	}
+	// 11b. The namespaces a grant names (PAMv2's Phase 31): a session to a pod
+	// of a kubernetes target reaches only a namespace one of the grants that
+	// admitted this principal names, or any when one of them names none. Part
+	// of the target's authorization, so before anything is spent: a ticket, an
+	// approval, a reason.
+	if req.namespace != "" && target.Protocol == "kubernetes" && !auth.NamespaceGranted(principal, grants, &cred.ID, req.namespace, now) {
+		return admitResult{outcome: admitDenied, gate: gateNamespace, reason: req.namespace, target: target, cred: cred}
+	}
 
 	// 12. Per-session MFA (Phase 244): a second factor proven for THIS session
 	// — a code answered in-band (the SSH proxy's prompt) or a ticket minted
@@ -555,7 +571,7 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// 15. Refuse a protocol this gateway cannot broker (SSH proxy: ssh always,
 	// winrm only with a runner configured) — before decrypting, so plaintext
 	// never materializes for a session about to be denied.
-	if req.proxyable != nil && !req.proxyable(target) {
+	if req.proxyable != nil && !req.proxyable(target, cred) {
 		return admitResult{outcome: admitDenied, gate: gateProtocolProxyable, target: target, cred: cred}
 	}
 

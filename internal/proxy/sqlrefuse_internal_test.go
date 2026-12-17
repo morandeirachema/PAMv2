@@ -125,6 +125,10 @@ var sqlRefusalCases = []sqlRefusalCase{
 		msg: "PAMv2: authorization check failed", unhandled: true},
 	{name: "terminal token gate", gate: gateTerminalTarget, pgCode: "58000",
 		msg: "PAMv2: authorization check failed", unhandled: true},
+	// PAMv2's Phase 31: only a kubernetes target's pod login carries a
+	// namespace, and no SQL listener brokers one.
+	{name: "namespace gate", gate: gateNamespace, pgCode: "58000",
+		msg: "PAMv2: authorization check failed", unhandled: true},
 }
 
 // TestSQLRefusalContract drives every admit() gate through each SQL

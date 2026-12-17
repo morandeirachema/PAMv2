@@ -618,6 +618,13 @@ type Config struct {
 	// closed rather than returning a truncated object or log.
 	K8sTimeoutSec    int
 	K8sMaxResponseKB int
+	// K8sExecSessions lets a person open a shell, or run one command, in a
+	// pod of a kubernetes target through the SSH gateway and the portal's
+	// terminal (PAM_K8S_EXEC_SESSIONS, PAMv2's Phase 31), on a token
+	// TokenRequest makes for the session from the target's k8s_token_request
+	// credential, bound to a Secret deleted when the session ends. Off unless
+	// set: a deployment that does not set it opens no pods/exec.
+	K8sExecSessions bool
 
 	// EndpointAgentsEnabled turns on outbound-only endpoint agents (Phase 153,
 	// BeyondTrust "Jump Client"-style): the SSH listener accepts the
@@ -1124,6 +1131,7 @@ func Load() (*Config, error) {
 		K8sInsecureSkipVerify:      boolean("PAM_K8S_INSECURE_SKIP_VERIFY", false),
 		K8sTimeoutSec:              integer("PAM_K8S_TIMEOUT_SEC", 30),
 		K8sMaxResponseKB:           integer("PAM_K8S_MAX_RESPONSE_KB", 1024),
+		K8sExecSessions:            boolean("PAM_K8S_EXEC_SESSIONS", false),
 		BrokerAuditKey:             os.Getenv("PAM_BROKER_AUDIT_KEY"),
 		BrokerAuditSignSeed:        os.Getenv("PAM_BROKER_AUDIT_SIGN_SEED"),
 		CertRemindDays:             integer("PAM_CERT_REMIND_DAYS", 7),

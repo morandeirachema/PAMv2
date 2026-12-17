@@ -20,7 +20,9 @@ import (
 // in a path, a verb or a subresource. What can be reached is a GET of a
 // namespaced object or list from the table, a GET of a pod's log, and one
 // strategic-merge PATCH of a workload's pod-template annotations. Secrets,
-// exec, attach, port-forward and proxy have no entry and no path.
+// exec, attach, port-forward and proxy have no entry and no path. (The exec
+// stream of PAMv2's Phase 31, exec.go, is a person's session through the SSH
+// gateway; no tool calls it, TestNoAgentToolOpensPodsExec.)
 
 // Resource is where one kind lives in the API.
 type Resource struct {

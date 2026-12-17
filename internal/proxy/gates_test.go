@@ -100,7 +100,7 @@ func baseReq(p *auth.Principal) admitRequest {
 	return admitRequest{
 		principal:   p,
 		targetName:  "web-01",
-		proxyable:   func(t *store.Target) bool { return t.Protocol == "ssh" },
+		proxyable:   func(t *store.Target, _ *store.Credential) bool { return t.Protocol == "ssh" },
 		skipDecrypt: func(c *store.Credential) bool { return c.SecretType == "ssh_ca" },
 		startAudit: func(t *store.Target, c *store.Credential) (string, string) {
 			return "session.start", "target:" + t.Name + " cred_user:" + c.Username
@@ -479,4 +479,59 @@ func readProxyCode(t *testing.T, name string) string {
 		code.WriteByte('\n')
 	}
 	return code.String()
+}
+
+// TestAdmitHoldsAPodToTheGrantsNamespaces (PAMv2's Phase 31): a pod login on a
+// kubernetes target is admitted only into a namespace the admitting grants
+// name, refused as gateNamespace before the approval gate is reached (so a
+// refusal spends no approval), and it resolves to the target's minting
+// credential, never its standing bearer. The same namespace on an ssh target
+// means nothing.
+func TestAdmitHoldsAPodToTheGrantsNamespaces(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	k := &store.Target{Name: "kind", Host: "127.0.0.1", Port: 6443, Protocol: "kubernetes"}
+	if err := env.st.CreateTarget(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*store.Credential{
+		{TargetID: k.ID, Username: "standing", SecretType: store.SecretTypeK8sToken},
+		{TargetID: k.ID, Username: "minter", SecretType: store.SecretTypeK8sTokenRequest, Template: "pamv2-exec/pamv2-exec"},
+	} {
+		if err := env.st.CreateCredential(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		enc, _ := env.v.Encrypt(ctx, "tok-"+c.Username, store.CredentialAAD(k.ID, c.ID))
+		_ = env.st.UpdateCredentialSecretEnc(ctx, c.ID, enc)
+	}
+	if err := env.st.CreateTargetGrant(ctx, &store.TargetGrant{TargetID: k.ID, SubjectType: "user", Subject: "alice", Namespaces: []string{"payments"}}); err != nil {
+		t.Fatal(err)
+	}
+	env.g.requireApprv = true
+	p := gatesUser("alice")
+	req := func(login, ns string) admitRequest {
+		r := baseReq(p)
+		r.targetName, r.credUser, r.namespace = "kind", login, ns
+		r.proxyable = func(*store.Target, *store.Credential) bool { return true }
+		return r
+	}
+	res := env.g.admit(ctx, req("kube-system/etcd-0", "kube-system"))
+	if res.outcome != admitDenied || res.gate != gateNamespace || res.reason != "kube-system" {
+		t.Fatalf("kube-system: %d %d %q", res.outcome, res.gate, res.reason)
+	}
+	events, _ := env.st.ListAudit(ctx, 100)
+	if hasAuditAction(events, "access.denied") {
+		t.Fatal("the approval gate ran for a namespace the grants do not name")
+	}
+	res = env.g.admit(ctx, req("payments/web-0", "payments"))
+	if res.gate != gateApproval || res.cred == nil || res.cred.Username != "minter" {
+		t.Fatalf("payments: gate %d cred %+v", res.gate, res.cred)
+	}
+	// The ssh target web-01 knows no namespace.
+	r := baseReq(p)
+	r.namespace = "kube-system"
+	env.g.requireApprv = false
+	if res := env.g.admit(ctx, r); res.outcome != admitOK {
+		t.Fatalf("an ssh session with a namespace: %d %d", res.outcome, res.gate)
+	}
 }

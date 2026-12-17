@@ -594,6 +594,14 @@ jobs:
         run: |
           go install sigs.k8s.io/kind@v0.33.0
           PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/k8s-token-request.sh pamv2:ci
+      - name: a person's shell in a pod on a real cluster
+        # PAMv2's Phase 31: deploy/k8s/k8s-exec-session-rbac.example.yaml on a
+        # kind cluster, a real OpenSSH client at the gateway running a command
+        # and a terminal shell in a pod, on tokens made for each session and
+        # bound to a Secret deleted at its end; the cluster's audit log names
+        # each session's token, and a server without PAM_K8S_EXEC_SESSIONS
+        # opens none. kind is installed by the step above.
+        run: PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/k8s-exec-session.sh pamv2:ci
       - name: the SSH authority's key in a real Vault, and a real OpenSSH that accepts its certificate
         # PAMv2's Phase 27: PAM_SSH_CA_PROVIDER=vault-transit against a Vault
         # dev server, for an ecdsa-p256 key and an ed25519 one.

@@ -3,7 +3,9 @@
 // pods; Phase 40: the k8s_* tools with a vaulted service-account token; Phase
 // 60: per-call tokens by TokenRequest) and, since PAMv2's Phase 8, the
 // server's brokered get/logs/apply/delete (operations.go, PAMv1 Phase 155),
-// whose own client gave way. It does NOT vendor k8s.io/client-go: what is
+// whose own client gave way, and since PAMv2's Phase 31 a person's exec
+// session in a pod (exec.go, the SSH gateway's alone: no agent tool reaches
+// it). It does NOT vendor k8s.io/client-go: what is
 // brokered is a handful of discrete request shapes, and an authenticated JSON
 // request over TLS is not cryptographic verification this project should not
 // own.
