@@ -1806,8 +1806,8 @@ target exists to remove.
 - **Done when** a person runs a command in a pod through PAMv2 and the cluster's own audit log
   names the session's token, and a deployment that grants no exec opens none.
 - **Shipped (2026-12-17).** `PAM_K8S_EXEC_SESSIONS`; the login
-  `<namespace>/<pod>[/<container>]@<cluster-target>` at the SSH gateway and the portal's
-  terminal (`POST /api/ssh-token` takes `pod`); `internal/k8s/exec.go` (`pods/exec` over
+  `<namespace>/<pod>[/<container>][@<minter>]@<cluster-target>` at the SSH gateway and the
+  portal's terminal (`POST /api/ssh-token` takes `pod`); `internal/k8s/exec.go` (`pods/exec` over
   WebSocket, v5 and v4); `internal/proxy/k8sexec.go`; `k8s.token_issued`, `k8s.exec`,
   `k8s.token_ended`. Decided here:
   - **The pod is named where an SSH login names the account**, so the gateway's parsing and the
@@ -1817,23 +1817,32 @@ target exists to remove.
     (`k8s_token_request` credential, `template` naming the account sessions run as), makes an
     empty Secret `pamv2-session-<id>` and a TokenRequest bound to it, for the API's minimum of
     ten minutes; deleting the Secret at the end makes the cluster refuse the token at once, and
-    a delete that fails leaves ten minutes at most. A standing `k8s_token` never opens a session.
+    a delete that fails leaves ten minutes at most. A standing `k8s_token` never opens a session,
+    and a minting credential is never handed out (reveal, checkout, the extension, the app
+    secrets API, the escrow export). A target with several minters (the agent broker's among
+    them) is served by naming the session's in the login, `@<minter>`.
   - **The namespace gate** comes after the grants and before an approval, a ticket or a reason
     is spent: the pod's namespace must be one an admitting grant names, or any if one names
-    none; a person's grant may now name namespaces on a `kubernetes` target.
+    none, counting only grants that permit use; a person's grant may now name namespaces on a
+    `kubernetes` target, and the brokered `kubectl` door is held to the same namespaces.
   - **One exec per connection**, so one token per session; the command rules and restriction
     rules read a canonical `kubectl exec …` line, on record (`k8s.exec`) before anything runs;
     the rights `ssh_shell` and `ssh_exec` apply; recorded, watched, listed, killed and held to
-    supervision as a telnet session is. What is typed inside the shell is not parsed.
+    supervision as a telnet session is. What is typed inside the shell is not parsed. A kill
+    while the token is being made stops the exec before it is opened.
 
   For agents: none (`TestNoAgentToolOpensPodsExec` fails if any of the agent broker's files or
   the server's agent door names the exec path). Held by `TestK8sExecSession`,
-  `TestK8sExecShell`, `TestK8sExecKilled`, `TestK8sExecRefusals` (nine refusals that reach
-  nothing in the cluster), `TestParsePodRef`, `TestABoundTokenEndsWithItsSecret`,
+  `TestK8sExecShell`, `TestK8sExecKilled`, `TestK8sExecKilledWhileItsTokenIsMade`,
+  `TestK8sExecRefusals` (twelve refusals that reach nothing in the cluster),
+  `TestK8sExecNamesItsMinter`, `TestBrowserTerminalNamesItsMinter`,
+  `TestKubectlHeldToTheGrantsNamespaces`, `TestAMintingTokenIsNeverHandedOut`,
+  `TestAnExportLeavesAMintingTokenOut`, `TestParsePodRef`, `TestABoundTokenEndsWithItsSecret`,
   `TestExecStream`, `TestExecEndsAndRefusals`, `TestMintingCredentialAndNamespacedGrants`,
   `TestBrowserTerminalOpensAPod`, `TestNamespaceGranted`, and in CI's `real-software`,
   `k8s-exec-session.sh`: a kind cluster with its audit log on, a real OpenSSH client, and each
-  session's token found in the cluster's log.
+  session's token found in the cluster's log, and an unbound or long TokenRequest by the minter
+  refused by the example's admission policy.
 
 ## Phase 32 — Evidence on write-once storage ⬜
 
