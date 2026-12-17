@@ -24,7 +24,7 @@
 
 - **Qué es.** Un sistema de Gestión de Acceso Privilegiado en Go y PostgreSQL, hecho para aprender cómo funciona uno de principio a fin. Alfa, no listo para producción.
 - **La idea.** Las credenciales viven en una bóveda. Un bróker se sitúa entre la persona (o el agente de IA) y la máquina, inyecta el secreto en la conexión justo a tiempo y graba la sesión. Quien pide el acceso nunca ve la contraseña.
-- **Qué intermedia.** SSH, PostgreSQL, SQL Server, WinRM, telnet, operaciones de Kubernetes, y RDP/VNC y SSH en el navegador, además de llamadas a herramientas de agentes de IA bajo política.
+- **Qué intermedia.** SSH, PostgreSQL, SQL Server, MySQL, WinRM, telnet, operaciones de Kubernetes y shells en pods, consolas web, y RDP/VNC y SSH en el navegador, además de llamadas a herramientas de agentes de IA bajo política.
 - **Qué lo rodea.** Roles y perfiles a medida, inicio de sesión con AD/Entra/OIDC/SAML y MFA, aprobaciones, cajas fuertes, break-glass, una traza de auditoría a prueba de manipulación y grabación de sesiones.
 - **Pruébalo en un minuto, sin base de datos:**
 
@@ -596,8 +596,9 @@ forma programada de la Fase 25, el aviso firmado cuando rota un secreto de la Fa
 clave de la CA de SSH en un HSM o en Vault de la Fase 27, las claves SSH encontradas en los
 objetivos (Nivel 4) de la Fase 28 y las sesiones de MySQL (la amplitud de conectores del
 Nivel 3) de la [Fase 29](../ROADMAP.md#after-phase-22). La [Fase 30](../ROADMAP.md#after-phase-29)
-trae sesiones web a consolas propias (las sesiones web del Nivel 3, sin SaaS), y las fases 31 a
-35 están planificadas: sesiones exec de Kubernetes, pruebas en almacenamiento de una sola escritura, grupos del
+trae sesiones web a consolas propias (las sesiones web del Nivel 3, sin SaaS), la Fase 31
+shells en pods de Kubernetes con un token hecho para la sesión, y las fases 32 a 35 están
+planificadas: pruebas en almacenamiento de una sola escritura, grupos del
 directorio justo a tiempo, cuentas de MySQL creadas por sesión y una clave permanente retirada
 a partir de un hallazgo. La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un

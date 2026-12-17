@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–30 are shipped. Phases 31–35 are planned.**
+**Phases 0–31 are shipped. Phases 32–35 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1788,7 +1788,7 @@ WinRM, RDP and VNC are brokered, and a browser is not.
   filled), `TestParseLogin`, `TestAWebSessionsRefusalsAreFindings`, the store's contract, and in
   CI's `real-software`, `web-session.sh`: Gitea over https and a real Chrome.
 
-## Phase 31 — Kubernetes exec sessions for people ⬜
+## Phase 31 — Kubernetes exec sessions for people ✅
 
 A `kubernetes` target is brokered one operation at a time. An operator who needs a shell in a
 pod takes a token and runs `kubectl exec` outside PAMv2, which is the standing access the
@@ -1805,6 +1805,35 @@ target exists to remove.
   token, the token expired when the session ends.
 - **Done when** a person runs a command in a pod through PAMv2 and the cluster's own audit log
   names the session's token, and a deployment that grants no exec opens none.
+- **Shipped (2026-12-17).** `PAM_K8S_EXEC_SESSIONS`; the login
+  `<namespace>/<pod>[/<container>]@<cluster-target>` at the SSH gateway and the portal's
+  terminal (`POST /api/ssh-token` takes `pod`); `internal/k8s/exec.go` (`pods/exec` over
+  WebSocket, v5 and v4); `internal/proxy/k8sexec.go`; `k8s.token_issued`, `k8s.exec`,
+  `k8s.token_ended`. Decided here:
+  - **The pod is named where an SSH login names the account**, so the gateway's parsing and the
+    portal's `user@target` dial work unchanged; the part before the target is read as a pod only
+    on a `kubernetes` target.
+  - **The session's token is bound to a Secret made for it**: PAMv2, as the minter
+    (`k8s_token_request` credential, `template` naming the account sessions run as), makes an
+    empty Secret `pamv2-session-<id>` and a TokenRequest bound to it, for the API's minimum of
+    ten minutes; deleting the Secret at the end makes the cluster refuse the token at once, and
+    a delete that fails leaves ten minutes at most. A standing `k8s_token` never opens a session.
+  - **The namespace gate** comes after the grants and before an approval, a ticket or a reason
+    is spent: the pod's namespace must be one an admitting grant names, or any if one names
+    none; a person's grant may now name namespaces on a `kubernetes` target.
+  - **One exec per connection**, so one token per session; the command rules and restriction
+    rules read a canonical `kubectl exec …` line, on record (`k8s.exec`) before anything runs;
+    the rights `ssh_shell` and `ssh_exec` apply; recorded, watched, listed, killed and held to
+    supervision as a telnet session is. What is typed inside the shell is not parsed.
+
+  For agents: none (`TestNoAgentToolOpensPodsExec` fails if any of the agent broker's files or
+  the server's agent door names the exec path). Held by `TestK8sExecSession`,
+  `TestK8sExecShell`, `TestK8sExecKilled`, `TestK8sExecRefusals` (nine refusals that reach
+  nothing in the cluster), `TestParsePodRef`, `TestABoundTokenEndsWithItsSecret`,
+  `TestExecStream`, `TestExecEndsAndRefusals`, `TestMintingCredentialAndNamespacedGrants`,
+  `TestBrowserTerminalOpensAPod`, `TestNamespaceGranted`, and in CI's `real-software`,
+  `k8s-exec-session.sh`: a kind cluster with its audit log on, a real OpenSSH client, and each
+  session's token found in the cluster's log.
 
 ## Phase 32 — Evidence on write-once storage ⬜
 
@@ -2019,6 +2048,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-17 | **Release v0.4.1**: the four findings the review left open, fixed, and a session id with one spelling. |
 | 2026-12-17 | Phases 30 to 35 planned: web sessions to self-hosted consoles, Kubernetes exec sessions for people, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per session, a standing key removed on a finding. |
 | 2026-12-17 | Phase 30 shipped: web sessions to self-hosted consoles. |
+| 2026-12-17 | Phase 31 shipped: Kubernetes exec sessions for people. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 
