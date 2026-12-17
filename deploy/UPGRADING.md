@@ -832,6 +832,22 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## Phase 34: MySQL accounts made per session
+
+- **Nothing changes until a `mysql` target holds a `db_zsp` credential** (people) or an
+  `ephemeral_role` one (agents). Migration 0106 adds `mysql_accounts`, the record of the
+  accounts made; the sweep that reads it runs every minute on one replica and, with no row,
+  connects to nothing.
+- **A provisioner is no longer an agent's credential**: the agents' inventory does not list a
+  credential flagged `provisioner` (on any target). An agent that ran `db_query` as one needs a
+  credential of its own (an `ephemeral_role`, or a password).
+- **Nobody signs in as an administrative login at the MySQL gateway**: a provisioner or an
+  agent's `ephemeral_role` on a `mysql` target is refused there as a session's login. A person
+  who did needs a password credential of their own, or a `db_zsp` one.
+- **A MariaDB account rotates with `SET PASSWORD = PASSWORD(…)`**, which any account may; it
+  needed `CREATE USER` before, through `ALTER USER`.
+- **`POST /api/credentials` takes `template`**, on a `db_zsp` credential of a `mysql` target
+  only; a request that sends it elsewhere is refused (422).
 ## Phase 33: just-in-time directory groups
 
 - **Nothing changes in the directory until you name a group** (`PAM_DIRECTORY_GROUPS_FILE`,

@@ -987,8 +987,10 @@ mysql --protocol=TCP -h pam.example -P 3306 -u 'app@my-01' --password="$PAM_TOKE
   and **refused by name in the FIPS build**.
 - **Rotation and verification.** A `mysql` credential rotates like an SSH password: PAMv2 signs
   in as the account and runs `ALTER USER CURRENT_USER() IDENTIFIED BY … REPLACE …` (without
-  `REPLACE` on a server that has none: MariaDB, MySQL before 8.0.13), quoting by the session's
-  `sql_mode`; no administrator account is needed. Once the server has taken the change the new
+  `REPLACE` on a server that has none: MySQL before 8.0.13), quoting by the session's
+  `sql_mode`; on MariaDB (PAMv2's Phase 34), whose `ALTER USER` needs `CREATE USER` even of
+  oneself, `SET PASSWORD = PASSWORD(…)`, which any account may; no administrator account is
+  needed. Once the server has taken the change the new
   password is vaulted; whether it signs in is reconciliation's check. A refusal is reported by
   its error code alone, never the server's text, which quotes the statement. It verifies by
   signing in.
@@ -999,10 +1001,84 @@ mysql --protocol=TCP -h pam.example -P 3306 -u 'app@my-01' --password="$PAM_TOKE
   it runs, which a read-only transaction alone does not survive. `PAM_DB_SSLMODE=verify-full`
   makes that leg verify a target with no CA of its own against the system's roots.
 - **What it has been run against**: CI's `mysql` job runs MySQL 8.4 behind the gateway with
-  the real `mysql` client in front, and `db_query` and the rotation on it, in the standard and
-  the FIPS build. MariaDB, Percona, MySQL 5.7 and managed services (RDS, Cloud SQL, Azure) have
-  not been run: treat the first deployment with one of them as a pilot. A per-session account
-  made and dropped, as PostgreSQL's zero standing privilege does, is not offered for MySQL.
+  the real `mysql` client in front, and `db_query`, the rotation and the accounts made per
+  session and per call on it, in the standard and the FIPS build; and all of it again on
+  MariaDB 11.4 (LTS) in the standard build. MariaDB signs in with `mysql_native_password`,
+  which the FIPS build refuses by name, so a FIPS deployment does not reach MariaDB. Percona,
+  MySQL 5.7 and managed services (RDS, Cloud SQL, Azure) have not been run: treat the first
+  deployment with one of them as a pilot.
+
+#### An account per session (zero standing privilege for MySQL)
+
+(PAMv2's Phase 34.) A `mysql` target can hold no standing account for people at all: each
+session gets an account of its own, made when it starts and dropped when it ends. Off unless a
+target holds a `db_zsp` credential. It needs, on the target:
+
+```sql
+-- the template: a role, with what a session may do, on the databases it may do it on
+CREATE ROLE `app_reader`;
+GRANT SELECT ON shop.* TO `app_reader`;
+-- the provisioner: makes and drops the accounts, and may grant the template
+CREATE USER 'pam_provisioner'@'%' IDENTIFIED BY '…';
+GRANT CREATE USER ON *.* TO 'pam_provisioner'@'%';
+GRANT `app_reader` TO 'pam_provisioner'@'%' WITH ADMIN OPTION;
+```
+
+and in PAMv2, the provisioner as a password credential flagged `provisioner` (one per target),
+and a `db_zsp` credential, which stores nothing, naming the template:
+
+```bash
+curl -sX POST https://pam.example/api/credentials -H "X-API-Key: $PAM_API_KEY" \
+  -d '{"target_id":7,"username":"pam_provisioner","secret":"…","provisioner":true}'
+curl -sX POST https://pam.example/api/credentials -H "X-API-Key: $PAM_API_KEY" \
+  -d '{"target_id":7,"username":"reader","secret_type":"db_zsp","template":"app_reader"}'
+mysql … -u 'reader@my-01' …   # the session runs as pam_<session id>, holding app_reader
+```
+
+- **The account** is `'pam_<session id>'@'<host>'`: a fixed prefix and the session's own hex
+  id, nothing a person types. The host is the address the target saw the provisioner's
+  connection come from (`USER()`), so the account signs in only from the replica that made it,
+  by the same route; a gateway behind a NAT pool whose source address changes from one
+  connection to the next is not supported (the session is refused, not opened wider). The
+  password is 24 random bytes, never logged, never shown, and the account is made `REQUIRE SSL
+  WITH MAX_USER_CONNECTIONS 1` (on MySQL `IDENTIFIED WITH caching_sha2_password`).
+- **On record before it is made**: a row in the store (`mysql_accounts`, migration 0106) and
+  `db.account.create` in the trail; if either cannot be written, nothing is made and the
+  session is refused. A making the server refuses part way (the grant) drops what it made
+  (`db.account.create_failed`, a finding).
+- **The template is checked each time**: the session signs in as the account, sets the role
+  (`SET ROLE`), reads what it now holds (MySQL: `SHOW GRANTS FOR CURRENT_USER() USING …`;
+  MariaDB: `SHOW GRANTS FOR` the role it set, which needs no privilege), and only then opens the
+  client's database. A template is refused (`db.account.refused`, a finding and an alert; the
+  session is refused and the account dropped) when it holds: any global privilege but `USAGE`
+  (every one either administers the server: `SUPER`, `FILE`, `PROCESS`, `RELOAD`, `SHUTDOWN`,
+  `CREATE USER`, replication, every dynamic `…_ADMIN`, MariaDB's fine-grained ones, or reaches
+  the grant tables: a global `SELECT` reads every password hash, a global `UPDATE` rewrites
+  grants); anything on `mysql`, `performance_schema`, `sys` or `information_schema`, by name or
+  by a pattern that matches one (`%`, `m_sql`); `WITH GRANT OPTION`, `WITH ADMIN OPTION` or
+  `PROXY`; or a role of its own, whose grants are not read. Name the template's databases.
+  The template's name is a plain identifier of at most 32 characters, never beginning `pam_`.
+- **Dropped at the end, whatever happened** (`db.account.drop`), after the session's own
+  connection closes. A drop the server refuses is `db.account.drop_failed`, a finding and an
+  alert, and its record stays.
+- **The sweep**: every minute, one replica (a leader lock) drops each recorded account nobody
+  holds. A live session beats its row every minute, on whichever replica it runs; a row unbeaten
+  for five minutes belongs to nobody alive (a crash, a failed drop), and is dropped as the
+  credential that made it (`credential.use` first, then `db.account.drop … via:sweep`), at most
+  once every five minutes; its third failure is said again (`db.account.drop_failed`, actor
+  `system`). Only the record is swept, never the server's own list of accounts: the record is
+  written before an account is made, so it holds every one PAMv2 made, and reading the server's
+  list would need the provisioner to read `mysql.user`. A record whose target or credential is
+  gone says so and asks for the account to be dropped by hand.
+- **Every door**: the provisioner opens no session of its own through the gateway, nor does an
+  agent's `ephemeral_role` login (refused at admission, before anything is opened); the agents'
+  inventory never lists a provisioner; a template names a role on a `db_zsp` credential of a
+  `mysql` target only. Agents get the same accounts per `db_query` call from an
+  `ephemeral_role` credential (the agent broker's manual), recorded in the same table and swept
+  by the same sweep.
+- **What it does not do**: a client that resets its connection (`COM_RESET_CONNECTION`) resets
+  the role too, and has only what the account holds without it, which is nothing (`SET ROLE
+  ALL` gives it back). The console makes no `db_zsp` credential; the API does.
 
 ### Web targets (self-hosted consoles)
 
@@ -2384,6 +2460,10 @@ Audit: `ssh.cert_issued` / `ssh.cert_denied` (bad proof of possession) /
 `ssh.cert_revoked`.
 
 ### Zero Standing Privilege: ephemeral database roles
+
+(For **MySQL and MariaDB**, PAMv2's Phase 34, see
+[An account per session](#an-account-per-session-zero-standing-privilege-for-mysql): the same
+two credentials, and a `template` role the session's account is made with.)
 
 Extends Zero Standing Privilege from SSH to **PostgreSQL**: instead of a stored,
 standing database credential, PAMv2 mints a fresh, randomly-named role with a
@@ -7386,12 +7466,12 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-17 | PAMv2's Phase 34: *An account per session* under *Database targets (MySQL)*: a `db_zsp` credential with a `template` on a `mysql` target, the provisioner, the template rule, the record (`mysql_accounts`), the sweep, and the `db.account.*` rows; the rotation on MariaDB; MariaDB 11.4 in CI. |
+| 2026-12-17 | PAMv2's Phase 33, its review: the worker checks the person behind every membership on every pass and the account at every reading, whichever door cut them off; an addition is written on its request before the directory is asked, so a lost reply still ends through a removal; a removal finds the account again and takes out both DNs; a held account the group does not list is said and stays held; a requester may end their own request for a group early. |
+| 2026-12-17 | PAMv2's Phase 33: *Just-in-time directory groups*, a request for a directory group decided as any access request and carried out in the directory for its window (`PAM_DIRECTORY_GROUPS_FILE`, `PAM_DIRECTORY_GROUP_BIND_DN`/`_PASSWORD`, `PAM_DIRECTORY_GROUP_RECONCILE_MIN`, `/api/directory-groups`, menu 53): what it changes and when, what it records first, what reading the groups back finds, and what it does not do. |
 | 2026-12-17 | PAMv2's Phase 32: *Evidence on write-once storage* (§9.2a), an S3 bucket with Object Lock (`PAM_EVIDENCE_S3_*`) for checkpoints, the archive and recordings, read back by the checks and the offline tools (`s3://`); retention sweeps at start. |
 | 2026-12-17 | The review of Phase 31: only the grants that admit a session widen an exec session's namespaces, and the brokered kubectl door is held to them too; a session that ends while its token is made opens no exec; a minting token is never revealed, checked out, delivered to an application or exported; a pod login may name its minter (`<pod>@<minter>@<target>`); the example's admission policy holds the minter's tokens to a bound Secret and ten minutes. |
 | 2026-12-17 | PAMv2's Phase 31: *Kubernetes exec sessions*, a person's shell in a pod through the SSH gateway and the portal's terminal (`PAM_K8S_EXEC_SESSIONS`), on a token made for the session from a `k8s_token_request` credential and bound to a Secret deleted at its end; a person's grant names namespaces on a `kubernetes` target. |
-| 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
-| 2026-12-17 | PAMv2's Phase 33, its review: the worker checks the person behind every membership on every pass and the account at every reading, whichever door cut them off; an addition is written on its request before the directory is asked, so a lost reply still ends through a removal; a removal finds the account again and takes out both DNs; a held account the group does not list is said and stays held; a requester may end their own request for a group early. |
-| 2026-12-17 | PAMv2's Phase 33: *Just-in-time directory groups*, a request for a directory group decided as any access request and carried out in the directory for its window (`PAM_DIRECTORY_GROUPS_FILE`, `PAM_DIRECTORY_GROUP_BIND_DN`/`_PASSWORD`, `PAM_DIRECTORY_GROUP_RECONCILE_MIN`, `/api/directory-groups`, menu 53): what it changes and when, what it records first, what reading the groups back finds, and what it does not do. |
 | 2026-12-17 | PAMv2's Phase 30: *Web targets (self-hosted consoles)*, the web session listener (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, `PAM_WEB_UPSTREAM_CA`), `web_login`, what a session records and refuses; `web` in the table of protocols. |
 | 2026-12-17 | The four findings the review left open, fixed: a key file reached through a link into `/proc`, `/sys` or `/dev` is not read; a notice address holds no query string; a SCIM key for groups leaves a person a live sign-in makes privileged; PKCS#11 replicas make one key and reopen a dropped session. |
 | 2026-12-16 | The review of Phases 23 to 29: checkpoints (the newest is the highest row, a cut needs a verified anchor, the restore procedure, the trust anchor), the key scan (a vaulted key is managed on its own account, a foreign authority's line is reported, closed homes), MySQL (the commands that pass, `KILL`, the rotation's quoting and errors, the agents' read-only), SCIM PATCH paths, a delegate's own groups, the agents' console in `pam-server`, a Transit key that can leave Vault, a dead receiver. |
@@ -7402,6 +7482,7 @@ entitlement.
 | 2026-12-16 | PAMv2's Phase 25: *Audit trail*, checkpoints written on a schedule (`PAM_AUDIT_CHECKPOINT_DIR`), read back at start and at every verification, and checked offline with `pam-server -verify-checkpoints`; the start does not refuse. |
 | 2026-12-16 | PAMv2's Phase 24: *Database targets (SQL Server)* says what the gateway has been run against, a real driver and a real SQL Server in CI, and what that found. |
 | 2026-12-16 | *Zero Standing Privilege: ephemeral database roles*: the four audit actions are what the database answered; a refused `CREATE ROLE` or `DROP ROLE` is recorded as failed (fixed that day). |
+| 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
 | 2026-12-15 | PAMv2's Phase 23: *SCIM groups* (a provider pushes groups and their members; a key for groups, minted by an administrator) and *Changing a person's groups by hand* (`PUT /api/users/{id}/groups`, both consoles, and what happens when somebody leaves a group); *Groups as grant subjects* says who is in a group as it now is. |
 | 2026-12-14 | v0.3.1 fixes: `PAM_CLIENT_CERT_PROXIES`, the proxies a forwarded certificate is believed from; `PAM_CLIENT_CRL_FILE` holds one CRL per client CA, and a certificate is held to its issuer's; what a sign-in by certificate makes is bound to the certificate, and it makes no personal token; attaching a shared account asks for its reach where it already is; a token and an SSH key carry the groups of their owner's latest sign-in; the escrow export leaves DoubleLocked credentials out and matches `PAM_ESCROW_EXCLUDE` in any capitals; a `tcp` tunnel whose capture fails ends when recording is required; the history search counts the SSH gateway's refusals. |
 | 2026-12-13 | Phase 22: §3.6, the cipher profile and the FIPS build ([FIPS](FIPS.md)). |
@@ -7409,9 +7490,9 @@ entitlement.
 | 2026-12-13 | Phase 20: the `PAM_ESCROW_*` settings; the escrow export is in BACKUP-AND-RESTORE. |
 | 2026-12-13 | Phase 19: *Signing in with a client certificate* (`PAM_CLIENT_CA_FILE`, `PAM_CLIENT_CRL_FILE`, `PAM_CLIENT_CERT_NAME`, `PAM_CLIENT_CERT_MFA`, `PAM_CLIENT_CERT_HEADER`, `POST /api/login/certificate`). |
 | 2026-12-13 | Phases 16 to 18: groups as grant subjects (§7.3); searching what happened, and retention behind a signed anchor; one account, many targets (*One account, many targets: shared accounts*, `/api/shared-accounts`, `/api/credential-groups/{id}/share`, menu 50). |
+| 2026-12-12 | The audit of 2026-12-12: revoking a person's sign-ins and rotating their token both remove their personal tokens and their SSH sign-in keys; every key offered to the proxy counts against its rate limit; a personal token and a key do not read their owner's token expiry (EE, open). |
 | 2026-12-10 | Phase 13: findings filtered by what they are; who holds the most privilege (menu 48, `/api/access/ranking`); one engine for people and agents. |
 | 2026-12-10 | Phase 12: how long a login lasts and when the factor is asked again (`PAM_LOGIN_TTL_HOURS`, `PAM_LOGIN_IDLE_MIN`, `PAM_MFA_REMEMBER_MIN`); a person who lost their factor (rescues, `PAM_MFA_RESCUE_FOUR_EYES`); signing in to the proxy with a key (`PAM_PROXY_PUBLICKEY_LOGIN`). |
-| 2026-12-12 | The audit of 2026-12-12: revoking a person's sign-ins and rotating their token both remove their personal tokens and their SSH sign-in keys; every key offered to the proxy counts against its rate limit; a personal token and a key do not read their owner's token expiry (EE, open). |
 | 2026-12-10 | The audit of Phases 8 to 13: §4 lists the six settings of Phases 11 and 12 it lacked; a rescue is issued by name for a directory's person; revoking sign-ins ends personal tokens and remembered browsers; an administrator sees and removes anyone's SSH sign-in key (menu 45). |
 | 2026-12-10 | Phase 11: tokens a person makes for themselves (menus 44, 45; `/api/me/tokens`, `/api/tokens`; `PAM_PERSONAL_TOKEN_MAX_DAYS`); the bearer prefixes and the gitleaks rules. |
 | 2026-12-10 | Phase 9: one person, one name. Every sign-in source and every stored name in one spelling; the advice to type names in lower case is gone; `-one-name`. |

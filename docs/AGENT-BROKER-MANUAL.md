@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -618,6 +618,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/6/credentials \
 # an administrative login that mints a login per call in the template role
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/7/credentials \
   -d '{"username":"pam_broker","template":"pam_reader","secret":"…"}'
+# a mysql target (§6.6) takes password credentials, or an ephemeral_role that makes an
+# account per call holding the template role (PAMv2's Phase 34)
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/8/credentials \
+  -d '{"kind":"ephemeral_role","username":"pam_provisioner","template":"shop_reader","secret":"…"}'
 # an administrative login that mints a role per db_query call (§6.13): no standing login
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/2/credentials \
   -d '{"kind":"ephemeral_role","username":"pamvmcp_minter","template":"reporting_ro","secret":"…"}'
@@ -1279,6 +1283,40 @@ server log with `%a` in `log_line_prefix` join the audit chain by the call's id.
 
 On a SQL Server (`mssql`) target the tool is the same and two rules differ, because T-SQL needs
 no separator between statements and has no read-only transaction: §6.17.
+
+On a MySQL or MariaDB (`mysql`) target (PAMv2's Phase 29) a `password` credential's account runs
+the statement: `read_only` runs only a statement that reads, in a read-only session and
+transaction, rolled back. Or (PAMv2's Phase 34) an `ephemeral_role` credential vaults an
+administrative login that makes **an account per call**, as §6.17 does on SQL Server:
+
+```bash
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/8/credentials" -d '{"kind":"ephemeral_role",
+  "username":"pam_provisioner","template":"shop_reader","secret":"<its password>"}'
+```
+
+`template` is a role (`CREATE ROLE`) each call's account is made with: a plain identifier of at
+most 32 characters, never beginning with `pam_`. A statement refused without a connection
+(read_only's rule, a second statement, the server's files) makes no account. Per call:
+1. As the administrative login, the agent broker reads where the server sees it from (`USER()`),
+   records `'pam_<call id>'@'<that host>'` in the server's record of accounts made
+   (`mysql_accounts`) and the trail (`db.account.create`, `via:db_query`), and only then makes
+   it, with a random password, `REQUIRE SSL WITH MAX_USER_CONNECTIONS 1`, and grants it the
+   template.
+2. The statement's connection signs in as that account, sets the role, reads the grants it now
+   holds and refuses a template that administers the server (`db.account.refused`, a finding
+   and an alert): any global privilege but `USAGE`, anything on `mysql`, `performance_schema`,
+   `sys` or `information_schema`, `GRANT OPTION`, `ADMIN OPTION`, `PROXY`, or a role of its own.
+   Then it opens the target's database and runs the statement as always.
+3. The account is dropped (`db.account.drop`) whatever the statement did, and its record
+   deleted. The result names the account (`"username":"pam_…"`) and the template.
+
+A drop that fails is `db.account.drop_failed`, a finding and an alert, and `pam-server`'s sweep
+drops it again, as the same login, every five minutes, the same sweep that drops what people's
+sessions leave (the server's administrator guide, *An account per session*). The administrative
+login needs `CREATE USER` and the template granted `WITH ADMIN OPTION`; on MySQL, `ROLE_ADMIN`
+instead of the second also serves. A provisioner the server's administrator flagged for
+people's sessions is never an agent's credential: the agents' inventory does not list it.
+Without `pam-server`'s record of the accounts made, such a call is refused.
 
 ### 6.7 What comes back is scrubbed: result redaction
 
@@ -3854,6 +3892,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |
 | 2026-12-13 | PAMv2's Phase 20: the credentials the agents' door opens are in the server's escrow export; this program's own sealed state is not. |
 | 2026-12-13 | PAMv2's Phase 19: an X.509-SVID at the door (`spiffe: {x509: true}`, `proof:mtls`, `caller.proof: mtls`, `caller.identity_kind: x509`), `PAM_CLIENT_CERT_HEADER`; a person's certificate sign-in holds at this console at every request. |
+| 2026-12-17 | PAMv2's Phase 34: `db_query` on a `mysql` target with an `ephemeral_role` credential makes an account per call with its template, records it in the server's `mysql_accounts` and the trail first, checks the template's grants, and drops it (`db.account.*`); the agents' inventory never lists a provisioner; MariaDB 11.4 run in CI. |
 | 2026-12-16 | The review of 2026-12-16: `db_query`'s MySQL `read_only` runs only a statement that reads, in a read-only session (DDL had committed past a read-only transaction); `PAM_DB_SSLMODE` verify modes hold for MySQL; in `pam-server` a change of a person's groups goes through the server's way. |
 | 2026-12-16 | PAMv2's Phase 29: `db_query` on a `mysql` target: one statement, read only inside the server's read-only transaction unless a rule allows `read_write`, the server's files (`INTO OUTFILE`, `LOAD DATA`, `LOAD_FILE`) refused; a `mysql` target (host, port 3306, database, optional CA) takes a password credential. |
 | 2026-12-16 | PAMv2's Phase 28: `pam___findings` also answers `ssh_key_findings`, the standing SSH keys the server's latest scans found; no tool scans a target (the server's admin guide, *Standing SSH keys*). |
