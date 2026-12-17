@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 33: just-in-time directory groups (2026-12-18)
+
+- **A request for a directory group**, named in `PAM_DIRECTORY_GROUPS_FILE`, in place of a
+  target: approved as any access request, by the group's rule, four eyes always.
+- **The person's own directory account is in the group for the window and not a second
+  after**: taken out at its end, on a cancel, and when their access is cut; every change on
+  record before the directory is changed.
+- **What the directory holds is read back**: a member PAMv2 did not put there is a finding
+  and an alert.
+- The request form and console menu 53. No agent asks for a group.
+- **Proven on a Samba Active Directory domain controller** in CI's `real-software` job.
+
 ### Phase 32: evidence on write-once storage (2026-12-18)
 
 - **An S3 bucket with Object Lock** for the trail's checkpoints, the archive retention writes

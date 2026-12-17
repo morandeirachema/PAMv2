@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–32 are shipped. Phases 33–35 are planned.**
+**Phases 0–33 are shipped. Phases 34–35 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1892,7 +1892,7 @@ written to a directory, and a directory is as safe as whoever can delete in it.
   CI's `real-software`, `evidence-worm.sh`: a real MinIO with Object Lock, which refuses the
   delete itself.
 
-## Phase 33 — Just-in-time directory groups ⬜
+## Phase 33 — Just-in-time directory groups ✅
 
 A grant can be just in time; a directory group cannot. Membership in a domain's administrators
 is standing until somebody takes it away.
@@ -1908,6 +1908,35 @@ is standing until somebody takes it away.
   and removed on time, and a member added by hand found.
 - **Done when** a person is in a domain group for the window they were approved for and not a
   second after, and a deployment that names no directory group changes none.
+- **Shipped (2026-12-18).** `PAM_DIRECTORY_GROUPS_FILE` (it needs `PAM_LDAP_URL`),
+  `PAM_DIRECTORY_GROUP_BIND_DN` and `_BIND_PASSWORD`, `PAM_DIRECTORY_GROUP_RECONCILE_MIN`;
+  `internal/dirgroups`, `auth.LDAPGroups`; migration 0103 (`access_requests.target_id` may be
+  empty, the `group_*` columns, `directory_group_reconciles`); `GET /api/directory-groups`,
+  `GET /api/directory-groups/memberships`, `POST /api/directory-groups/reconcile`; menu 53 and a
+  group in the request form. Decided here:
+  - **A request names a group in place of a target**, and is decided as any access request is,
+    by the approvers of the group's rule (an approval chain in a target's syntax and a floor of
+    distinct approvers), four eyes always.
+  - **The account is the requester's own**, the one the sign-in finds for their name, never one
+    a request names; only a person signed in as themselves may ask, never an agent, the
+    bootstrap key or the emergency key.
+  - **Every change is on record before the directory is changed**, and a row the trail does not
+    take is a change not made. The member is taken out at the window's end, on a cancel, and
+    when the person is locked, deactivated, deleted or reported disabled; a change the directory
+    did not take is tried again with a backoff, and a failed removal is an alert.
+  - **Each group is read back** on a schedule and on demand: a member PAMv2 did not put there is
+    `directory.group_member_outside`, an alert and a finding (`directory_group_member_outside`,
+    in the hygiene report and `pam___findings`); one somebody took out is said and no longer held.
+
+  For agents: none, an agent holds no directory account (`TestNoAgentAsksForADirectoryGroup`).
+  Held by `TestADirectoryGroupIsHeldForItsWindowAndNotASecondAfter`,
+  `TestARevocationTakesTheMemberOutAtOnce`, `TestAPersonCutOffAtAnyDoorLeavesTheGroup`,
+  `TestARequestForAGroupIsAPersonsOwn`, `TestWhatTheDirectoryHoldsIsReadBack`,
+  `TestADeploymentThatNamesNoGroupChangesNone`,
+  `TestAChangeTheDirectoryOrTheTrailDidNotTakeIsTriedAgain`,
+  `TestARequesterMayEndTheirOwnGroupEarlyAndNoOneElses`, `TestLDAPGroupsAddAndTakeOutTheMember`,
+  `TestJudgeFindsWhatPAMv2DidNotPutThere`, and in CI's `real-software`, `directory-groups.sh`: a
+  Samba Active Directory domain controller.
 
 ## Phase 34 — MySQL accounts made per session ⬜
 
@@ -2089,6 +2118,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-17 | Phase 30 shipped: web sessions to self-hosted consoles. |
 | 2026-12-17 | Phase 31 shipped: Kubernetes exec sessions for people. |
 | 2026-12-18 | Phase 32 shipped: evidence on write-once storage. |
+| 2026-12-18 | Phase 33 shipped: just-in-time directory groups. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 
