@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–34 are shipped. Phase 35 is planned.**
+**Phases 0–35 are shipped.** No phase is planned.
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -1978,7 +1978,7 @@ role for the session and drops it after; MySQL has nothing of the kind, and Mari
   against MySQL 8.4 and MariaDB 11.4, `TestMySQLLiveAccountPerSession`,
   `TestMySQLLiveAccountPerCall` and `TestMariaDBRotation`.
 
-## Phase 35 — A standing key removed on a finding ⬜
+## Phase 35 — A standing key removed on a finding ✅
 
 Phase 28 finds the keys that stand on targets and removes none: taking one out is an
 administrator's act on the target, outside PAMv2.
@@ -1993,6 +1993,28 @@ administrator's act on the target, outside PAMv2.
   others in the file untouched.
 - **Done when** a key found on a target is gone after an approved removal and the next scan
   says so, and a deployment that removes nothing changes no file.
+- **Shipped (2026-12-18).** `PAM_SSH_KEY_REMOVAL`; `POST /api/standing-ssh-keys/{id}/removal`,
+  `GET /api/ssh-key-removals`, `POST /api/ssh-key-removals/{id}/approve` and `/refuse`
+  (`manage_targets`); `keyscan.ReadCommand`, `RemoveCommand` and their parsers;
+  `store.SSHKeyRemovalStore` and migration 0105 (`ssh_key_removals`); menu 52's Remove, Approve
+  and Refuse. Decided here:
+  - **The second person is another administrator**, never the one who asked, and never the
+    bootstrap or the emergency key, which name nobody.
+  - **What is removed is what was read**: the approval reads the file again, and the removal is
+    one fixed command that holds the file open (`/proc/$$/fd/3`), refuses it if it is no longer a
+    regular file with one link at the path read or its SHA-256 changed, and writes back the file
+    less exactly the key's lines; the lines are on record before the file changes. A target
+    without `/proc` removes nothing.
+  - **A key PAMv2 manages is rotated, not removed**: the approval refuses a vaulted key, one
+    vaulted after the scan included, and the SSH authority's line.
+  - **The scan runs again** after the removal and shows the key gone.
+
+  For agents: none. Held by `TestAStandingKeyIsRemovedOnASecondPersonsApproval`,
+  `TestAManagedKeyIsRotatedNotRemoved`, `TestAKeyVaultedAfterTheScanIsNotRemoved`,
+  `TestARemovalTakesOutTheKeyAndNothingElse`, `TestARemovalWritesOnlyTheFileItRead` (a link or
+  a hard link swapped in after the read is refused), `TestATargetWithoutProcRemovesNothing`,
+  `TestAReadIsParsedStrictly`, and in CI's `real-software`, `ssh-key-discovery.sh`: a real
+  OpenSSH target, the requester refused as approver, and the next scan finding the key gone.
 
 **Not a phase.** Multi-tenancy stays a scope decision: one deployment serves one organisation.
 Endpoint privilege management stays a non-goal. What needs infrastructure this repository
@@ -2145,6 +2167,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-18 | Phase 32 shipped: evidence on write-once storage. |
 | 2026-12-18 | Phase 33 shipped: just-in-time directory groups. |
 | 2026-12-18 | Phase 34 shipped: MySQL accounts made per session. |
+| 2026-12-18 | Phase 35 shipped: a standing key removed on a finding. Every planned phase has shipped. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

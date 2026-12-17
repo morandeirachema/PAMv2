@@ -43,7 +43,7 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 34 of 35 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 35 of 35 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
@@ -55,8 +55,8 @@ target and never the requester, and every action leaves a record the requester c
   signed notice when a secret rotates, an SSH CA key that stays in an HSM or in Vault, and the
   SSH keys standing on targets found, MySQL sessions, web sessions to self-hosted consoles,
   shells in Kubernetes pods, evidence on write-once storage, directory groups held just in time,
-  and MySQL accounts made per session (and MariaDB). Phase 35 is planned: a standing key removed
-  on a finding. The
+  MySQL accounts made per session (and MariaDB), and a standing key removed on a finding, with a
+  second administrator's approval. Every planned phase has shipped. The
   latest release is v0.4.1, signed and attested ([changelog](CHANGELOG.md)): the fixes of the
   findings the review of Phases 23 to 29 left open, over v0.4.0, which carries those phases. `pam-server` is the one binary, and it runs the agent broker in its process
   when the agent broker's policy file is set.
@@ -318,7 +318,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 32 | **Evidence on write-once storage.** Checkpoints, archives and recordings in a bucket with Object Lock | ✅ |
 | 33 | **Just-in-time directory groups.** A person in a directory group for an approved window | ✅ |
 | 34 | **MySQL accounts made per session.** An account per session, dropped after; MariaDB proven | ✅ |
-| 35 | **A standing key removed on a finding.** An approved removal of one key the scan found | Planned |
+| 35 | **A standing key removed on a finding.** An approved removal of one key the scan found | ✅ |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

@@ -48,7 +48,7 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 34 de 35 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 35 de 35 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo, una sola vista
@@ -62,9 +62,9 @@ español.
   programada, un aviso firmado cuando rota un secreto, una clave de CA de SSH que no sale de
   un HSM ni de Vault, las claves SSH que hay en los objetivos, encontradas, y sesiones de
   MySQL, sesiones web a consolas propias, shells en pods de Kubernetes y pruebas en
-  almacenamiento de una sola escritura, grupos del directorio justo a tiempo y cuentas de MySQL
-  creadas por sesión (y MariaDB). La fase 35 está planificada: una clave permanente retirada a partir de un
-  hallazgo. La última
+  almacenamiento de una sola escritura, grupos del directorio justo a tiempo, cuentas de MySQL
+  creadas por sesión (y MariaDB) y una clave permanente retirada a partir de un hallazgo, con
+  la aprobación de un segundo administrador. Todas las fases planificadas están publicadas. La última
   versión es la v0.4.1, firmada y atestiguada ([changelog](CHANGELOG.md)): las correcciones de lo
   que la revisión de las fases 23 a 29 dejó abierto, sobre la v0.4.0, que lleva esas fases. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
@@ -314,7 +314,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 32 | **Pruebas en almacenamiento de una sola escritura.** Puntos de control, archivos y grabaciones en un bucket con Object Lock | ✅ |
 | 33 | **Grupos del directorio justo a tiempo.** Una persona en un grupo del directorio durante una ventana aprobada | ✅ |
 | 34 | **Cuentas de MySQL creadas por sesión.** Una cuenta por sesión, eliminada después; MariaDB probada | ✅ |
-| 35 | **Una clave permanente retirada a partir de un hallazgo.** La retirada aprobada de una clave que el escaneo encontró | Planificada |
+| 35 | **Una clave permanente retirada a partir de un hallazgo.** La retirada aprobada de una clave que el escaneo encontró | ✅ |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.
 

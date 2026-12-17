@@ -599,8 +599,8 @@ Nivel 3) de la [Fase 29](../ROADMAP.md#after-phase-22). La [Fase 30](../ROADMAP.
 trae sesiones web a consolas propias (las sesiones web del Nivel 3, sin SaaS), la Fase 31
 shells en pods de Kubernetes con un token hecho para la sesión, la Fase 32 las pruebas en un
 bucket de S3 con Object Lock, la Fase 33 grupos del directorio justo a tiempo, la Fase 34
-cuentas de MySQL y MariaDB creadas por sesión, y la fase 35 está planificada: una clave
-permanente retirada a partir de un hallazgo. La multitenencia sigue siendo una
+cuentas de MySQL y MariaDB creadas por sesión, y la Fase 35 retira una clave permanente que
+el escaneo encontró (Nivel 4), con la aprobación de un segundo administrador. La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)

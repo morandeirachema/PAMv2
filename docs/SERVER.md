@@ -880,8 +880,9 @@ on targets (Tier 4), [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sess
 (Tier 3's connector breadth), and [Phase 30](../ROADMAP.md#after-phase-29) web sessions to
 self-hosted consoles (Tier 3's web session proxying, without SaaS), Phase 31 shells in
 Kubernetes pods with a token made for the session, Phase 32 the evidence in an S3 bucket
-with Object Lock, Phase 33 directory groups held just in time, and Phase 34 MySQL and
-MariaDB accounts made per session. Phase 35 is planned: a standing key removed on a finding. Multi-tenancy stays a
+with Object Lock, Phase 33 directory groups held just in time, Phase 34 MySQL and
+MariaDB accounts made per session, and Phase 35 removes a standing key a scan found (Tier 4),
+with a second administrator's approval. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.
