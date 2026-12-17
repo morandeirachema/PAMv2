@@ -1,4 +1,4 @@
-//go:build unix
+//go:build linux
 
 package api_test
 
@@ -298,5 +298,49 @@ func TestAManagedKeyIsRotatedNotRemoved(t *testing.T) {
 	}
 	if c, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/standing-ssh-keys/%d/removal", keys[0].ID), testAPIKey, map[string]any{"reason": "trying to remove a vaulted key"}); c != http.StatusConflict {
 		t.Fatalf("removing a managed key: %d %s", c, d)
+	}
+}
+
+// TestAKeyVaultedAfterTheScanIsNotRemoved: a key asked to be removed and
+// then vaulted on its account is PAMv2's by the time of the approval, which
+// refuses it from the vault's word, not the old scan's (the review of
+// 2026-12-17).
+func TestAKeyVaultedAfterTheScanIsNotRemoved(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "deploy")
+	_ = os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
+	passwd := filepath.Join(root, "passwd")
+	_ = os.WriteFile(passwd, []byte("deploy:x:1000:1000::"+home+":/bin/sh\n"), 0o600)
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, _ := ssh.NewSignerFromSigner(priv)
+	block, _ := ssh.MarshalPrivateKey(priv, "")
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	keys := filepath.Join(home, ".ssh", "authorized_keys")
+	_ = os.WriteFile(keys, []byte(line+"\n"), 0o600)
+
+	srv, st := newTestServerOpts(t, nil, api.Options{SSHKeyRemoval: true})
+	up := startShellSSHServer(t, "root", "pw", passwd)
+	_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{"name": "app-01", "host": up.host, "port": up.port, "os_type": "linux", "protocol": "ssh"})
+	tid := int64(jsonMap(t, td)["id"].(float64))
+	do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": tid, "username": "root", "secret": "pw"})
+	do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/scan-ssh-keys", tid), testAPIKey, nil)
+	found, _ := st.ListDiscoveredSSHKeys(context.Background(), tid)
+	if len(found) != 1 || found[0].Managed != "" {
+		t.Fatalf("the scan: %+v", found)
+	}
+	bob := seedUser(t, srv, "bob", "admin")
+	_, rd := do(t, srv, http.MethodPost, fmt.Sprintf("/api/standing-ssh-keys/%d/removal", found[0].ID), testAPIKey, map[string]any{"reason": "an unknown key on deploy"})
+	var rem store.SSHKeyRemoval
+	_ = json.Unmarshal(rd, &rem)
+	if c, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": tid, "username": "deploy", "secret_type": "ssh_key", "secret": string(pem.EncodeToMemory(block))}); c != http.StatusCreated {
+		t.Fatalf("vaulting the key: %d %s", c, d)
+	}
+	_, ad := do(t, srv, http.MethodPost, fmt.Sprintf("/api/ssh-key-removals/%d/approve", rem.ID), bob, nil)
+	_ = json.Unmarshal(ad, &rem)
+	if rem.State != store.SSHKeyRemovalFailed || !strings.Contains(rem.Result, "manages this key now") {
+		t.Fatalf("approving the removal of a key vaulted since: %+v", rem)
+	}
+	if got, _ := os.ReadFile(keys); string(got) != line+"\n" {
+		t.Fatalf("the vaulted key's file changed: %q", got)
 	}
 }

@@ -2003,17 +2003,22 @@ curl -H "X-API-Key: $BOB" http://localhost:8080/api/ssh-key-removals            
 At the console, menu **52**: option `4=Remove` on an unmanaged key asks, with a reason; the
 removals asked for are listed below the keys, with `1=Approve` and `4=Refuse`.
 
-- **Four eyes always.** The one who asked never approves; anyone else with `manage_targets`
-  may, or refuse it. One removal of a key from a file is open at a time.
+- **Four eyes always.** The one who asked never approves, and neither does the bootstrap or the
+  emergency key; anyone else with `manage_targets` may, or refuse it. One removal of a key from a file is open at a time.
 - **A key PAMv2 manages is not removed here**: a vaulted key on that account, or the line
-  trusting PAMv2's own authority, is rotated instead. A key that became managed after the
-  request is refused at the approval.
+  trusting PAMv2's own authority, is rotated instead. Whether PAMv2 manages the key is asked of
+  the vault again when the removal runs, so a key vaulted after the scan is not removed.
 - **Exactly that key, in exactly that file.** The approval reads the file through the target's
   vaulted login (resolving a link as the scan does, never into `/proc`, `/sys` or `/dev`),
   finds every line whose key has the fingerprint, and removes those line numbers only if the
-  file's SHA-256 is still the one it read: a file that changed in between is left alone and the
-  removal fails, saying so. The file is rewritten in place, so its owner, mode and every other
-  byte stay as they were. The same key in another account's file, or on another target, is a
+  file is still the one it read: it opens the file once, read-only, and from then on reads and
+  writes it only through that open file (`/proc/self/fd`), after checking it is a regular file,
+  at the path read, with one link and the same SHA-256. An account that owns its `.ssh` can
+  swap the path for a link or a FIFO, but cannot make the removal write anywhere else: a file
+  changed or swapped in between is left alone and the removal fails, saying so. The file is
+  rewritten in place, so its owner, mode and every other byte stay as they were; a write that
+  fails part way keeps the new content in a temporary file on the target and names it. A target
+  without `/proc` (not Linux) removes nothing. The same key in another account's file, or on another target, is a
   removal of its own.
 - **On record before the file changes.** `ssh_key.removal_requested` (with the reason),
   `ssh_key.removal_approved`, then `ssh_key.removing` naming the path, the line numbers and the

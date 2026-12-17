@@ -39,7 +39,7 @@ run "$T1" --network "$NET" "$RUN_ID-rootsshd"
 run "$T2" --network "$NET" "$RUN_ID-rootsshd"
 run "$SRV" --network "$NET" -p 127.0.0.1:18140:8080 \
 	-e PAM_MASTER_KEY="$(docker run --rm "$NEW_IMAGE" -genkey)" -e PAM_API_KEY="$ADMIN_KEY" \
-	-e PAM_DATABASE_URL="postgres://pam:pam@$PG:5432/pam?sslmode=disable" -e PAM_SSH_CA_KEY=/tmp/pam_ssh_ca -e PAM_SSH_KEY_REMOVAL=true "$NEW_IMAGE"
+	-e PAM_DATABASE_URL="postgres://pam:pam@$PG:5432/pam?sslmode=disable" -e PAM_SSH_CA_KEY=/tmp/pam_ssh_ca -e PAM_SSH_KEY_REMOVAL=true -e PAM_API_KEY_MODE=always "$NEW_IMAGE"
 wait_http "$API/healthz"
 api() { curl -s -H "X-API-Key: $ADMIN_KEY" -H 'Content-Type: application/json' -X "$1" "$API$2" ${3:+-d "$3"}; }
 
