@@ -57,6 +57,7 @@ type Memstore struct {
 	sshKeyScans      map[int64]store.SSHKeyScan
 	sshKeys          map[int64]store.DiscoveredSSHKey
 	groupReconciles  map[string]store.DirectoryGroupReconcile
+	mysqlAccounts    map[int64]store.MySQLAccount
 	endpointAgents   map[int64]store.EndpointAgent
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
@@ -133,6 +134,7 @@ func New() *Memstore {
 		sshKeyScans:      make(map[int64]store.SSHKeyScan),
 		sshKeys:          make(map[int64]store.DiscoveredSSHKey),
 		groupReconciles:  make(map[string]store.DirectoryGroupReconcile),
+		mysqlAccounts:    make(map[int64]store.MySQLAccount),
 		endpointAgents:   make(map[int64]store.EndpointAgent),
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),

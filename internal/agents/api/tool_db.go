@@ -13,6 +13,8 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/mysqlacct"
+	"github.com/morandeirachema/pamv2/internal/mysqlwire"
 )
 
 // dbQueryTool runs one SQL statement on a granted postgres, mssql or mysql target
@@ -84,7 +86,9 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	case store.TargetKindMSSQL:
 		precheck = mssqlexec.Precheck
 	case store.TargetKindMySQL:
-		precheck = mysqlexec.Precheck
+		// read_only's rule too, so a call's account is not made for a
+		// statement refused without one (PAMv2's Phase 34).
+		precheck = func(sql string) error { return mysqlexec.Refused(sql, readOnly) }
 	}
 	if err := precheck(sql); err != nil {
 		return broker.Result{}, err
@@ -98,7 +102,9 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		App: dbexec.AppName(p.Name, broker.CallIDOf(ctx))}
 	data := map[string]any{"target": target.Name, "database": target.Database, "username": cred.Username, "mode": modeName(readOnly)}
 	var res dbexec.Result
-	if target.Kind == store.TargetKindMySQL {
+	if target.Kind == store.TargetKindMySQL && cred.Kind == store.CredEphemeralRole {
+		res, err = t.runMySQLEphemeral(ctx, p.Name, target, cred, sql, readOnly, data)
+	} else if target.Kind == store.TargetKindMySQL {
 		// PAMv2's Phase 29: the server's read-only transaction holds read_only.
 		res, err = t.s.opts.MySQL.Query(ctx, mysqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
 			User: cred.Username, Secret: secret, CA: []byte(target.CA)}, sql, readOnly)
@@ -192,6 +198,42 @@ func (t *dbQueryTool) runMSSQLEphemeral(ctx context.Context, agent string, targe
 	leg := admin
 	leg.User, leg.Secret, leg.Minted = e.Login, e.Password, true
 	return t.s.opts.MSSQL.Query(ctx, leg, sql, readOnly)
+}
+
+// runMySQLEphemeral runs the statement as a MySQL account made for this call
+// alone (PAMv2's Phase 34), with the credential's template: the
+// administrative login makes 'pam_<call id>'@'<host>', recorded in the
+// server's store and the trail before it is made (mysqlacct.Maker); the
+// statement runs as it, its role set and its grants checked before anything
+// else; and it is dropped whatever the statement did. A drop that fails is a
+// finding and an alert, and pam-server's sweep drops it again. Both passwords
+// are marked opened.
+func (t *dbQueryTool) runMySQLEphemeral(ctx context.Context, agent string, target *store.Target, cred *store.Credential, sql string, readOnly bool, data map[string]any) (dbexec.Result, error) {
+	if t.s.opts.MySQLAccounts == nil {
+		return dbexec.Result{}, errors.New("an account made per call needs pam-server's record of the accounts it makes; call refused")
+	}
+	tcfg, err := t.s.opts.MySQL.TLSFor(target.Host, []byte(target.CA))
+	if err != nil {
+		return dbexec.Result{}, err
+	}
+	maker := &mysqlacct.Maker{Record: t.s.opts.MySQLAccounts, Audit: t.s.mustAudit, Log: t.s.log, Timeout: t.s.opts.MySQL.Timeout,
+		Alert: func(ctx context.Context, actor, action, detail string) { t.s.alert(ctx, action, actor, detail) }}
+	call := broker.CallIDOf(ctx)
+	made, err := maker.Make(ctx, mysqlacct.Request{Addr: mysqlwire.Addr(target.Host, target.Port), TLS: tcfg,
+		TargetID: target.ID, Target: target.Name, CredentialID: cred.ID, User: cred.Username,
+		Secret: func(ctx context.Context) (string, error) {
+			return t.s.vault.Decrypt(ctx, cred.SecretEnc, store.SecretAAD(cred))
+		},
+		Template: cred.Template, ID: call, Holder: "call:" + call, Actor: agent, Via: "db_query"})
+	if err != nil {
+		return dbexec.Result{}, err
+	}
+	broker.MarkOpened(ctx, made.Password)
+	defer maker.Drop(context.WithoutCancel(ctx), made)
+	data["username"], data["template"] = made.Name, cred.Template
+	return t.s.opts.MySQL.Query(ctx, mysqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
+		User: made.Name, Secret: made.Password, CA: []byte(target.CA),
+		Ready: func(cl *mysqlwire.Client) error { return maker.Ready(ctx, made, cl, target.Database) }}, sql, readOnly)
 }
 
 // dropMinted drops a call's login and forgets its record; a drop that fails

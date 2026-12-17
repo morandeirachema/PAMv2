@@ -92,6 +92,7 @@ flowchart LR
     n_keycustody[keycustody]
     n_keyscan[keyscan]
     n_legacy[legacy]
+    n_mysqlacct[mysqlacct]
     n_mysqltest[mysqltest]
     n_mysqlwire[mysqlwire]
     n_ocsf[ocsf]
@@ -159,6 +160,8 @@ flowchart LR
   n_api --> n_maint
   n_api --> n_metrics
   n_api --> n_mfa
+  n_api --> n_mysqlacct
+  n_api --> n_mysqlwire
   n_api --> n_ocsf
   n_api --> n_oidc
   n_api --> n_oncall
@@ -220,6 +223,10 @@ flowchart LR
   n_memstore --> n_session
   n_memstore --> n_store
   n_mfa --> n_fips
+  n_mysqlacct --> n_auditfmt
+  n_mysqlacct --> n_mysqlwire
+  n_mysqlacct --> n_store
+  n_mysqltest --> n_fips
   n_mysqltest --> n_mysqlwire
   n_mysqlwire --> n_fips
   n_ocsf --> n_analytics
@@ -288,6 +295,7 @@ flowchart LR
   n_proxy --> n_icap
   n_proxy --> n_k8s
   n_proxy --> n_logging
+  n_proxy --> n_mysqlacct
   n_proxy --> n_mysqlwire
   n_proxy --> n_oncall
   n_proxy --> n_posture

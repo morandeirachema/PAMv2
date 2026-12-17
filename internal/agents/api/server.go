@@ -127,6 +127,12 @@ type Options struct {
 	// MySQL configures db_query's MySQL leg (PAMv2's Phase 29), with the same
 	// bounds.
 	MySQL mysqlexec.Config
+	// MySQLAccounts is the server's record of the MySQL accounts made per
+	// session and per call (PAMv2's Phase 34), which pam-server sweeps: an
+	// ephemeral_role credential on a mysql target makes an account for each
+	// db_query call, recorded there before it is made. Nil makes none, and
+	// such a call is refused.
+	MySQLAccounts serverstore.MySQLAccountStore
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
 	// NetGuard decides which addresses a URL named by an upstream or by its

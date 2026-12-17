@@ -28,6 +28,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/mysqlacct"
 )
 
 // nameRE is the shape of a target or agent name. Lowercase, digits and hyphens
@@ -479,8 +480,22 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	case store.TargetKindMySQL:
 		// A MySQL account's password (PAMv2's Phase 29): read_only is the
 		// server's read-only transaction, so no second user is needed.
-		if in.Kind != store.CredPassword {
-			writeError(w, http.StatusBadRequest, "a mysql target takes a password credential")
+		//
+		// Or (PAMv2's Phase 34) an ephemeral_role: an administrative login
+		// that makes, per call, an account holding the template role, and
+		// drops it, as SQL Server's per-call logins are.
+		switch {
+		case in.Kind != store.CredPassword && in.Kind != store.CredEphemeralRole:
+			writeError(w, http.StatusBadRequest, "a mysql target takes a password or ephemeral_role credential")
+			return
+		case in.Kind == store.CredEphemeralRole && (in.Username == "" || len(in.Username) > 80 || strings.ContainsFunc(in.Username, unicode.IsControl)):
+			writeError(w, http.StatusBadRequest, "username (the administrative login that makes each call's account) is required for an ephemeral_role credential")
+			return
+		case in.Kind == store.CredEphemeralRole && !mysqlacct.ValidTemplate(in.Template):
+			writeError(w, http.StatusBadRequest, "template (the role each call's account is made with: a plain identifier of at most 32 characters, not beginning with pam_) is required for an ephemeral_role credential")
+			return
+		case in.Kind == store.CredEphemeralRole && strings.EqualFold(in.Template, in.Username):
+			writeError(w, http.StatusBadRequest, "template must differ from the administrative login")
 			return
 		}
 	case store.TargetKindMSSQL:

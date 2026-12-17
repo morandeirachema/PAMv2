@@ -1804,6 +1804,9 @@ func run() error {
 	// named, nothing is changed and only a warning is said, when PAMv2 still
 	// holds somebody in a group from before.
 	go handler.RunDirectoryGroupWorker(ctx, time.Duration(cfg.DirectoryGroupReconcileMin)*time.Minute)
+	// MySQL accounts made per session and per call (PAMv2's Phase 34): those
+	// nobody alive holds, dropped by one replica; with none recorded, none.
+	go handler.RunMySQLAccountSweep(ctx, time.Minute)
 	// Audit checkpoints (PAMv2's Phase 25): with no directory and no evidence
 	// bucket that keeps them (Phase 32), nothing.
 	if cfg.AuditCheckpointDir != "" || evidenceBucket.Keeps(worm.Checkpoints) {

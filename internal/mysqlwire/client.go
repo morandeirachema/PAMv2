@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/fips"
@@ -291,6 +292,34 @@ func (cl *Client) Query(sql string, maxRows int) (*Result, error) {
 func (cl *Client) Exec(sql string) error {
 	_, err := cl.Query(sql, 1)
 	return err
+}
+
+// InitDB makes name the session's database (COM_INIT_DB, PAMv2's Phase 34):
+// the name crosses as the command's data, never inside a statement, so
+// nothing in it needs quoting.
+func (cl *Client) InitDB(name string) error {
+	cl.Seq = 0
+	if err := cl.WritePacket(append([]byte{ComInitDB}, name...)); err != nil {
+		return err
+	}
+	p, err := cl.ReadPacket()
+	if err != nil {
+		return err
+	}
+	switch {
+	case IsErr(p):
+		return ParseErr(p)
+	case IsOK(p):
+		return nil
+	}
+	return errors.New("mysqlwire: COM_INIT_DB answered neither OK nor ERR")
+}
+
+// MariaDB reports whether the server is MariaDB, whose statements for
+// accounts, roles and passwords are not MySQL's (PAMv2's Phase 34): it says
+// so in its version, "11.4.4-MariaDB…" (or "5.5.5-10.11.6-MariaDB…").
+func (cl *Client) MariaDB() bool {
+	return cl.Server != nil && strings.Contains(strings.ToLower(cl.Server.ServerVersion), "mariadb")
 }
 
 // drain reads and discards the results after the first, and refuses them.
