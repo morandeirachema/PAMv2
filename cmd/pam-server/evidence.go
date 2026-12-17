@@ -48,7 +48,7 @@ func openEvidence(ctx context.Context, cfg *config.Config, log *slog.Logger) (*w
 	log.Info("evidence bucket: each object written once and locked in compliance mode",
 		"bucket", b.String(), "endpoint", b.Endpoint(), "retain_days", b.RetainDays(), "keeps", strings.Join(kinds, ","))
 	if strings.HasPrefix(b.Endpoint(), "http://") {
-		log.Warn("the evidence bucket is reached over plain http: what is written there can be read on the way; use https")
+		log.Warn("PAM_EVIDENCE_S3_ALLOW_HTTP: the evidence bucket is reached over plain http, and local evidence is removed on its answer: for a store on loopback or a test's only")
 	}
 	var keeper *worm.Keeper
 	if b.Keeps(worm.Recordings) {
@@ -79,7 +79,8 @@ func s3Address(raw string) (bucket, key, version string, ok bool, err error) {
 func evidenceBucketFromEnv(ctx context.Context, bucket string) (*worm.Bucket, error) {
 	return worm.Open(ctx, worm.Config{Endpoint: os.Getenv("PAM_EVIDENCE_S3_ENDPOINT"), Bucket: bucket,
 		Region: os.Getenv("PAM_EVIDENCE_S3_REGION"), Prefix: os.Getenv("PAM_EVIDENCE_S3_PREFIX"),
-		AccessKey: os.Getenv("PAM_EVIDENCE_S3_ACCESS_KEY"), SecretKey: os.Getenv("PAM_EVIDENCE_S3_SECRET_KEY")})
+		AccessKey: os.Getenv("PAM_EVIDENCE_S3_ACCESS_KEY"), SecretKey: os.Getenv("PAM_EVIDENCE_S3_SECRET_KEY"),
+		AllowHTTP: strings.EqualFold(strings.TrimSpace(os.Getenv("PAM_EVIDENCE_S3_ALLOW_HTTP")), "true")})
 }
 
 // runVerifyCheckpoints is -verify-checkpoints: a file, a directory, or the

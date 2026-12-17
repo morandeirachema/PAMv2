@@ -135,11 +135,18 @@ type CheckpointState struct {
 	// PassedOver are files with a checkpoint's name, newer than File, that do
 	// not parse or that none of this server's signers signed.
 	PassedOver []string `json:"passed_over,omitempty"`
+	// Unreadable are the places that could not be read this time, each with
+	// why (PAMv2's Phase 32): the trail was held to the others' newest.
+	Unreadable []string `json:"unreadable,omitempty"`
 }
 
 // checkpointState reads the newest checkpoint of dir and of the evidence
-// bucket, and asks the trail whether it reaches the newer of the two: a
-// checkpoint taken out of one place still holds the trail from the other.
+// bucket, each on its own, and asks the trail whether it reaches the newer
+// of those it could read: a checkpoint taken out of one place still holds
+// the trail from the other, and a place that cannot be read silences
+// neither the other nor the check. A place that could not be read is named
+// in Unreadable; the error is a place that could not be read when no other
+// could, or the trail's.
 func (s *Server) checkpointState(ctx context.Context, dir string) (CheckpointState, *checkpoint.Entry, error) {
 	_, keys, err := s.trailKeys(ctx)
 	if err != nil {
@@ -147,26 +154,36 @@ func (s *Server) checkpointState(ctx context.Context, dir string) (CheckpointSta
 	}
 	var st CheckpointState
 	var newest checkpoint.Entry
-	found := false
+	found, read := false, false
+	var errs []error
 	if dir != "" {
 		e, ok, passedOver, err := checkpoint.Newest(dir, keys)
 		if err != nil {
-			return CheckpointState{}, nil, err
-		}
-		st.PassedOver = append(st.PassedOver, passedOver...)
-		if ok {
-			newest, found, st.Source = e, true, "directory"
+			st.Unreadable = append(st.Unreadable, "directory: "+err.Error())
+			errs = append(errs, fmt.Errorf("the checkpoint directory: %w", err))
+		} else {
+			read = true
+			st.PassedOver = append(st.PassedOver, passedOver...)
+			if ok {
+				newest, found, st.Source = e, true, "directory"
+			}
 		}
 	}
 	if s.evidence.Keeps(worm.Checkpoints) {
 		e, ok, passedOver, err := checkpoint.NewestIn(ctx, s.evidence.Checkpoints(), keys)
 		if err != nil {
-			return CheckpointState{}, nil, err
+			st.Unreadable = append(st.Unreadable, "bucket: "+err.Error())
+			errs = append(errs, fmt.Errorf("the evidence bucket: %w", err))
+		} else {
+			read = true
+			st.PassedOver = append(st.PassedOver, passedOver...)
+			if ok && (!found || e.File.Head.LastID >= newest.File.Head.LastID) {
+				newest, found, st.Source = e, true, "bucket"
+			}
 		}
-		st.PassedOver = append(st.PassedOver, passedOver...)
-		if ok && (!found || e.File.Head.LastID >= newest.File.Head.LastID) {
-			newest, found, st.Source = e, true, "bucket"
-		}
+	}
+	if !read && len(errs) > 0 {
+		return CheckpointState{}, nil, errors.Join(errs...)
 	}
 	if !found {
 		st.Source = ""
@@ -200,8 +217,17 @@ func (s *Server) exportCheckpoint(ctx context.Context, dir string, now time.Time
 	if err != nil {
 		return fail("read", err)
 	}
+	// A place that could not be read is said, each pass, and the pass goes
+	// on with the others: every place is still written below.
+	for _, u := range state.Unreadable {
+		place, why, _ := strings.Cut(u, ": ")
+		detail := fmt.Sprintf("stage:read place:%s reason:%s", place, auditField(why, 200))
+		_ = s.auditAs(ctx, checkpointActor, "audit.checkpoint_failed", detail)
+		s.alerter.Notify(ctx, alert.Event{Type: "audit.checkpoint_failed", Actor: checkpointActor, Detail: detail, Time: now})
+		s.log.Error("a place checkpoints are kept could not be read; the trail is held to the others", "place", place, "err", why)
+	}
 	if len(state.PassedOver) > 0 {
-		s.log.Warn("files in the checkpoint directory that are not this server's checkpoints", "files", state.PassedOver)
+		s.log.Warn("checkpoints passed over: not this server's, or not readable", "files", state.PassedOver)
 	}
 	var link *checkpoint.Previous
 	if prev != nil {
@@ -237,8 +263,9 @@ func (s *Server) exportCheckpoint(ctx context.Context, dir string, now time.Time
 		return fail("audit", err)
 	}
 	f := checkpoint.File{Head: head, PublicKey: hex.EncodeToString(s.trail.PublicKey()), Lineage: lineage, Previous: link}
-	// The bucket first, the place nobody can empty; a place that failed is
-	// said, and the other is written all the same.
+	// Every place is written, each on its own: the bucket first, the place
+	// nobody can empty; a place that failed is said, and the other is
+	// written all the same.
 	var failed []string
 	var errs []error
 	if s.evidence.Keeps(worm.Checkpoints) {

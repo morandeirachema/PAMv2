@@ -27,7 +27,9 @@ DB='postgres://pam:pam@'$PG':5432/pam?sslmode=disable'
 export S3_KEY=pam-evidence-root S3_SECRET=pam-evidence-root-secret-0123456789
 WORK=$(mktemp -d)
 on_exit rm -rf "$WORK"
-on_exit docker volume rm -f "$REC"
+# Exit hooks run before lib.sh removes the containers: the server holding the
+# volume goes first, or the volume would not.
+on_exit "docker rm -f -v $SRV; docker volume rm -f $REC"
 
 # s3.py signs a request with SigV4 (written here from the specification, so
 # MinIO is spoken to by something other than the code under test) and prints
@@ -91,6 +93,8 @@ s3() { S3=$S3 python3 -I "$WORK/s3.py" "$@"; }
 
 say "MinIO, a bucket with Object Lock and one without, PostgreSQL, an OpenSSH target"
 net "$NET"
+# latest: MinIO stopped publishing images in 2025, so latest is the last one
+# published; no release tag was confirmed to still be served by name.
 docker pull -q minio/minio:latest >/dev/null
 run "$MINIO" --network "$NET" -p 127.0.0.1:19160:9000 -e MINIO_ROOT_USER="$S3_KEY" -e MINIO_ROOT_PASSWORD="$S3_SECRET" \
 	minio/minio:latest server /data
@@ -102,7 +106,9 @@ grep -q '<ObjectLockEnabled>Enabled</ObjectLockEnabled>' <<<"$LOCK" || fail "Min
 postgres "$NET" "$PG"
 sshd "$NET" "$SSHD"
 KEY=$(docker run --rm "$IMAGE" -genkey)
-EVIDENCE=(-e PAM_EVIDENCE_S3_ENDPOINT="http://$MINIO:9000" -e PAM_EVIDENCE_S3_ACCESS_KEY="$S3_KEY" -e PAM_EVIDENCE_S3_SECRET_KEY="$S3_SECRET" -e PAM_EVIDENCE_S3_PREFIX=pam)
+# MinIO here speaks plain http on the job's own Docker network, so the
+# server is told it may (PAM_EVIDENCE_S3_ALLOW_HTTP); it refuses http otherwise.
+EVIDENCE=(-e PAM_EVIDENCE_S3_ALLOW_HTTP=true -e PAM_EVIDENCE_S3_ENDPOINT="http://$MINIO:9000" -e PAM_EVIDENCE_S3_ACCESS_KEY="$S3_KEY" -e PAM_EVIDENCE_S3_SECRET_KEY="$S3_SECRET" -e PAM_EVIDENCE_S3_PREFIX=pam)
 pass "MinIO with Object Lock on the bucket evidence"
 
 say "the start refuses a bucket without Object Lock"

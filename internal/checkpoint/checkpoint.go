@@ -503,9 +503,11 @@ func ListStore(ctx context.Context, s Store) ([]Entry, error) {
 // row than its name is passed over, so no checkpoint further down can be
 // newer than the one found, which is the answer List and Newest would give.
 // A bucket keeps a checkpoint a year after a year of them, and this is read
-// at every verification. An object that cannot be read fails the call: a
-// bucket that does not answer is not a reason to check the trail against an
-// older checkpoint.
+// at every verification. An object that cannot be read is passed over and
+// named, as a file that cannot be read is in a directory: whoever can write
+// to the bucket could otherwise put one object nobody can read (archived to
+// a cold tier, or sealed with a key of their own) and, locked, stop every
+// check for as long as its lock lasts. A listing that fails fails the call.
 func NewestIn(ctx context.Context, s Store, keys map[string]ed25519.PublicKey) (newest Entry, ok bool, passedOver []string, err error) {
 	refs, err := s.Checkpoints(ctx)
 	if err != nil {
@@ -527,7 +529,8 @@ func NewestIn(ctx context.Context, s Store, keys map[string]ed25519.PublicKey) (
 	for _, r := range named {
 		e, _, rerr := readRef(ctx, s, r)
 		if rerr != nil {
-			return Entry{}, false, nil, fmt.Errorf("%s: %s: %w", s, r.Name, rerr)
+			passedOver = append(passedOver, fmt.Sprintf("%s (could not be read: %v)", r.Name, rerr))
+			continue
 		}
 		if e.Err == nil && SignedBy(e.File, keys) {
 			return e, true, passedOver, nil

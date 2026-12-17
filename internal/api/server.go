@@ -734,6 +734,10 @@ type Server struct {
 	// evidence and recKeeper are Options.Evidence and Options.RecordingKeeper.
 	evidence  *worm.Bucket
 	recKeeper recording.Keeper
+	// sweepSaid are the recordings already said to be refused by the bucket's
+	// sweep or retention, so each is said once a process.
+	sweepMu   sync.Mutex
+	sweepSaid map[string]bool
 	// rotationSender is Options.RotationNotices, never nil.
 	rotationSender *rotationnotice.Sender
 	// auditChain reads the chain this server's own broker wrote until PAMv2's

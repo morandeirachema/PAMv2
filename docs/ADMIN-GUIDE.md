@@ -493,7 +493,8 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_EVIDENCE_S3_BUCKET` | | (off) | An S3 bucket **with Object Lock** the server's evidence is written to (PAMv2's Phase 32): each object once, locked in compliance mode until its retention date, so nobody, the bucket's administrators included, removes it before then. Set, the server does not start against a bucket that does not say Object Lock is on. Environment only, never a stored setting. See [Evidence on write-once storage](#92a-evidence-on-write-once-storage) |
 | `PAM_EVIDENCE_S3_RETAIN_DAYS` | with the bucket | (none) | How long each object is locked from its write (1 to 36500). No default: nobody can shorten a compliance-mode lock afterwards, so how long is yours to say |
 | `PAM_EVIDENCE_S3_STORE` | | `checkpoints,archive,recordings` | Which evidence goes to the bucket, comma-separated: the trail's checkpoints, the archive retention writes before it cuts, the session recordings. Each beside any directory set for it |
-| `PAM_EVIDENCE_S3_ENDPOINT` | | `https://s3.<region>.amazonaws.com` | The S3 service, addressed by path (`<endpoint>/<bucket>/<key>`), so MinIO and other S3-compatible stores work: `http://minio:9000`. Plain http is logged as a warning |
+| `PAM_EVIDENCE_S3_ENDPOINT` | | `https://s3.<region>.amazonaws.com` | The S3 service, addressed by path (`<endpoint>/<bucket>/<key>`), so MinIO and other S3-compatible stores work: `https://minio.corp:9000`. Plain `http://` is refused unless `PAM_EVIDENCE_S3_ALLOW_HTTP` |
+| `PAM_EVIDENCE_S3_ALLOW_HTTP` | | `false` | Accept an `http://` endpoint: a store on loopback or a test's. Off, it is refused: the server removes local evidence on the bucket's answer, and over plain http anyone on the path could give that answer |
 | `PAM_EVIDENCE_S3_REGION` | | `us-east-1` | The region requests are signed for (SigV4) |
 | `PAM_EVIDENCE_S3_PREFIX` | | (none) | Put before every key (`pam/prod/` gives `pam/prod/checkpoints/…`), so one bucket can hold more than one deployment's evidence |
 | `PAM_EVIDENCE_S3_ACCESS_KEY` / `_SECRET_KEY` | | (the AWS default chain) | The keys requests are signed with, both or neither; neither is the AWS SDK's default chain (environment, web identity, an instance's role). Never logged. Give them no permission to delete: see the policy in §9.2a |
@@ -5257,7 +5258,7 @@ bucket's administrators, not the account's root, not this server's own credentia
 export PAM_EVIDENCE_S3_BUCKET=pam-evidence
 export PAM_EVIDENCE_S3_RETAIN_DAYS=2555            # seven years; required, and final for each object
 export PAM_EVIDENCE_S3_STORE=checkpoints,archive,recordings   # the default: all three
-export PAM_EVIDENCE_S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com   # or http://minio:9000
+export PAM_EVIDENCE_S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com   # or https://minio.corp:9000
 export PAM_EVIDENCE_S3_REGION=eu-west-1
 export PAM_EVIDENCE_S3_PREFIX=pam/prod             # optional
 export PAM_EVIDENCE_S3_ACCESS_KEY=…  PAM_EVIDENCE_S3_SECRET_KEY=…   # or neither: the AWS default chain
@@ -5298,6 +5299,17 @@ With `archive` but not `recordings`, an aged recording still goes to
   pruned; a recording is tried again with a growing wait, and one that still cannot be
   sent (or that the bucket refuses for what it is) is `recording.bucket_failed` and an
   alert, and its local file stays.
+- **Each place is read and written on its own.** A bucket that does not answer, or a
+  directory that is gone, is `audit.checkpoint_failed` (`stage:read place:…`) and an
+  alert at every pass, and named under `checkpoint.unreadable` at the verification;
+  the trail is held to the newest checkpoint of the places that could be read. A
+  checkpoint object that cannot be read is passed over and named, never a refusal of
+  the check.
+- **A sweep sends what the keeper did not**, at start and every ten minutes on one
+  replica, retention on or off: every recording on disk the bucket does not hold, as
+  the bytes its row in the trail names. One that is not those bytes is refused and said
+  (`recording.bucket_failed`, once); one no row names yet is left for a later sweep.
+  Retention sends an aged recording the same way, and keeps on disk one no row names.
 - **Nothing else reaches the bucket.** No route lists, reads or removes what is there; the
   client the server holds has no call that removes (`TestTheBucketCannotRemove`); the
   settings are environment only, never a stored setting a console could change. AI agents
@@ -5343,8 +5355,17 @@ pam-server -verify-export s3://pam-evidence/pam/prod/archive/audit-cut-1234-2027
   `PAM_EVIDENCE_S3_STORE` if a locked copy of each costs more than it is worth to you.
 - The bucket does not encrypt what the server sends: turn on `PAM_RECORDING_ENCRYPT`
   (the start warns without it when recordings go there) and the bucket's own encryption.
-- `http://` endpoints work and are warned about: the requests are signed, not hidden.
-  A private CA for an https endpoint is the system's trust store (`SSL_CERT_FILE`).
+- `http://` endpoints are refused unless `PAM_EVIDENCE_S3_ALLOW_HTTP=true` (a store on
+  loopback or a test's): the server deletes local evidence and cuts the trail on the
+  bucket's word, and over plain http anyone on the path could give it. A private CA for an
+  https endpoint is the system's trust store (`SSL_CERT_FILE`).
+- `PAM_EVIDENCE_S3_RETAIN_DAYS` shorter than `PAM_RECORDING_RETENTION_DAYS` stops the
+  start when recordings go to the bucket: their lock must outlast the copy on disk. A
+  name the bucket holds with no lock running past now (put without one, or run out) is
+  written again as a new, locked version before anything local is removed, and a
+  bucket that answers a write without keeping its lock is not believed.
+- Every call to the bucket has a deadline (a minute; ten for a recording's upload), so
+  a bucket that never answers holds no pass and no verification.
 - In the FIPS build the secret key must be 10 characters at least: SigV4's first key is
   `AWS4` and it, and the module refuses an HMAC key under 112 bits.
 - Proven on a real MinIO with Object Lock in CI (`real-software`,

@@ -63,19 +63,22 @@ func writeArchiveFile(dir, name string, data []byte) (string, string, error) {
 	return path, hex.EncodeToString(sum[:]), nil
 }
 
-// writeArchive writes one file of the archive where the archive is kept: the
-// evidence bucket when it keeps the archive (PAMv2's Phase 32), written once
-// and locked in compliance mode until its retention date, and dir when one is
-// set, as writeArchiveFile does. It returns the SHA-256 of the bytes. A place
-// that fails fails the archive, and the caller prunes nothing behind it.
+// writeArchive writes one file of the archive where the archive is kept: dir
+// when one is set, as writeArchiveFile does, and then the evidence bucket
+// when it keeps the archive (PAMv2's Phase 32), written once and locked in
+// compliance mode until its retention date. It returns the SHA-256 of the
+// bytes. A place that fails fails the archive, and the caller prunes nothing
+// behind it. The directory comes first because a failed pass writes its
+// next export under a new name: a directory that refuses must not leave a
+// locked export in the bucket every pass, which nobody could remove.
 func (s *Server) writeArchive(ctx context.Context, dir, name string, data []byte) (string, error) {
-	if s.evidence.Keeps(worm.Archive) {
-		if err := s.evidence.Put(ctx, s.evidence.KeyOf(worm.Archive, name), data); err != nil {
+	if dir != "" {
+		if _, _, err := writeArchiveFile(dir, name, data); err != nil {
 			return "", err
 		}
 	}
-	if dir != "" {
-		if _, _, err := writeArchiveFile(dir, name, data); err != nil {
+	if s.evidence.Keeps(worm.Archive) {
+		if err := s.evidence.Put(ctx, s.evidence.KeyOf(worm.Archive, name), data); err != nil {
 			return "", err
 		}
 	}
@@ -249,9 +252,11 @@ func sameFileContents(a, b string) (bool, error) {
 // archive directory, returning how many were archived. With an evidence
 // bucket that keeps recordings or the archive (PAMv2's Phase 32), each is
 // first in the bucket under recordings/<name> (already, when it was sent as
-// its session ended; otherwise sent now), and only then moved to dir, or,
-// with no directory, removed: the local copy goes only once the bucket holds
-// the same bytes.
+// its session ended; otherwise sent now, and only as the bytes its row in
+// the trail names), and only then moved to dir, or, with no directory,
+// removed: the local copy goes only once the bucket holds the same bytes,
+// locked past now. A recording no row names, or that is not the bytes its
+// row names, is kept on disk and said.
 //
 // It continues past a failing file and returns the accumulated errors, rather
 // than stopping at the first one. Both halves matter: returning an error keeps
@@ -282,7 +287,20 @@ func (s *Server) archiveRecordingsBefore(ctx context.Context, dir string, cutoff
 		}
 		if s.evidence.Keeps(worm.Recordings) || s.evidence.Keeps(worm.Archive) {
 			src := filepath.Join(s.recordingDir, e.Name())
-			if perr := s.evidence.PutFile(ctx, s.evidence.KeyOf(worm.Recordings, e.Name()), src, ""); perr != nil {
+			recorded, rerr := s.recordedSHA256(ctx, e.Name())
+			if rerr != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", e.Name(), rerr))
+				continue
+			}
+			if recorded == "" {
+				s.log.Warn("recording retention: no row of the trail names this recording; it stays on disk", "file", e.Name())
+				failures = append(failures, fmt.Errorf("%s: no row of the trail names it", e.Name()))
+				continue
+			}
+			if perr := s.evidence.PutFile(ctx, s.evidence.KeyOf(worm.Recordings, e.Name()), src, recorded); perr != nil {
+				if errors.Is(perr, worm.ErrNotOnRecord) {
+					s.recordingRefused(ctx, e.Name(), recorded, perr)
+				}
 				s.log.Error("recording archive failed: not in the evidence bucket", "file", e.Name(), "err", perr)
 				failures = append(failures, fmt.Errorf("%s: %w", e.Name(), perr))
 				continue

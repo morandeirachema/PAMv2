@@ -24,7 +24,7 @@ import (
 func open(t *testing.T, s *wormtest.Server, mutate ...func(*worm.Config)) *worm.Bucket {
 	t.Helper()
 	c := worm.Config{Endpoint: s.URL, Bucket: "evidence", Region: s.Region, Prefix: "pam/prod",
-		AccessKey: s.AccessKey, SecretKey: s.SecretKey, RetainDays: 30, Keep: worm.AllKinds, HTTPClient: s.Client()}
+		AccessKey: s.AccessKey, SecretKey: s.SecretKey, RetainDays: 30, Keep: worm.AllKinds, HTTPClient: s.Client(), AllowHTTP: true}
 	for _, m := range mutate {
 		m(&c)
 	}
@@ -260,7 +260,7 @@ func TestTheBucketCannotRemove(t *testing.T) {
 	for i := 0; i < ty.NumMethod(); i++ {
 		got = append(got, ty.Method(i).Name)
 	}
-	want := []string{"Check", "Checkpoints", "Endpoint", "Keeps", "KeyOf", "List", "Put", "PutFile", "Read", "ReadAtMost", "RetainDays", "RetainUntil", "String"}
+	want := []string{"Check", "Checkpoints", "Endpoint", "Keeps", "KeyOf", "List", "ListAfter", "Put", "PutFile", "Read", "ReadAtMost", "RetainDays", "RetainUntil", "String"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the bucket's methods are %v, want %v: a call that removes or unlocks is never added", got, want)
 	}
@@ -295,5 +295,93 @@ func TestTheSettings(t *testing.T) {
 		if err := worm.ValidateConfig(c); err == nil {
 			t.Errorf("%s: taken", name)
 		}
+	}
+}
+
+// TestPlainHTTPIsRefusedUnlessAllowed (the review of Phase 32): the server
+// removes local evidence on the bucket's answer, so an http endpoint, whose
+// answers anyone on the path could give, is refused unless it is opted into.
+func TestPlainHTTPIsRefusedUnlessAllowed(t *testing.T) {
+	c := worm.Config{Bucket: "pam-evidence", Endpoint: "http://minio:9000", RetainDays: 1}
+	if err := worm.ValidateConfig(c); err == nil || !strings.Contains(err.Error(), "PAM_EVIDENCE_S3_ALLOW_HTTP") {
+		t.Fatalf("plain http without the opt-in: %v", err)
+	}
+	c.AllowHTTP = true
+	if err := worm.ValidateConfig(c); err != nil {
+		t.Fatalf("plain http opted into: %v", err)
+	}
+}
+
+// TestOnlyALockedObjectIsKept (the review of Phase 32): what retention
+// removes locally on the bucket's word must still be locked there. The same
+// bytes held with no lock (put by somebody without one, or a lock that has
+// run out) are written again as a new, locked version; and a store that
+// answers 200 but keeps no lock is not believed.
+func TestOnlyALockedObjectIsKept(t *testing.T) {
+	ctx := context.Background()
+	s := wormtest.New(t)
+	s.MakeBucket("evidence", true)
+	b := open(t, s)
+	key := b.KeyOf(worm.Recordings, "r.cast")
+	resp := s.Send(t, http.MethodPut, "/evidence/"+key, nil, []byte("frames"))
+	resp.Body.Close()
+	if err := b.Put(ctx, key, []byte("frames")); err != nil {
+		t.Fatalf("the same bytes, unlocked: %v", err)
+	}
+	vs := s.Versions("evidence", key)
+	if len(vs) != 2 || vs[0].Mode != "" || vs[1].Mode != "COMPLIANCE" {
+		t.Fatalf("an unlocked copy was taken as kept: %+v", vs)
+	}
+	s.IgnoreLocks()
+	if err := b.Put(ctx, b.KeyOf(worm.Archive, "a.jsonl"), []byte("rows")); !errors.Is(err, worm.ErrNotLocked) {
+		t.Fatalf("a store that kept no lock was believed: %v", err)
+	}
+}
+
+// TestABucketThatNeverAnswersHoldsNothing (the review of Phase 32): every
+// call is bounded, so a bucket that never answers cannot hold a pass, and
+// the leader lock it runs under, for ever.
+func TestABucketThatNeverAnswersHoldsNothing(t *testing.T) {
+	s := wormtest.New(t)
+	s.MakeBucket("evidence", true)
+	b := open(t, s, func(c *worm.Config) { c.Timeout = 200 * time.Millisecond })
+	s.Hang()
+	start := time.Now()
+	if err := b.Check(context.Background()); err == nil {
+		t.Fatal("a bucket that never answered was taken to lock")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("the call waited %s", d)
+	}
+}
+
+// TestCheckpointsAreListedOnwards (the review of Phase 32): the server's
+// listing of its checkpoints goes on from the last key it saw, so a bucket
+// that holds many objects costs a verification one short listing, and no
+// bound on pages could be reached to refuse the check.
+func TestCheckpointsAreListedOnwards(t *testing.T) {
+	ctx := context.Background()
+	s := wormtest.New(t)
+	s.MakeBucket("evidence", true)
+	b := open(t, s)
+	for _, n := range []string{"checkpoint-20261217T100000Z-5.json", "checkpoint-20261217T110000Z-9.json"} {
+		if err := b.Put(ctx, b.KeyOf(worm.Checkpoints, n), []byte(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := b.Checkpoints()
+	if refs, err := st.Checkpoints(ctx); err != nil || len(refs) != 2 {
+		t.Fatalf("the first listing: %v %v", refs, err)
+	}
+	if err := b.Put(ctx, b.KeyOf(worm.Checkpoints, "checkpoint-20261217T120000Z-12.json"), []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := b.Checkpoints().Checkpoints(ctx)
+	if err != nil || len(refs) != 3 {
+		t.Fatalf("the second listing: %v %v", refs, err)
+	}
+	reqs := s.Requests()
+	if last := reqs[len(reqs)-1]; !strings.Contains(last, "key-marker=pam%2Fprod%2Fcheckpoints%2Fcheckpoint-20261217T110000Z-9.json") {
+		t.Fatalf("the second listing started over: %s", last)
 	}
 }

@@ -35,6 +35,7 @@ func TestTheOfflineChecksReadTheBucket(t *testing.T) {
 	t.Setenv("PAM_EVIDENCE_S3_ACCESS_KEY", s.AccessKey)
 	t.Setenv("PAM_EVIDENCE_S3_SECRET_KEY", s.SecretKey)
 	t.Setenv("PAM_EVIDENCE_S3_PREFIX", "pam/prod")
+	t.Setenv("PAM_EVIDENCE_S3_ALLOW_HTTP", "true")
 
 	var out bytes.Buffer
 	if ok, err := runVerifyCheckpoints("s3://evidence", []string{"00"}, &out); err != nil || ok || !strings.Contains(out.String(), "s3://evidence/pam/prod/checkpoints/ holds no checkpoint") {
@@ -63,7 +64,7 @@ func TestTheOfflineChecksReadTheBucket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := worm.Open(ctx, worm.Config{Endpoint: s.URL, Bucket: "evidence", Prefix: "pam/prod", AccessKey: s.AccessKey, SecretKey: s.SecretKey, RetainDays: 1})
+	b, err := worm.Open(ctx, worm.Config{Endpoint: s.URL, Bucket: "evidence", Prefix: "pam/prod", AccessKey: s.AccessKey, SecretKey: s.SecretKey, RetainDays: 1, AllowHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestTheStartRefusesABucketThatDoesNotLock(t *testing.T) {
 	s.MakeBucket("plain", false)
 	s.MakeBucket("locked", true)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := &config.Config{EvidenceS3Endpoint: s.URL, EvidenceS3AccessKey: s.AccessKey, EvidenceS3SecretKey: s.SecretKey, EvidenceS3RetainDays: 30}
+	cfg := &config.Config{EvidenceS3Endpoint: s.URL, EvidenceS3AccessKey: s.AccessKey, EvidenceS3SecretKey: s.SecretKey, EvidenceS3RetainDays: 30, EvidenceS3AllowHTTP: true}
 	if b, k, err := openEvidence(ctx, cfg, log); err != nil || b != nil || k != nil {
 		t.Fatalf("no bucket named: %v %v %v", b, k, err)
 	}

@@ -41,7 +41,7 @@ func evidenceServer(t *testing.T, s *wormtest.Server, recDir string, kinds ...wo
 		t.Fatal(err)
 	}
 	b, err := worm.Open(ctx, worm.Config{Endpoint: s.URL, Bucket: "evidence", Region: s.Region, Prefix: "pam",
-		AccessKey: s.AccessKey, SecretKey: s.SecretKey, RetainDays: 365, Keep: kinds, HTTPClient: s.Client()})
+		AccessKey: s.AccessKey, SecretKey: s.SecretKey, RetainDays: 365, Keep: kinds, HTTPClient: s.Client(), AllowHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +109,10 @@ func TestEvidenceLandsInALockedBucket(t *testing.T) {
 	path, sum := srv.recordExecTranscript("WinRM", ".winrm.log", &store.Target{Name: "web-01", Host: "10.0.0.5", Port: 5986}, "Administrator", "dana", "whoami", "web-01\\administrator", "", "exit: 0")
 	if path == "" {
 		t.Fatal("no transcript was written")
+	}
+	// Stamped, as its caller stamps it.
+	if err := st.AppendAudit(ctx, &store.AuditEvent{Actor: "dana", Action: "winrm.run", Detail: fmt.Sprintf("target:web-01 cred_user:Administrator exit:0 file:%s sha256:%s", path, sum)}); err != nil {
+		t.Fatal(err)
 	}
 	recKey := "pam/recordings/" + filepath.Base(path)
 	for deadline := time.Now().Add(5 * time.Second); len(s.Versions("evidence", recKey)) == 0; time.Sleep(10 * time.Millisecond) {

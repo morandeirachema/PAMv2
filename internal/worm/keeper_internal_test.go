@@ -21,7 +21,7 @@ import (
 func TestTheKeeperTriesAgainAndSaysWhatItCannotKeep(t *testing.T) {
 	s := wormtest.New(t)
 	b, err := Open(context.Background(), Config{Endpoint: s.URL, Bucket: "evidence", AccessKey: s.AccessKey, SecretKey: s.SecretKey,
-		RetainDays: 7, Keep: []Kind{Recordings}, HTTPClient: s.Client()})
+		RetainDays: 7, Keep: []Kind{Recordings}, HTTPClient: s.Client(), AllowHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}

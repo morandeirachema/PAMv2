@@ -401,6 +401,9 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 			s.log.Warn("the checkpoints could not be read for a verification", "err", err)
 			out["checkpoint"] = map[string]any{"checked": false, "error": "the checkpoints could not be read"}
 		} else {
+			if len(state.Unreadable) > 0 {
+				s.log.Warn("a place checkpoints are kept could not be read for a verification", "unreadable", state.Unreadable)
+			}
 			out["checkpoint"] = state
 			if state.Reach == auditchain.Unreached {
 				// Where the chain itself broke, if it did, is still the answer's.

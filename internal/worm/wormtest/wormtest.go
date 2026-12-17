@@ -50,6 +50,26 @@ type Server struct {
 	noChecksums bool
 	// unavailable is how many requests to come are answered 503 SlowDown.
 	unavailable int
+	// hang makes every request wait until its client gives up.
+	hang bool
+	// ignoreLocks keeps an object written with a lock without one, as a
+	// store that does not do Object Lock but answers 200.
+	ignoreLocks bool
+}
+
+// Hang makes every request from now on wait until its client gives up.
+func (s *Server) Hang() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hang = true
+}
+
+// IgnoreLocks makes the server keep what it is given with no lock, and
+// answer 200 all the same.
+func (s *Server) IgnoreLocks() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ignoreLocks = true
 }
 
 type bucket struct {
@@ -198,7 +218,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if busy {
 		s.unavailable--
 	}
+	hang := s.hang
 	s.mu.Unlock()
+	if hang {
+		<-r.Context().Done()
+		return
+	}
 	if busy {
 		writeErr(w, http.StatusServiceUnavailable, "SlowDown", "Please reduce your request rate.")
 		return
@@ -334,6 +359,9 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, b *bucket, key stri
 	}
 	if s.noChecksums {
 		checksum = ""
+	}
+	if s.ignoreLocks {
+		mode, until = "", time.Time{}
 	}
 	if r.Header.Get("If-None-Match") == "*" {
 		if v := find(b, key, ""); v != nil && !v.DeleteMarker {

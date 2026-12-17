@@ -856,6 +856,11 @@ was in a release; a deployment that ran `main` in between should read this.
   what had been waiting.
 - **`GET /api/audit/verify`'s `checkpoint`** says where the newest came from, `source:
   directory` or `bucket`, and its unreadable case says `the checkpoints could not be read`.
+- **An `http://` endpoint is refused** unless `PAM_EVIDENCE_S3_ALLOW_HTTP=true` (a store on
+  loopback or a test's), and **`PAM_EVIDENCE_S3_RETAIN_DAYS` may not be shorter than
+  `PAM_RECORDING_RETENTION_DAYS`** when recordings go to the bucket.
+- **A sweep** sends, at start and every ten minutes, every recording on disk the bucket does
+  not hold, as the bytes its row names; expect the first start to send what was waiting.
 - **`-verify-checkpoints` and `-verify-export` read `s3://` addresses**, with
   `PAM_EVIDENCE_S3_*` from the environment.
 - **Leave recordings out** of `PAM_EVIDENCE_S3_STORE` if a locked copy of each costs more
