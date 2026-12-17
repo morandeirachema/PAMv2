@@ -2190,12 +2190,15 @@ func (m *Memstore) SetUserSignInGroups(_ context.Context, id int64, groups []str
 // UpdateUserGroups changes a row's groups under the store's lock (PAMv2's
 // Phase 23), and takes what the change removed from the row's sign-in groups
 // and from the person's login sessions.
-func (m *Memstore) UpdateUserGroups(_ context.Context, id int64, change func([]string) []string) (before, after []string, err error) {
+func (m *Memstore) UpdateUserGroups(ctx context.Context, id int64, change func([]string) []string) (before, after []string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[id]
 	if !ok {
 		return nil, nil, store.ErrNotFound
+	}
+	if want, ok := store.GroupsRoleGuard(ctx); ok && u.Role != want {
+		return nil, nil, store.ErrConflict
 	}
 	before = append([]string(nil), u.Groups...)
 	after = append([]string(nil), change(append([]string(nil), u.Groups...))...)

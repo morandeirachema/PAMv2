@@ -106,6 +106,20 @@ func providerGroupsContract(t *testing.T, st store.Store) {
 	if _, _, err := st.UpdateUserGroups(ctx, 999999, func(c []string) []string { return c }); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("UpdateUserGroups missing: want ErrNotFound, got %v", err)
 	}
+	// Held to a role (FM, the review of 2026-12-16): a row whose role is not
+	// the one named, read under the same hold, is not changed.
+	if _, _, err := st.UpdateUserGroups(store.WithGroupsRoleGuard(ctx, "admin"), other.ID, func(c []string) []string { return append(c, "guarded") }); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a change held to another role: want ErrConflict, got %v", err)
+	}
+	if got, _ := st.GetUser(ctx, other.ID); slices.Contains(got.Groups, "guarded") {
+		t.Fatalf("a change held to another role was made: %v", got.Groups)
+	}
+	if _, after, err := st.UpdateUserGroups(store.WithGroupsRoleGuard(ctx, other.Role), other.ID, func(c []string) []string { return append(c, "guarded") }); err != nil || !slices.Contains(after, "guarded") {
+		t.Fatalf("a change held to the row's own role: %v %v", after, err)
+	}
+	if _, _, err := st.UpdateUserGroups(ctx, other.ID, func([]string) []string { return nil }); err != nil {
+		t.Fatal(err)
+	}
 
 	// Two updates at once both hold: many changes to one row, made together,
 	// each adding its own group.

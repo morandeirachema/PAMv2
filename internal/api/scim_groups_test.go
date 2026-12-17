@@ -649,3 +649,29 @@ func TestAPatchPathNotReadIsRefused(t *testing.T) {
 		t.Fatalf("the group after the refused removals: %v", got)
 	}
 }
+
+// TestAKeyForGroupsLeavesWhoSignsInPrivileged (FM, the review of 2026-12-16):
+// a person whose row says user, and whom the directory signs in as an
+// administrator, is not a groups key's: it cannot add them, and does not show
+// them. /scim/v2/Users still sees them, so the provider can still
+// deprovision a person its directory makes an administrator.
+func TestAKeyForGroupsLeavesWhoSignsInPrivileged(t *testing.T) {
+	f := newGroupsFixture(t, api.Options{ScimEnabled: true})
+	tok := f.scimKey("idp", true)
+	gid := f.scimGroup(tok, "dbas", f.dana)
+	if err := f.st.CreateSession(context.Background(), &store.Session{Username: "dana", Role: "user", Roles: "user,admin", TokenHash: "dana-directory-signin", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.members(tok, gid); len(got) != 0 {
+		t.Fatalf("a person signed in as an administrator is shown: %v", got)
+	}
+	code, body := f.scim(http.MethodPost, "/scim/v2/Groups", tok, map[string]any{
+		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:Group"}, "displayName": "ops", "members": []map[string]any{{"value": itoa(f.dana)}},
+	})
+	if code != http.StatusBadRequest || body["scimType"] != "invalidValue" {
+		t.Fatalf("adding a person signed in as an administrator: %d %v", code, body)
+	}
+	if code, _ := f.scim(http.MethodGet, "/scim/v2/Users/"+itoa(f.dana), tok, nil); code != http.StatusOK {
+		t.Fatalf("/scim/v2/Users no longer sees them: %d", code)
+	}
+}

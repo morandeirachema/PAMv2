@@ -15,7 +15,7 @@ import (
 type PKCS11Signer struct{ Made bool }
 
 // NewPKCS11Signer reports that this build has no PKCS#11.
-func NewPKCS11Signer(module, pin, tokenLabel, label string) (*PKCS11Signer, error) {
+func NewPKCS11Signer(module, pin, tokenLabel, label string, lock func(func() error) error) (*PKCS11Signer, error) {
 	return nil, errors.New("sshca: PAM_SSH_CA_PROVIDER=pkcs11 needs the pkcs11 build (deploy/docker/Dockerfile.pkcs11)")
 }
 

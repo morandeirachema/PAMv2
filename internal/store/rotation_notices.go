@@ -142,3 +142,21 @@ type RotationNoticeStore interface {
 	// when either ended it; ErrNotFound if absent.
 	SaveRotationNoticeAttempt(ctx context.Context, n *RotationNotice) error
 }
+
+type groupsRoleGuardKey struct{}
+
+// WithGroupsRoleGuard makes UpdateUserGroups refuse (ErrConflict) a row whose
+// role, read while the row is held, is not role: for a caller that decided
+// from the row's role that it may change the row's groups, and must not if
+// the role changed between its decision and the change (FM, the review of
+// 2026-12-16: a SCIM key for groups, which may not touch a privileged
+// person).
+func WithGroupsRoleGuard(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, groupsRoleGuardKey{}, role)
+}
+
+// GroupsRoleGuard is the role WithGroupsRoleGuard named, if any.
+func GroupsRoleGuard(ctx context.Context) (string, bool) {
+	role, ok := ctx.Value(groupsRoleGuardKey{}).(string)
+	return role, ok
+}

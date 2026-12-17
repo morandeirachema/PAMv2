@@ -832,6 +832,16 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## The four open findings, fixed (2026-12-17)
+
+- **A rotation notice address with a query string is refused**, at subscription and before
+  every notice: a subscription made with one stops being sent to, and is given up on with an
+  alert. Remove it and make it again without the query; the receiver checks the signature.
+- **A SCIM key for groups** no longer adds or removes a person whom a live sign-in makes an
+  administrator, and answers `409` for a person whose role changed while the request was made.
+- **The key scan** reports a key file that links into `/proc`, `/sys` or `/dev` as unreadable,
+  where it read it before.
+
 ## The review of 2026-12-16
 
 What it changes that a deployment sees:

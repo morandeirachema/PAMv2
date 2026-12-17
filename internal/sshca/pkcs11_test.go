@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestTheCAKeyNeverLeavesItsToken(t *testing.T) {
 	n, _ := rand.Int(rand.Reader, big.NewInt(1<<40))
 	label := fmt.Sprintf("pamv2-ssh-ca-%d", n)
 
-	signer, err := sshca.NewPKCS11Signer(module, pin, token, label)
+	signer, err := sshca.NewPKCS11Signer(module, pin, token, label, nil)
 	if err != nil {
 		t.Fatalf("making the authority's key in the token: %v", err)
 	}
@@ -92,7 +93,7 @@ func TestTheCAKeyNeverLeavesItsToken(t *testing.T) {
 	}
 
 	// The next start finds the same key and makes none.
-	again, err := sshca.NewPKCS11Signer(module, pin, token, label)
+	again, err := sshca.NewPKCS11Signer(module, pin, token, label, nil)
 	if err != nil || again.Made || string(again.PublicKey().Marshal()) != string(pub) {
 		t.Fatalf("the next start: made %v, same key %v, %v", again != nil && again.Made, again != nil && string(again.PublicKey().Marshal()) == string(pub), err)
 	}
@@ -108,9 +109,53 @@ func TestTheCAKeyNeverLeavesItsToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("making an extractable key to refuse: %v", err)
 	}
-	if _, err := sshca.NewPKCS11Signer(module, pin, token, leaky); err == nil || !strings.Contains(err.Error(), "could leave the token") {
+	if _, err := sshca.NewPKCS11Signer(module, pin, token, leaky, nil); err == nil || !strings.Contains(err.Error(), "could leave the token") {
 		t.Fatalf("an extractable key: %v", err)
 	}
 	_ = ctx.Logout(sess)
 	_ = ctx.CloseSession(sess)
+}
+
+// TestTwoReplicasMakeOneKey (FL, the review of 2026-12-16): two signers that
+// start together against one token under one lock, as two replicas under the
+// store's leader lock, make one key between them and both sign with it.
+func TestTwoReplicasMakeOneKey(t *testing.T) {
+	module, pin, token := os.Getenv("PAM_TEST_PKCS11_MODULE"), os.Getenv("PAM_TEST_PKCS11_PIN"), os.Getenv("PAM_TEST_PKCS11_TOKEN")
+	if module == "" {
+		t.Skip("PAM_TEST_PKCS11_MODULE not set")
+	}
+	n, _ := rand.Int(rand.Reader, big.NewInt(1<<40))
+	label := fmt.Sprintf("pamv2-ssh-ca-two-%d", n)
+	var mu sync.Mutex
+	lock := func(fn func() error) error { mu.Lock(); defer mu.Unlock(); return fn() }
+	var wg sync.WaitGroup
+	signers := make([]*sshca.PKCS11Signer, 2)
+	errs := make([]error, 2)
+	for i := range signers {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			signers[i], errs[i] = sshca.NewPKCS11Signer(module, pin, token, label, lock)
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("replica %d: %v", i, err)
+		}
+	}
+	defer signers[0].Close()
+	defer signers[1].Close()
+	if string(signers[0].PublicKey().Marshal()) != string(signers[1].PublicKey().Marshal()) {
+		t.Fatal("two replicas made two keys")
+	}
+	if signers[0].Made == signers[1].Made {
+		t.Fatalf("one replica should have made the key and the other found it: made %v and %v", signers[0].Made, signers[1].Made)
+	}
+	// A third start finds one key, not an ambiguous label.
+	third, err := sshca.NewPKCS11Signer(module, pin, token, label, nil)
+	if err != nil {
+		t.Fatalf("a later start: %v", err)
+	}
+	third.Close()
 }

@@ -112,6 +112,12 @@ func CheckURL(raw string, hosts Hosts) (*url.URL, error) {
 		return nil, errors.New("the address must hold no credentials: the notice is signed, not authenticated by its URL")
 	case u.Fragment != "":
 		return nil, errors.New("the address must hold no fragment")
+	case u.RawQuery != "" || u.ForceQuery:
+		// A token in the query is a bearer the address carries, and the
+		// address stands in the trail (rotation.subscription_create) and in
+		// the listing; a notice is authenticated by its signature, not its
+		// address (FO, the review of 2026-12-16).
+		return nil, errors.New("the address must hold no query string: a token there would stand in the trail; the notice is signed, and the receiver checks the signature")
 	case len(raw) > 2048:
 		return nil, errors.New("the address is too long")
 	case !hosts.Allows(u):

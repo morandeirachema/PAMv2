@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: the four findings the review left open (2026-12-17)
+
+- **FK**: the key scan resolves a key file reached through a link and reads nothing in `/proc`,
+  `/sys` or `/dev`, which could hold it (`/proc/kmsg`) and, as root, empty the kernel's log.
+- **FL**: replicas starting together against one PKCS#11 token make one key between them, under
+  the store's leader lock; a session the token drops is opened again, held to the same key.
+- **FM**: a SCIM key for groups also leaves a person whom a live sign-in makes an administrator,
+  and each change is held to the role it was judged by (`store.WithGroupsRoleGuard`).
+- **FO**: a rotation notice address may hold no query string, where a token would stand in the
+  trail.
+
+No finding of `docs/SECURITY-GAPS.md` is open.
+
 ## [0.4.0] - 2026-12-17
 
 PAMv2's sixth release: Phases 23 to 29, and the thirty fixes of their review, each with a test
