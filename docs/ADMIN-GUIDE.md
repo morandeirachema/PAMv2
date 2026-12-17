@@ -1046,7 +1046,7 @@ mysql … -u 'reader@my-01' …   # the session runs as pam_<session id>, holdin
   PASSWORD`, `ALTER USER`, `RENAME USER`, anything `IDENTIFIED`) is refused at the gateway and
   in `db_query` (`command.blocked … pattern:account_change`), so no account outlives a failed
   drop with a password somebody knows.
-- **On record before it is made**: a row in the store (`mysql_accounts`, migration 0106) and
+- **On record before it is made**: a row in the store (`mysql_accounts`, migration 0104) and
   `db.account.create` in the trail; if either cannot be written, nothing is made and the
   session is refused. A making the server refuses part way (the grant) drops what it made
   (`db.account.create_failed`, a finding).

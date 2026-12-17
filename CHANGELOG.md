@@ -12,6 +12,17 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 34: MySQL accounts made per session (2026-12-18)
+
+- **An account per session** on a `mysql` target with a `db_zsp` credential: made by the
+  target's provisioner with an administrator's template role, on record before it is made,
+  dropped at the end, and swept when nobody alive holds it.
+- **A template that can administer the server is refused**, and a session never runs as the
+  administrative login.
+- **The same for an agent's `db_query`** with `ephemeral_role`, one account per call.
+- **MariaDB** runs the gateway, the rotation and `db_query` as MySQL does.
+- **Proven on MySQL 8.4 and MariaDB 11.4** in CI's `mysql` job.
+
 ### Phase 33: just-in-time directory groups (2026-12-18)
 
 - **A request for a directory group**, named in `PAM_DIRECTORY_GROUPS_FILE`, in place of a
