@@ -16,6 +16,10 @@ var deliberatelyNotFindings = map[string]string{
 	// caller mistyped a field and was told so. Exporting these would bury the
 	// refusals that matter under a stream of 422s.
 	"dependency.create_denied": "input validation on an admin's own request",
+	// PAMv2's Phase 35: a second administrator declined, or the one who asked
+	// withdrew, a key removal: an administrative decision, after which nothing
+	// ran. The request and any removal that did run are in the trail too.
+	"ssh_key.removal_refused": "a four-eyes decision not to remove a key; nothing ran",
 }
 
 // refusalShaped matches the naming PAMv1 uses when something was refused,

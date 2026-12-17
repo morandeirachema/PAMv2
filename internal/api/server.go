@@ -414,6 +414,10 @@ type Options struct {
 	// MFARescueFourEyes has a second administrator approve a rescue code
 	// before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's Phase 12).
 	MFARescueFourEyes bool
+	// SSHKeyRemoval lets an administrator ask to remove a standing key a
+	// scan found, which a second one approves (PAMv2's Phase 35,
+	// PAM_SSH_KEY_REMOVAL). Off, nothing is removed and no file changes.
+	SSHKeyRemoval bool
 	// MFARememberWindow is how long a browser that proved a person's second
 	// factor is not asked for it again at sign-in (PAM_MFA_REMEMBER_MIN,
 	// PAMv2's Phase 12); 0, the default, asks every time.
@@ -636,6 +640,7 @@ type Server struct {
 	personalTokenDays  int
 	loginTTL           time.Duration
 	mfaRescueFourEyes  bool
+	sshKeyRemoval      bool
 	mfaRememberWindow  time.Duration
 	sessionMFA         bool
 	shareSMTPAddr      string
@@ -946,6 +951,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		personalTokenDays:   opts.PersonalTokenMaxDays,
 		loginTTL:            opts.LoginTTL,
 		mfaRescueFourEyes:   opts.MFARescueFourEyes,
+		sshKeyRemoval:       opts.SSHKeyRemoval,
 		mfaRememberWindow:   opts.MFARememberWindow,
 		sessionMFA:          opts.SessionMFA,
 		shareGuestTTL:       opts.ShareGuestSessionTTL,

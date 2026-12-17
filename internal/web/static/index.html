@@ -484,6 +484,7 @@
   let rotationOff = false;    // the routes answer 404 until the operator names a host
   let newRotationSub = null;  // its secret is shown once
   let standingKeys = { scans: [], keys: [], findings: [] }; // PAMv2's Phase 28 (menu 52)
+  let keyRemovals = { enabled: false, removals: [] }; // PAMv2's Phase 35 (menu 52)
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
   let kubeTarget = null, kubeResult = null, kubeErr = ""; // Phase 155: brokered kubectl operations
   let smfaTicket = null; // Phase 244: a session-MFA ticket shown once
@@ -1092,6 +1093,8 @@
   // PAMv2's Phase 28: the keys standing in targets' authorized_keys files.
   async function openStandingKeys() {
     try { standingKeys = await api("GET", "/api/standing-ssh-keys"); } catch (e) { standingKeys = { scans: [], keys: [], findings: [] }; }
+    keyRemovals = { enabled: false, removals: [] };
+    if (can("manage_targets")) { try { keyRemovals = await api("GET", "/api/ssh-key-removals"); } catch (e) { /* none shown */ } }
     try { targets = await apiAll("/api/targets"); } catch (e) { /* names fall back to ids */ }
     go("standingkeys");
   }
@@ -3724,13 +3727,21 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Mint SCIM key   F12=Cancel")}`;
         term.innerHTML = `${head("PAMSSHKEY", "Standing SSH Keys")}
 The keys in each ssh target's authorized_keys files, as the latest scan found them. Managed = a key
 PAMv2 vaults on that target, or its own certificate authority. A scan reads and removes nothing.
+${keyRemovals.enabled ? `Type options, press Enter.  <span class="cyan">4=Remove (a second administrator approves; a managed key is rotated instead)</span>` : can("manage_targets") ? `<span class="cyan">Key removal is off (PAM_SSH_KEY_REMOVAL).</span>` : ""}
 ${can("manage_targets") ? `<form id="f-scan" class="indent">Scan target ===&gt; <select name="target_id">${sshTargets.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select> <span class="cyan">Enter=Scan</span></form>` : ""}
 ${(k.findings || []).length ? (k.findings || []).map((f) => `<div class="${f.severity === "high" ? "red" : "amber"}">${esc(f.severity.toUpperCase())}  ${esc(f.title)}</div>${(f.subjects || []).map((s) => `<div class="indent">${esc(s)}</div>`).join("")}`).join("") : `<div class="cyan">No finding${(k.scans || []).length ? "" : ": no target has been scanned"}.</div>`}
 
-<table>
-<tr><th>Target</th><th>Account</th><th>Key</th><th>Fingerprint</th><th>Limits</th><th>Managed</th><th>Comment</th></tr>
-${(k.keys || []).map((x) => `<tr><td>${cell(tname(x.target_id), 14)}</td><td class="${x.privileged ? "red" : ""}">${cell(x.account, 12)}</td><td>${cell(x.key_type.replace("ssh-", "") + (x.bits ? " " + x.bits : ""), 14)}</td><td>${cell(x.fingerprint, 30)}</td><td>${cell([x.from ? "from" : "", x.command ? "command" : "", x.cert_authority ? "ca" : ""].filter(Boolean).join(",") || "-", 12)}</td><td class="${x.managed ? "" : "amber"}">${cell(x.managed || "NO", 14)}</td><td>${cell(x.comment || "", 18)}</td></tr>`).join("")}
+<form id="f-keys"><table>
+<tr><th>Opt</th><th>Target</th><th>Account</th><th>Key</th><th>Fingerprint</th><th>Limits</th><th>Managed</th><th>Comment</th></tr>
+${(k.keys || []).map((x) => `<tr><td>${keyRemovals.enabled && !x.managed ? `<input class="opt" name="k${esc(x.id)}" maxlength="2">` : ""}</td><td>${cell(tname(x.target_id), 14)}</td><td class="${x.privileged ? "red" : ""}">${cell(x.account, 12)}</td><td>${cell(x.key_type.replace("ssh-", "") + (x.bits ? " " + x.bits : ""), 14)}</td><td>${cell(x.fingerprint, 30)}</td><td>${cell([x.from ? "from" : "", x.command ? "command" : "", x.cert_authority ? "ca" : ""].filter(Boolean).join(",") || "-", 12)}</td><td class="${x.managed ? "" : "amber"}">${cell(x.managed || "NO", 14)}</td><td>${cell(x.comment || "", 18)}</td></tr>`).join("")}
 </table>
+${(keyRemovals.removals || []).length ? `
+Removals asked for.  ${keyRemovals.enabled ? `<span class="cyan">1=Approve (by another administrator: removes it now)  4=Refuse</span>` : ""}
+<table>
+<tr><th>Opt</th><th>ID</th><th>Target</th><th>Account</th><th>Fingerprint</th><th>State</th><th>Asked by</th><th>Decided by</th><th>Result</th></tr>
+${keyRemovals.removals.map((r) => `<tr><td>${r.state === "pending" || r.state === "approved" ? `<input class="opt" name="r${esc(r.id)}" maxlength="2">` : ""}</td><td>${esc(r.id)}</td><td>${cell(r.target, 12)}</td><td>${cell(r.account, 10)}</td><td>${cell(r.fingerprint, 24)}</td><td class="${r.state === "removed" ? "" : r.state === "failed" ? "red" : "amber"}">${cell(r.state.toUpperCase(), 8)}</td><td>${cell(r.requested_by, 10)}</td><td>${cell(r.decided_by || "-", 10)}</td><td>${cell(r.result || r.reason || "", 40)}</td></tr>`).join("")}
+</table>` : ""}
+<input type="submit" hidden></form>
 ${(k.scans || []).map((s) => `<div class="cyan">${esc(s.target)} scanned ${fmtTs(s.scanned_at)}${s.partial ? " (cut short)" : ""}${(s.unreadable || []).length ? " — could not read: " + esc(s.unreadable.join("; ")) : ""}</div>`).join("")}
 ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
         const scan = document.getElementById("f-scan");
@@ -3739,6 +3750,30 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
           const id = Number(new FormData(ev.target).get("target_id"));
           try { const r = await api("POST", `/api/targets/${id}/scan-ssh-keys`, {}); say(`SCANNED ${String(tname(id)).toUpperCase()}: ${(r.keys || []).length} KEY(S).`); await openStandingKeys(); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+        // PAMv2's Phase 35: 4=Remove asks, with a reason; 1=Approve on a
+        // removal asked for removes the key; 4=Refuse refuses or withdraws it.
+        document.getElementById("f-keys").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = ev.target;
+          try {
+            for (const x of (k.keys || [])) {
+              const o = (f["k" + x.id]?.value || "").trim();
+              if (!o) continue;
+              if (o !== "4") { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); continue; }
+              const reason = window.prompt(`Remove ${x.fingerprint} from ${x.account}'s ${x.file} on ${tname(x.target_id)}.\n\nWhy (8 to 500 characters)? A second administrator approves it.`, "");
+              if (reason === null) continue;
+              await api("POST", `/api/standing-ssh-keys/${x.id}/removal`, { reason: reason.trim() });
+              say(`REMOVAL OF ${x.fingerprint} FROM ${String(x.account).toUpperCase()} ASKED FOR: ANOTHER ADMINISTRATOR APPROVES IT.`);
+            }
+            for (const r of (keyRemovals.removals || [])) {
+              const o = (f["r" + r.id]?.value || "").trim();
+              if (o === "1") { const done = await api("POST", `/api/ssh-key-removals/${r.id}/approve`, {}); say(`REMOVAL ${r.id}: ${String(done.state).toUpperCase()} — ${String(done.result || "").toUpperCase()}`, done.state !== "removed"); }
+              else if (o === "4") { await api("POST", `/api/ssh-key-removals/${r.id}/refuse`, {}); say(`REMOVAL ${r.id} REFUSED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openStandingKeys();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
 
