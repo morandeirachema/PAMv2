@@ -4340,7 +4340,10 @@ minus nothing that a proxy can honour:
   request becomes `cancelled`, admits nothing further, and **every live
   session the requester holds on that target is ended** (the trail says how
   many, `access.cancel … sessions_killed:`; the alerter is told). Four-eyes
-  applies: the requester cannot cancel their own approval.
+  applies: the requester cannot cancel their own approval. The one exception
+  is a request for a directory group, which its requester may end early
+  themselves, without the capability or a reason (see
+  [Just-in-time directory groups](#just-in-time-directory-groups)).
 - **A timeout.** `PAM_APPROVAL_TIMEOUT_MIN=120` expires any request still
   pending two hours after it was filed (`access.expired`, actor `system`,
   alerted), so an unanswered request does not sit open for days. Approved
@@ -4554,8 +4557,8 @@ How a request for a group is decided and carried out:
   floor. With neither, any approver decides it. A group the file no longer names can only be
   denied.
 - **The person's own account, only.** The account is the one the directory's sign-in finds for
-  the requester's name, never one a request names; a person with no account there, or with two,
-  is refused when they ask. Only a person signed in as themselves may ask: not the bootstrap
+  the requester's name, never one a request names; a person with no account there, with two, or
+  with a disabled one, is refused when they ask. Only a person signed in as themselves may ask: not the bootstrap
   key, not break-glass, not an agent (an agent holds no directory account; no tool of the agent
   broker's reaches this). One open request per person and group at a time. A request names a
   target or a group, never both; it is neither single-use nor recurring.
@@ -4563,10 +4566,28 @@ How a request for a group is decided and carried out:
   (`PAM_APPROVAL_WINDOW_MIN`) and never longer than the rule's `max_minutes`. As for a target, it
   is fixed when the request is filed: an approval that arrives late grants what is left.
 - **Carried out by one replica**, every second: once approved and the window has begun the
-  account is added; at the window's end, when the request is cancelled (menu 5, option 9), and
-  when the person is locked, deactivated, deleted or reported disabled by the directory, it is
-  taken out at once. A window that ends while the directory is down is retried until the
-  directory answers, and the first failed removal is an alert.
+  account is added; at the window's end, when the request is cancelled (menu 5, option 9, by an
+  approver), when the requester ends it themselves (menu 53, option 4; it needs no approver and
+  no comment, and a request to connect to a target stays four eyes), and when the person's access
+  is cut, it is taken out at once. A window that ends while the directory is down is retried
+  until the directory answers, and the first failed removal is an alert.
+- **A cut is found by the worker, whichever door made it.** On every pass it checks the person
+  behind every membership it holds or may yet make: a row deleted (when they had one when they
+  asked), deactivated (an administrator, SCIM's `active:false` or its DELETE) or locked, or a
+  vendor offboarded, ends their memberships; and at every reading of the groups it finds each
+  person's account again, and one the directory no longer has, or has disabled, ends them too. A
+  lock, a deletion, a deactivation, a revoked sign-in or the identity reconciliation only make
+  it sooner.
+- **An addition is never lost.** What is about to be added (the group and the account's DN) is
+  written on the request before the directory is asked, so a reply that never came back (the
+  directory made the change and the answer was lost) or a row that could not record the
+  addition still ends through a removal; inside the window the addition is simply tried again.
+- **A removal finds the account again.** The account is looked up by the requester's name at
+  the removal, and the removal is sent for the DN it was added as and for its DN now: a
+  directory rewrites the members of every group when an account is renamed or moved. The group
+  is asked afterwards, and only an answer that neither DN is a member ends the hold; a removal
+  the directory answered with an error but made counts as made, one it did not make is tried
+  again.
 - **On record before the directory is changed**: `directory.group_add` before the account is
   added, `directory.group_remove` before it is taken out (with why), each failure
   `directory.group_add_failed` / `_remove_failed`, and an approved request that put nobody in
@@ -4575,8 +4596,11 @@ How a request for a group is decided and carried out:
   and on demand. A member PAMv2 did not put there is `directory.group_member_outside`, an alert,
   and the hygiene report's `directory_group_member_outside` (theme `directory_groups`, also
   `directory_group_findings` in the administration MCP's `pam___findings`); a group that cannot
-  be read is `directory_group_unread`. A member PAMv2 put there that somebody took out is said
-  (`directory.group_removed_outside`) and no longer held: PAMv2 does not put them back.
+  be read is `directory_group_unread`. An account renamed or moved is matched by its DN now. One
+  PAMv2 holds that the group does not list is said once (`directory.group_member_unseen`) and
+  stays held: a reading is not a removal (it may come from a replica that has not caught up),
+  so the removal still runs at the window's end, and one that finds neither DN a member says
+  `directory.group_removed_outside`. PAMv2 does not put a member taken out by hand back.
 - Each request shows what PAMv2 did (`group_added_at`, `group_removed_at`, `group_end_reason`,
   `group_member_dn`) in the request list and on menu **53**.
 
@@ -7366,6 +7390,7 @@ entitlement.
 | 2026-12-17 | The review of Phase 31: only the grants that admit a session widen an exec session's namespaces, and the brokered kubectl door is held to them too; a session that ends while its token is made opens no exec; a minting token is never revealed, checked out, delivered to an application or exported; a pod login may name its minter (`<pod>@<minter>@<target>`); the example's admission policy holds the minter's tokens to a bound Secret and ten minutes. |
 | 2026-12-17 | PAMv2's Phase 31: *Kubernetes exec sessions*, a person's shell in a pod through the SSH gateway and the portal's terminal (`PAM_K8S_EXEC_SESSIONS`), on a token made for the session from a `k8s_token_request` credential and bound to a Secret deleted at its end; a person's grant names namespaces on a `kubernetes` target. |
 | 2026-12-15 | *Groups as grant subjects*: a row's groups are given at creation and nothing changes them after; the guide said SCIM sets them, and it does not (the roadmap's Phase 23). |
+| 2026-12-17 | PAMv2's Phase 33, its review: the worker checks the person behind every membership on every pass and the account at every reading, whichever door cut them off; an addition is written on its request before the directory is asked, so a lost reply still ends through a removal; a removal finds the account again and takes out both DNs; a held account the group does not list is said and stays held; a requester may end their own request for a group early. |
 | 2026-12-17 | PAMv2's Phase 33: *Just-in-time directory groups*, a request for a directory group decided as any access request and carried out in the directory for its window (`PAM_DIRECTORY_GROUPS_FILE`, `PAM_DIRECTORY_GROUP_BIND_DN`/`_PASSWORD`, `PAM_DIRECTORY_GROUP_RECONCILE_MIN`, `/api/directory-groups`, menu 53): what it changes and when, what it records first, what reading the groups back finds, and what it does not do. |
 | 2026-12-17 | PAMv2's Phase 30: *Web targets (self-hosted consoles)*, the web session listener (`PAM_WEB_ADDR`, `PAM_WEB_PUBLIC_URL`, `PAM_WEB_UPSTREAM_CA`), `web_login`, what a session records and refuses; `web` in the table of protocols. |
 | 2026-12-17 | The four findings the review left open, fixed: a key file reached through a link into `/proc`, `/sys` or `/dev` is not read; a notice address holds no query string; a SCIM key for groups leaves a person a live sign-in makes privileged; PKCS#11 replicas make one key and reopen a dropped session. |

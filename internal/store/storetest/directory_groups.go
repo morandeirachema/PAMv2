@@ -33,7 +33,7 @@ func directoryGroupContract(t *testing.T, st store.Store) {
 	mk := func(requester string, notBefore *time.Time, expires time.Time) *store.AccessRequest {
 		t.Helper()
 		ar := &store.AccessRequest{Requester: requester, DirectoryGroup: "tier0", Reason: "change 42", Status: "pending",
-			NotBefore: notBefore, ExpiresAt: expires, GroupMemberDN: "CN=forged", GroupAttempts: 9}
+			NotBefore: notBefore, ExpiresAt: expires, GroupMemberDN: "CN=forged", GroupAttempts: 9, GroupPersonRow: requester == "dg-alice"}
 		if err := st.CreateAccessRequest(ctx, ar); err != nil {
 			t.Fatalf("CreateAccessRequest(group): %v", err)
 		}
@@ -76,7 +76,7 @@ func directoryGroupContract(t *testing.T, st store.Store) {
 	}
 
 	a := mk("dg-alice", nil, now.Add(time.Hour))
-	if got := get(a.ID); got.TargetID != 0 || got.DirectoryGroup != "tier0" || got.GroupAddedAt != nil || got.GroupMemberDN != "" || got.GroupAttempts != 0 {
+	if got := get(a.ID); got.TargetID != 0 || got.DirectoryGroup != "tier0" || got.GroupAddedAt != nil || got.GroupMemberDN != "" || got.GroupAttempts != 0 || !got.GroupPersonRow {
 		t.Fatalf("a request for a group reads back as %+v", got)
 	}
 	if due(now)[a.ID] {
@@ -99,6 +99,9 @@ func directoryGroupContract(t *testing.T, st store.Store) {
 	if due(now)[b.ID] || !due(later)[b.ID] {
 		t.Fatal("a window that has not begun is due, or one that has is not")
 	}
+	if get(b.ID).GroupPersonRow {
+		t.Fatal("a person with no row reads back as one with a row")
+	}
 	if !due(now.Add(3 * time.Hour))[b.ID] {
 		t.Fatal("an approved request whose window passed before it was added is not due")
 	}
@@ -117,6 +120,21 @@ func directoryGroupContract(t *testing.T, st store.Store) {
 		t.Fatal("a deferred change is due before its next attempt, or not after it")
 	}
 
+	// What an addition is about to put there is on the request before the
+	// directory is asked, and may be said again on a retry.
+	if err := st.MarkDirectoryGroupAdding(ctx, a.ID, "CN=Tier0,DC=example,DC=com", "CN=old-alice,DC=example,DC=com"); err != nil {
+		t.Fatalf("MarkDirectoryGroupAdding: %v", err)
+	}
+	if err := st.MarkDirectoryGroupAdding(ctx, a.ID, "CN=Tier0,DC=example,DC=com", "CN=dg-alice,DC=example,DC=com"); err != nil {
+		t.Fatalf("MarkDirectoryGroupAdding again: %v", err)
+	}
+	if got := get(a.ID); got.GroupMemberDN != "CN=dg-alice,DC=example,DC=com" || got.GroupDN != "CN=Tier0,DC=example,DC=com" || got.GroupAddedAt != nil || got.GroupAttempts != 2 {
+		t.Fatalf("after the attempt is recorded: %+v", got)
+	}
+	if err := st.MarkDirectoryGroupAdding(ctx, 999999, "x", "y"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("adding on no request: %v", err)
+	}
+
 	// Added once, by compare-and-set.
 	if err := st.MarkDirectoryGroupAdded(ctx, a.ID, "CN=Tier0,DC=example,DC=com", "CN=dg-alice,DC=example,DC=com", now); err != nil {
 		t.Fatalf("MarkDirectoryGroupAdded: %v", err)
@@ -128,6 +146,9 @@ func directoryGroupContract(t *testing.T, st store.Store) {
 	}
 	if err := st.MarkDirectoryGroupAdded(ctx, a.ID, "x", "y", now); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a second add: %v, want ErrConflict", err)
+	}
+	if err := st.MarkDirectoryGroupAdding(ctx, a.ID, "x", "y"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("an attempt recorded on an added request: %v, want ErrConflict", err)
 	}
 	for _, id := range []int64{999999} {
 		if err := st.MarkDirectoryGroupAdded(ctx, id, "x", "y", now); !errors.Is(err, store.ErrNotFound) {
@@ -215,14 +236,17 @@ func directoryGroupContract(t *testing.T, st store.Store) {
 		}
 	}
 	put(store.DirectoryGroupReconcile{Group: "tier0", GroupDN: "CN=Tier0,DC=example,DC=com", ReconciledAt: now, Members: 3, Held: 1,
-		Outside: []string{"CN=eve,DC=example,DC=com", "CN=mallory,DC=example,DC=com"}})
+		Outside: []string{"CN=eve,DC=example,DC=com", "CN=mallory,DC=example,DC=com"}, Unseen: []string{"CN=bob,DC=example,DC=com"}})
+	if recs, err := st.ListDirectoryGroupReconciles(ctx); err != nil || len(recs) != 1 || len(recs[0].Outside) != 2 || len(recs[0].Unseen) != 1 || recs[0].Unseen[0] != "CN=bob,DC=example,DC=com" {
+		t.Fatalf("a reading reads back as %+v (%v)", recs, err)
+	}
 	put(store.DirectoryGroupReconcile{Group: "tier0", GroupDN: "CN=Tier0,DC=example,DC=com", ReconciledAt: now.Add(time.Minute), Error: "unreachable"})
 	put(store.DirectoryGroupReconcile{Group: "dmz-admins", GroupDN: "CN=DMZ,DC=example,DC=com", ReconciledAt: now, Members: 1, Held: 1})
 	recs, err := st.ListDirectoryGroupReconciles(ctx)
 	if err != nil || len(recs) != 2 || recs[0].Group != "dmz-admins" || recs[1].Group != "tier0" {
 		t.Fatalf("ListDirectoryGroupReconciles: %+v err %v", recs, err)
 	}
-	if r := recs[1]; len(r.Outside) != 0 || r.Error != "unreachable" || r.Members != 0 || !r.ReconciledAt.Equal(now.Add(time.Minute)) {
+	if r := recs[1]; len(r.Outside) != 0 || len(r.Unseen) != 0 || r.Error != "unreachable" || r.Members != 0 || !r.ReconciledAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("the second reading did not replace the first: %+v", r)
 	}
 }

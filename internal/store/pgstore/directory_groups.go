@@ -62,6 +62,21 @@ func (s *PGStore) MarkDirectoryGroupAdded(ctx context.Context, id int64, groupDN
 	return nil
 }
 
+// MarkDirectoryGroupAdding records the account an addition is about to put
+// in the group.
+func (s *PGStore) MarkDirectoryGroupAdding(ctx context.Context, id int64, groupDN, memberDN string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE access_requests SET group_dn = $2, group_member_dn = $3
+		WHERE id = $1 AND directory_group <> '' AND group_added_at IS NULL AND group_removed_at IS NULL`,
+		id, groupDN, memberDN)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return s.groupRequestOutcome(ctx, id)
+	}
+	return nil
+}
+
 // MarkDirectoryGroupRemoved records the membership ended.
 func (s *PGStore) MarkDirectoryGroupRemoved(ctx context.Context, id int64, at time.Time, reason string) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE access_requests
@@ -118,28 +133,31 @@ func (s *PGStore) ListDirectoryGroupRequests(ctx context.Context, open bool, lim
 
 // PutDirectoryGroupReconcile stores a group's reading in place of the old.
 func (s *PGStore) PutDirectoryGroupReconcile(ctx context.Context, r store.DirectoryGroupReconcile) error {
-	outside := r.Outside
+	outside, unseen := r.Outside, r.Unseen
 	if outside == nil {
 		outside = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO directory_group_reconciles (group_name, group_dn, reconciled_at, members, held, outside, error)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	if unseen == nil {
+		unseen = []string{}
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO directory_group_reconciles (group_name, group_dn, reconciled_at, members, held, outside, unseen, error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (group_name) DO UPDATE SET group_dn = EXCLUDED.group_dn, reconciled_at = EXCLUDED.reconciled_at,
-		  members = EXCLUDED.members, held = EXCLUDED.held, outside = EXCLUDED.outside, error = EXCLUDED.error`,
-		r.Group, r.GroupDN, r.ReconciledAt.UTC(), r.Members, r.Held, outside, r.Error)
+		  members = EXCLUDED.members, held = EXCLUDED.held, outside = EXCLUDED.outside, unseen = EXCLUDED.unseen, error = EXCLUDED.error`,
+		r.Group, r.GroupDN, r.ReconciledAt.UTC(), r.Members, r.Held, outside, unseen, r.Error)
 	return err
 }
 
 // ListDirectoryGroupReconciles returns each group's latest reading, by name.
 func (s *PGStore) ListDirectoryGroupReconciles(ctx context.Context) ([]store.DirectoryGroupReconcile, error) {
-	rows, err := s.pool.Query(ctx, `SELECT group_name, group_dn, reconciled_at, members, held, outside, error
+	rows, err := s.pool.Query(ctx, `SELECT group_name, group_dn, reconciled_at, members, held, outside, unseen, error
 		FROM directory_group_reconciles ORDER BY group_name`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.DirectoryGroupReconcile, error) {
 		var r store.DirectoryGroupReconcile
-		err := row.Scan(&r.Group, &r.GroupDN, &r.ReconciledAt, &r.Members, &r.Held, &r.Outside, &r.Error)
+		err := row.Scan(&r.Group, &r.GroupDN, &r.ReconciledAt, &r.Members, &r.Held, &r.Outside, &r.Unseen, &r.Error)
 		return r, err
 	})
 }

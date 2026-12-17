@@ -200,7 +200,10 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/access-requests/{id}/approve", s.authz(auth.CapReadInventory, s.approveAccessRequest))
 	s.mux.Handle("POST /api/access-requests/{id}/deny", s.authz(auth.CapReadInventory, s.denyAccessRequest))
 	s.mux.Handle("POST /api/access-requests/{id}/stop-recurrence", s.authz(auth.CapApprove, s.stopAccessRequestRecurrence))
-	s.mux.Handle("POST /api/access-requests/{id}/cancel", s.authz(auth.CapApprove, s.cancelAccessRequest)) // Phase 274: end an approved request, cutting its sessions
+	// Phase 274: end an approved request, cutting its sessions. The approve
+	// capability is the handler's check since PAMv2's Phase 33, which lets a
+	// requester end their own request for a directory group early.
+	s.mux.Handle("POST /api/access-requests/{id}/cancel", s.authz(auth.CapReadInventory, s.cancelAccessRequest))
 
 	// Magic-link approval (Phase 137): a CapApprove holder delegates one
 	// decision to a named person via an emailed link, instead of that person

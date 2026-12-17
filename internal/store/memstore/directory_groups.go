@@ -60,6 +60,23 @@ func (m *Memstore) MarkDirectoryGroupAdded(_ context.Context, id int64, groupDN,
 	return nil
 }
 
+// MarkDirectoryGroupAdding records the account an addition is about to put
+// in the group.
+func (m *Memstore) MarkDirectoryGroupAdding(_ context.Context, id int64, groupDN, memberDN string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ar, err := m.groupRequestLocked(id)
+	if err != nil {
+		return err
+	}
+	if ar.GroupAddedAt != nil || ar.GroupRemovedAt != nil {
+		return store.ErrConflict
+	}
+	ar.GroupDN, ar.GroupMemberDN = groupDN, memberDN
+	m.accessReq[id] = ar
+	return nil
+}
+
 // MarkDirectoryGroupRemoved records the membership ended.
 func (m *Memstore) MarkDirectoryGroupRemoved(_ context.Context, id int64, at time.Time, reason string) error {
 	m.mu.Lock()
@@ -140,6 +157,7 @@ func (m *Memstore) PutDirectoryGroupReconcile(_ context.Context, r store.Directo
 	defer m.mu.Unlock()
 	r.ReconciledAt = r.ReconciledAt.UTC()
 	r.Outside = append([]string{}, r.Outside...)
+	r.Unseen = append([]string{}, r.Unseen...)
 	m.groupReconciles[r.Group] = r
 	return nil
 }
@@ -151,6 +169,7 @@ func (m *Memstore) ListDirectoryGroupReconciles(_ context.Context) ([]store.Dire
 	out := make([]store.DirectoryGroupReconcile, 0, len(m.groupReconciles))
 	for _, r := range m.groupReconciles {
 		r.Outside = append([]string{}, r.Outside...)
+		r.Unseen = append([]string{}, r.Unseen...)
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Group < out[j].Group })

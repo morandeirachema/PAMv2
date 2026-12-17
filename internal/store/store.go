@@ -449,6 +449,10 @@ type AccessRequest struct {
 	GroupAttempts    int        `json:"group_attempts,omitempty"`
 	GroupNextAttempt *time.Time `json:"group_next_attempt,omitempty"`
 	GroupLastError   string     `json:"group_last_error,omitempty"`
+	// GroupPersonRow says the requester had a row among PAMv2's people when
+	// they asked (rather than signing in at the directory alone), so that a
+	// row gone since is a person deleted, and their membership ends.
+	GroupPersonRow bool `json:"group_person_row,omitempty"`
 }
 
 // GroupHeld reports whether PAMv2 holds the requester in the request's

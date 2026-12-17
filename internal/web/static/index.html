@@ -486,7 +486,7 @@
   let standingKeys = { scans: [], keys: [], findings: [] }; // PAMv2's Phase 28 (menu 52)
   // PAMv2's Phase 33 (menu 53): the directory groups a person may ask to be
   // put in for a window, and what PAMv2 did and found in the directory.
-  let dirGroups = [], dirGroupsOff = false, requestGroup = "";
+  let dirGroups = [], dirGroupsMine = [], dirGroupsOff = false, requestGroup = "";
   let dirGroupState = { requests: [], reconciles: [], findings: [] };
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
   let kubeTarget = null, kubeResult = null, kubeErr = ""; // Phase 155: brokered kubectl operations
@@ -1096,8 +1096,8 @@
   // PAMv2's Phase 33: just-in-time directory groups. The routes are absent
   // (404) until the operator names the groups (PAM_DIRECTORY_GROUPS_FILE).
   async function openDirectoryGroups() {
-    dirGroups = []; dirGroupsOff = false; dirGroupState = { requests: [], reconciles: [], findings: [] };
-    try { dirGroups = (await api("GET", "/api/directory-groups")).groups || []; }
+    dirGroups = []; dirGroupsMine = []; dirGroupsOff = false; dirGroupState = { requests: [], reconciles: [], findings: [] };
+    try { const r = await api("GET", "/api/directory-groups"); dirGroups = r.groups || []; dirGroupsMine = r.mine || []; }
     catch (e) { if (e.status === 404) dirGroupsOff = true; }
     if (!dirGroupsOff && can("read_audit")) { try { dirGroupState = await api("GET", "/api/directory-groups/memberships"); } catch (e) { /* the list stays empty */ } }
     go("dirgroups");
@@ -3774,6 +3774,11 @@ ${dirGroupsOff ? `<div class="amber indent">DIRECTORY GROUPS ARE OFF: PAM_DIRECT
 <tr><th>Group</th><th>Distinguished name</th><th>Longest</th><th>Approved by</th></tr>
 ${dirGroups.map((g) => `<tr><td class="white">${cell(g.name, 18)}</td><td>${cell(g.dn, 40)}</td><td>${cell(String(g.max_minutes) + " min", 9)}</td><td>${cell((g.approvers || "approver") + (g.min_approvers ? ", " + g.min_approvers + " at least" : ""), 24)}</td></tr>`).join("")}
 </table>
+${dirGroupsMine.length ? `Your requests. Type options, press Enter.  <span class="cyan">4=End now (you leave the group at once)</span>
+<form id="f-mine"><table>
+<tr><th>Opt</th><th>Req</th><th>Group</th><th>State</th><th>Until</th></tr>
+${dirGroupsMine.map((r) => `<tr><td>${r.status === "approved" ? opt(r.id) : ""}</td><td>${cell(r.id, 6)}</td><td>${cell(r.directory_group, 16)}</td><td class="${r.group_added_at ? "amber" : ""}">${cell(state(r), 16)}</td><td class="cyan">${fmtTime(r.expires_at)}</td></tr>`).join("")}
+</table><input type="submit" hidden></form>` : ""}
 ${can("read_audit") && !dirGroupsOff ? `${(st.findings || []).map((f) => `<div class="${f.severity === "high" ? "red" : "amber"}">${esc(f.severity.toUpperCase())}  ${esc(f.title)}</div>${(f.subjects || []).map((x) => `<div class="indent">${esc(x)}</div>`).join("")}`).join("") || `<div class="cyan">No finding${(st.reconciles || []).length ? "" : ": no group has been read back yet"}.</div>`}
 <table>
 <tr><th>Req</th><th>Requester</th><th>Group</th><th>State</th><th>From</th><th>Until</th><th>Member</th></tr>
@@ -3781,6 +3786,18 @@ ${(st.requests || []).map((r) => `<tr><td>${cell(r.id, 6)}</td><td>${cell(r.requ
 </table>
 ${(st.reconciles || []).map((x) => `<div class="cyan">${esc(x.group)} read back ${fmtTime(x.reconciled_at)}: ${x.error ? `<span class="red">${esc(x.error)}</span>` : `${esc(x.members)} member(s), ${esc(x.held)} PAMv2's, ${esc((x.outside || []).length)} not`}</div>`).join("")}` : ""}
 ${fkeys(`F3=Exit   F5=Refresh   F6=Request a group${can("manage_users") ? "   F9=Read the groups back now" : ""}   F12=Cancel`)}`;
+        const mine = document.getElementById("f-mine");
+        if (mine) mine.onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const r of dirGroupsMine) {
+              const o = optVal(ev.target, r.id);
+              if (o === "4") { await api("POST", `/api/access-requests/${r.id}/cancel`, {}); say(`REQUEST ${r.id} ENDED: YOU LEAVE ${String(r.directory_group).toUpperCase()}.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openDirectoryGroups();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
       },
 
       // Standing SSH keys (PAMv2's Phase 28, menu 52): what the latest scans

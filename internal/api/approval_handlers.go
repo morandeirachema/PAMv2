@@ -53,9 +53,10 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 	// target request has a target.
 	group := strings.TrimSpace(in.DirectoryGroup)
 	var rule dirgroups.Rule
+	personRow := false
 	if group != "" {
 		var ok bool
-		if rule, ok = s.admitGroupRequest(w, r, group, &in); !ok {
+		if rule, personRow, ok = s.admitGroupRequest(w, r, group, &in); !ok {
 			return
 		}
 	} else if _, err := s.store.GetTarget(r.Context(), in.TargetID); err != nil {
@@ -146,6 +147,7 @@ func (s *Server) createAccessRequest(w http.ResponseWriter, r *http.Request) {
 		Requester:         actorFrom(r.Context()),
 		TargetID:          in.TargetID,
 		DirectoryGroup:    group,
+		GroupPersonRow:    personRow,
 		Reason:            in.Reason,
 		Status:            "pending",
 		ExpiresAt:         expires,
@@ -424,21 +426,38 @@ func commentDetail(c string) string {
 // (Phase 274): the request moves to "cancelled", every live session the
 // requester holds on that target is cut, and the trail records who, why and
 // how many sessions ended. Four-eyes as for a decision: the requester cannot
-// cancel their own approval (they can simply stop using it); a comment is
-// always required here, because a cancel that ends someone's session must
-// say why.
+// cancel their own approval of a target (they can simply stop using it); a
+// comment is always required here, because a cancel that ends someone's
+// session must say why. A membership of a directory group (PAMv2's Phase 33)
+// is not something its holder can stop using, so the requester may end their
+// own request for a group early, with or without a comment, and the worker
+// takes them out at once; anybody else needs the approve capability, as
+// before (the route admits read_inventory for this one case).
 func (s *Server) cancelAccessRequest(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
 		return
+	}
+	p := principalFrom(r.Context())
+	approver := actorFrom(r.Context())
+	if !p.Can(auth.CapApprove) {
+		// Only a requester ending their own group request gets this far
+		// without the capability, and an id that is not theirs reads as one
+		// the caller may not touch at all.
+		ar, err := s.store.GetAccessRequest(r.Context(), id)
+		if err != nil || ar.DirectoryGroup == "" || !auth.SamePerson(ar.Requester, approver) {
+			s.audit(r.Context(), "authz.denied", r.Method+" "+r.URL.Path+" role:"+string(p.Role))
+			writeError(w, http.StatusForbidden, "your role does not permit this action")
+			return
+		}
 	}
 	ar, err := s.store.GetAccessRequest(r.Context(), id)
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	approver := actorFrom(r.Context())
-	if auth.SamePerson(ar.Requester, approver) {
+	self := auth.SamePerson(ar.Requester, approver)
+	if self && ar.DirectoryGroup == "" {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:self-cancel", ar.ID))
 		writeError(w, http.StatusForbidden, "four-eyes: you cannot cancel your own approved request")
 		return
@@ -447,7 +466,7 @@ func (s *Server) cancelAccessRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if in.Comment == "" {
+	if in.Comment == "" && !self {
 		writeError(w, http.StatusUnprocessableEntity, "a comment is required to cancel an approved request")
 		return
 	}
@@ -459,7 +478,9 @@ func (s *Server) cancelAccessRequest(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	_ = s.store.NoteAccessRequest(r.Context(), ar.ID, approver, "cancelled: "+in.Comment)
+	if in.Comment != "" {
+		_ = s.store.NoteAccessRequest(r.Context(), ar.ID, approver, "cancelled: "+in.Comment)
+	}
 	killed := 0
 	if ar.DirectoryGroup != "" {
 		// A request for a group (PAMv2's Phase 33) ends in the directory:
@@ -468,7 +489,11 @@ func (s *Server) cancelAccessRequest(w http.ResponseWriter, r *http.Request) {
 	} else if target, terr := s.store.GetTarget(r.Context(), ar.TargetID); terr == nil && s.sessions != nil {
 		killed = s.sessions.KillByActorTarget(ar.Requester, target.Name)
 	}
-	s.audit(r.Context(), "access.cancel", fmt.Sprintf("request:%d requester:%s %s sessions_killed:%d", ar.ID, ar.Requester, requestSubject(ar), killed)+commentDetail(in.Comment))
+	by := ""
+	if self {
+		by = " by:self"
+	}
+	s.audit(r.Context(), "access.cancel", fmt.Sprintf("request:%d requester:%s %s sessions_killed:%d", ar.ID, ar.Requester, requestSubject(ar), killed)+by+commentDetail(in.Comment))
 	s.alerter.Notify(r.Context(), alert.Event{Type: "access.cancel", Actor: approver,
 		Detail: fmt.Sprintf("request:%d requester:%s %s sessions_killed:%d", ar.ID, ar.Requester, requestSubject(ar), killed), Remote: r.RemoteAddr, Time: time.Now()})
 	ar.Status = "cancelled"

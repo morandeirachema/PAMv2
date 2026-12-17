@@ -309,6 +309,8 @@ const screens = [
     src: /\n {6}dirgroups\(\) \{\n[\s\S]*?\n {6}\},\n/,
     state: (long) => ({
       dirGroupsOff: false,
+      dirGroupsMine: [{ id: long ? BIG : 14, directory_group: long ? LONGNAME : "tier0-admins", status: "approved",
+                        group_added_at: "2026-12-17T10:00:00Z", expires_at: "2026-12-17T11:00:00Z" }],
       dirGroups: [{ name: long ? LONGNAME : "tier0-admins", dn: long ? "CN=" + LONGNAME + ",OU=PAM,DC=example,DC=com" : "CN=Tier0,DC=x",
                     approvers: long ? "approver:2;user=" + LONGNAME : "approver", min_approvers: 2, max_minutes: long ? 10080 : 60 }],
       dirGroupState: {
