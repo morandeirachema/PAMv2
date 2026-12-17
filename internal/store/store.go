@@ -426,6 +426,35 @@ type AccessRequest struct {
 	// doesn't make the first recurrence fire immediately on approval). Nil on
 	// a one-off, a still-pending anchor, or a child (children never recur).
 	NextRunAt *time.Time `json:"next_run_at,omitempty"`
+	// DirectoryGroup names the directory group this request asks membership
+	// of for its window, in place of a target (PAMv2's Phase 33): a group of
+	// PAM_DIRECTORY_GROUPS_FILE, by its name. TargetID is then 0, and the
+	// Group* fields below are what PAMv2 did in the directory for it (see
+	// DirectoryGroupStore). Empty for a request to connect to a target.
+	DirectoryGroup string `json:"directory_group,omitempty"`
+	// GroupDN and GroupMemberDN are the group and the requester's own account
+	// as the directory named them when PAMv2 added the account, so that the
+	// removal takes out exactly what was put in.
+	GroupDN       string `json:"group_dn,omitempty"`
+	GroupMemberDN string `json:"group_member_dn,omitempty"`
+	// GroupAddedAt is when the account was put in the group; GroupRemovedAt
+	// when the membership ended (taken out, found taken out, or never made),
+	// and GroupEndReason why ("window-ended", "cancelled", "outside", the
+	// reason of an access cut, ...).
+	GroupAddedAt   *time.Time `json:"group_added_at,omitempty"`
+	GroupRemovedAt *time.Time `json:"group_removed_at,omitempty"`
+	GroupEndReason string     `json:"group_end_reason,omitempty"`
+	// GroupAttempts, GroupNextAttempt and GroupLastError are a change the
+	// directory did not take, and when it is tried again.
+	GroupAttempts    int        `json:"group_attempts,omitempty"`
+	GroupNextAttempt *time.Time `json:"group_next_attempt,omitempty"`
+	GroupLastError   string     `json:"group_last_error,omitempty"`
+}
+
+// GroupHeld reports whether PAMv2 holds the requester in the request's
+// directory group now: added, and not yet taken out.
+func (ar *AccessRequest) GroupHeld() bool {
+	return ar.DirectoryGroup != "" && ar.GroupAddedAt != nil && ar.GroupRemovedAt == nil
 }
 
 // Credential is a privileged account on a Target. SecretEnc is always an
@@ -3254,6 +3283,7 @@ type Store interface {
 	SharedAccountStore
 	RotationNoticeStore
 	SSHKeyStore
+	DirectoryGroupStore
 	SessionIndexStore
 	TargetStore
 	CredentialStore

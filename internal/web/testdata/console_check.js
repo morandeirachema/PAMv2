@@ -304,6 +304,24 @@ const screens = [
     }),
   },
   {
+    // PAMv2's Phase 33: just-in-time directory groups (menu 53).
+    name: "dirgroups",
+    src: /\n {6}dirgroups\(\) \{\n[\s\S]*?\n {6}\},\n/,
+    state: (long) => ({
+      dirGroupsOff: false,
+      dirGroups: [{ name: long ? LONGNAME : "tier0-admins", dn: long ? "CN=" + LONGNAME + ",OU=PAM,DC=example,DC=com" : "CN=Tier0,DC=x",
+                    approvers: long ? "approver:2;user=" + LONGNAME : "approver", min_approvers: 2, max_minutes: long ? 10080 : 60 }],
+      dirGroupState: {
+        requests: [{ id: long ? BIG : 12, requester: long ? LONGNAME : "alice", directory_group: long ? LONGNAME : "tier0-admins",
+                     status: "approved", group_added_at: "2026-12-17T10:00:00Z", expires_at: "2026-12-17T11:00:00Z",
+                     group_member_dn: long ? "CN=" + LONGNAME + ",CN=Users,DC=example,DC=com" : "CN=alice,DC=x",
+                     group_end_reason: long ? LONGNAME : "" }],
+        reconciles: [{ group: "tier0-admins", reconciled_at: "2026-12-17T10:05:00Z", members: 2, held: 1, outside: ["CN=eve,DC=x"] }],
+        findings: [{ severity: "high", title: "A member PAMv2 did not put in a directory group it manages", subjects: [long ? LONG : "CN=eve,DC=x in tier0-admins"] }],
+      },
+    }),
+  },
+  {
     // Phase 187's three screens: capabilities that shipped with routes and no
     // portal path at all (DoubleLock 135, SCIM keys 149, extension token 147).
     name: "scimkeys",

@@ -56,6 +56,7 @@ type Memstore struct {
 	rotationNotices  map[int64]store.RotationNotice
 	sshKeyScans      map[int64]store.SSHKeyScan
 	sshKeys          map[int64]store.DiscoveredSSHKey
+	groupReconciles  map[string]store.DirectoryGroupReconcile
 	endpointAgents   map[int64]store.EndpointAgent
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
@@ -131,6 +132,7 @@ func New() *Memstore {
 		rotationNotices:  make(map[int64]store.RotationNotice),
 		sshKeyScans:      make(map[int64]store.SSHKeyScan),
 		sshKeys:          make(map[int64]store.DiscoveredSSHKey),
+		groupReconciles:  make(map[string]store.DirectoryGroupReconcile),
 		endpointAgents:   make(map[int64]store.EndpointAgent),
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),
@@ -986,9 +988,20 @@ func (m *Memstore) DecideCampaignItem(_ context.Context, id int64, decision, dec
 func (m *Memstore) CreateAccessRequest(_ context.Context, ar *store.AccessRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.targets[ar.TargetID]; !ok {
-		return store.ErrNotFound
+	// One subject: a target, or a directory group (PAMv2's Phase 33), never
+	// both and never neither (pgstore: access_requests_one_subject).
+	switch {
+	case ar.DirectoryGroup != "" && ar.TargetID != 0:
+		return errOneSubject
+	case ar.DirectoryGroup == "":
+		if _, ok := m.targets[ar.TargetID]; !ok {
+			return store.ErrNotFound
+		}
 	}
+	// What the directory holds is the worker's to record, never the filer's
+	// (pgstore inserts none of these columns).
+	ar.GroupDN, ar.GroupMemberDN, ar.GroupEndReason, ar.GroupLastError = "", "", "", ""
+	ar.GroupAddedAt, ar.GroupRemovedAt, ar.GroupNextAttempt, ar.GroupAttempts = nil, nil, nil, 0
 	ar.ID = m.id()
 	ar.CreatedAt = time.Now().UTC()
 	if ar.Status == "" {
@@ -1214,7 +1227,7 @@ func (m *Memstore) HasActiveApproval(_ context.Context, requester string, target
 // (requester, targetID) as of now: approved, unexpired, inside its scheduled
 // window, and not a consumed single-use approval.
 func approvalActiveAt(ar store.AccessRequest, requester string, targetID int64, now time.Time) bool {
-	return ar.Requester == requester && ar.TargetID == targetID &&
+	return ar.DirectoryGroup == "" && ar.Requester == requester && ar.TargetID == targetID &&
 		ar.Status == "approved" && now.Before(ar.ExpiresAt) &&
 		(ar.NotBefore == nil || !now.Before(*ar.NotBefore)) &&
 		(!ar.OneTime || ar.ConsumedAt == nil)

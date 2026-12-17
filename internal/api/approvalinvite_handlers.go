@@ -176,7 +176,9 @@ func (s *Server) previewApprovalInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := "(deleted target)"
-	if t, err := s.store.GetTarget(r.Context(), ar.TargetID); err == nil {
+	if ar.DirectoryGroup != "" {
+		target = s.requestSubjectName(r.Context(), ar)
+	} else if t, err := s.store.GetTarget(r.Context(), ar.TargetID); err == nil {
 		target = t.Name
 	}
 	writeJSON(w, http.StatusOK, approvalPreviewOut{

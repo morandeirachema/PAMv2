@@ -76,6 +76,7 @@ flowchart LR
     n_cmdguard[cmdguard]
     n_conjur[conjur]
     n_csvcell[csvcell]
+    n_dirgroups[dirgroups]
     n_endpointagent[endpointagent]
     n_escrow[escrow]
     n_evidence[evidence]
@@ -142,6 +143,7 @@ flowchart LR
   n_api --> n_cmdguard
   n_api --> n_config
   n_api --> n_csvcell
+  n_api --> n_dirgroups
   n_api --> n_discovery
   n_api --> n_escrow
   n_api --> n_evidence
@@ -196,6 +198,7 @@ flowchart LR
   n_config --> n_fips
   n_config --> n_worm
   n_conjur --> n_logging
+  n_dirgroups --> n_store
   n_endpointagent --> n_fips
   n_endpointagent --> n_probe
   n_escrow --> n_aesgcm
@@ -239,6 +242,7 @@ flowchart LR
   n_pam_server --> n_cmdguard
   n_pam_server --> n_config
   n_pam_server --> n_conjur
+  n_pam_server --> n_dirgroups
   n_pam_server --> n_escrow
   n_pam_server --> n_evidence
   n_pam_server --> n_fips
@@ -354,6 +358,15 @@ erDiagram
     arr_TierState Tiers
     string Notes
     ptr_time_Time NextRunAt
+    string DirectoryGroup
+    string GroupDN
+    string GroupMemberDN
+    ptr_time_Time GroupAddedAt
+    ptr_time_Time GroupRemovedAt
+    string GroupEndReason
+    int GroupAttempts
+    ptr_time_Time GroupNextAttempt
+    string GroupLastError
   }
   AgentCallReservation {
     int64 ID
@@ -914,7 +927,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 285 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 288 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -994,6 +1007,9 @@ The 285 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/credentials/{id}/totp` | CapRevealSecret |
 | GET | `/api/credentials/{id}/versions` | CapManageCredentials |
 | POST | `/api/credentials/{id}/versions/{vid}/restore` | CapManageCredentials |
+| GET | `/api/directory-groups` | CapReadInventory |
+| GET | `/api/directory-groups/memberships` | CapReadAudit |
+| POST | `/api/directory-groups/reconcile` | CapManageUsers |
 | POST | `/api/discovery/scan` | CapManageTargets |
 | GET | `/api/endpoint-agents` | CapReadInventory |
 | POST | `/api/endpoint-agents` | CapManageTargets |

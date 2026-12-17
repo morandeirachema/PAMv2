@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/dirgroups"
 	"github.com/morandeirachema/pamv2/internal/keyscan"
 	"github.com/morandeirachema/pamv2/internal/report"
 )
@@ -163,6 +164,15 @@ func (s *Server) reportHygiene(w http.ResponseWriter, r *http.Request) {
 	} else if len(scans) > 0 {
 		out.Checks = append(out.Checks, keyscan.Checks...)
 		out.Findings = append(out.Findings, sshKeyHygiene(keyFindings)...)
+	}
+	// Just-in-time directory groups (PAMv2's Phase 33): each managed group's
+	// latest reading. Before the first reading the checks did not run.
+	if recs, gerr := s.managedReconciles(ctx); gerr != nil {
+		storeError(w, gerr)
+		return
+	} else if len(recs) > 0 {
+		out.Checks = append(out.Checks, dirgroups.Checks...)
+		out.Findings = append(out.Findings, directoryGroupHygiene(recs)...)
 	}
 	ids := make([]string, 0, len(out.Findings))
 	for _, f := range out.Findings {

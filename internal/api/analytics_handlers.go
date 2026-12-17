@@ -13,6 +13,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/report"
 )
 
 // maxAnalyticsWindow caps how far back the risk endpoint will score, so a large
@@ -140,7 +141,18 @@ func (in *Insights) Findings(ctx context.Context, q url.Values) (any, error) {
 	if err != nil {
 		return nil, errors.New("store error")
 	}
-	return map[string]any{"since": since, "scored_events": scored, "findings": reviewed, "ssh_key_findings": keyFindings}, nil
+	// And the members found in a directory group PAMv2 manages that it did
+	// not put there (PAMv2's Phase 33).
+	recs, err := in.s.managedReconciles(ctx)
+	if err != nil {
+		return nil, errors.New("store error")
+	}
+	groupFindings := directoryGroupHygiene(recs)
+	if groupFindings == nil {
+		groupFindings = []report.HygieneFinding{}
+	}
+	return map[string]any{"since": since, "scored_events": scored, "findings": reviewed, "ssh_key_findings": keyFindings,
+		"directory_group_findings": groupFindings}, nil
 }
 
 // Ranking is who holds the most privilege, people and agents, the top limit.

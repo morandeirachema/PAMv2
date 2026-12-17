@@ -53,6 +53,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/config"
 	"github.com/morandeirachema/pamv2/internal/conjur"
+	"github.com/morandeirachema/pamv2/internal/dirgroups"
 	"github.com/morandeirachema/pamv2/internal/escrow"
 	"github.com/morandeirachema/pamv2/internal/evidence"
 	"github.com/morandeirachema/pamv2/internal/icap"
@@ -897,6 +898,39 @@ func buildAuthenticator(cfg *config.Config, log *slog.Logger) (auth.Authenticato
 	return auth.NewChain(sources...), directory, radiusAuth, nil
 }
 
+// buildDirectoryGroups reads the groups a person may ask to be put in for a
+// window (PAM_DIRECTORY_GROUPS_FILE, PAMv2's Phase 33) and the directory they
+// are changed in: the one people sign in with, bound as the account named for
+// writing groups, or as the sign-in's own. With no file, neither.
+func buildDirectoryGroups(cfg *config.Config, log *slog.Logger) (*dirgroups.Rules, dirgroups.Directory, error) {
+	if cfg.DirectoryGroupsFile == "" {
+		return nil, nil, nil
+	}
+	rules, err := dirgroups.Load(cfg.DirectoryGroupsFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("PAM_DIRECTORY_GROUPS_FILE: %w", err)
+	}
+	ldapAuth, err := auth.NewLDAPAuthenticator(auth.LDAPConfig{
+		URL:                cfg.LDAPURL,
+		BindDN:             cfg.LDAPBindDN,
+		BindPassword:       cfg.LDAPBindPassword,
+		BaseDN:             cfg.LDAPBaseDN,
+		UserFilter:         cfg.LDAPUserFilter,
+		InsecureSkipVerify: cfg.LDAPInsecureSkipVerify,
+		GroupRoleMap:       roleMap(cfg.LDAPGroupAdmin, cfg.LDAPGroupUser, cfg.LDAPGroupAuditor, cfg.LDAPGroupApprover),
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("PAM_DIRECTORY_GROUPS_FILE: the directory: %w", err)
+	}
+	names := make([]string, 0, len(rules.List()))
+	for _, r := range rules.List() {
+		names = append(names, r.Name)
+	}
+	log.Info("just-in-time directory groups enabled", "groups", strings.Join(names, ","),
+		"separate_bind", cfg.DirectoryGroupBindDN != "")
+	return rules, ldapAuth.Groups(cfg.DirectoryGroupBindDN, cfg.DirectoryGroupBindPassword), nil
+}
+
 // buildOIDC constructs the OIDC provider when PAM_OIDC_ISSUER is set, filling in
 // the authorize/token/JWKS endpoints from discovery when not given explicitly.
 func buildOIDC(ctx context.Context, cfg *config.Config, log *slog.Logger) (*oidc.Provider, error) {
@@ -1112,6 +1146,10 @@ func run() error {
 	resolver.WithLoginIdle(time.Duration(cfg.LoginIdleMin) * time.Minute)
 
 	authn, directory, radiusAuth, err := buildAuthenticator(cfg, log)
+	if err != nil {
+		return err
+	}
+	groupRules, groupDirectory, err := buildDirectoryGroups(cfg, log)
 	if err != nil {
 		return err
 	}
@@ -1645,6 +1683,8 @@ func run() error {
 		Evidence:                evidenceBucket,
 		RecordingKeeper:         recKeeper,
 		RotationNotices:         rotationSender,
+		DirectoryGroups:         groupRules,
+		GroupDirectory:          groupDirectory,
 		AgentBroker:             agentsHTTP,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
@@ -1760,6 +1800,10 @@ func run() error {
 		// ten minutes, on one replica.
 		go handler.RunRecordingSweep(ctx, 10*time.Minute)
 	}
+	// Just-in-time directory groups (PAMv2's Phase 33): with no group
+	// named, nothing is changed and only a warning is said, when PAMv2 still
+	// holds somebody in a group from before.
+	go handler.RunDirectoryGroupWorker(ctx, time.Duration(cfg.DirectoryGroupReconcileMin)*time.Minute)
 	// Audit checkpoints (PAMv2's Phase 25): with no directory and no evidence
 	// bucket that keeps them (Phase 32), nothing.
 	if cfg.AuditCheckpointDir != "" || evidenceBucket.Keeps(worm.Checkpoints) {

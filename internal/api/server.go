@@ -26,6 +26,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/banner"
 	"github.com/morandeirachema/pamv2/internal/clientcert"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/dirgroups"
 	"github.com/morandeirachema/pamv2/internal/guacd"
 	"github.com/morandeirachema/pamv2/internal/icap"
 	"github.com/morandeirachema/pamv2/internal/k8s"
@@ -459,6 +460,14 @@ type Options struct {
 	// subscription routes are absent; the sender still runs, for notices
 	// owed to subscriptions made while one was.
 	RotationNotices *rotationnotice.Sender
+	// DirectoryGroups are the directory groups a person may ask to be put in
+	// for a window (PAM_DIRECTORY_GROUPS_FILE, PAMv2's Phase 33), and
+	// GroupDirectory the directory they are changed in. Both set, a request
+	// may name a group, its routes are registered and
+	// RunDirectoryGroupWorker changes the directory; either nil, a request
+	// for a group is refused and the directory is never changed.
+	DirectoryGroups *dirgroups.Rules
+	GroupDirectory  dirgroups.Directory
 	// CheckpointDir is where the trail's signed head is exported
 	// (PAM_AUDIT_CHECKPOINT_DIR, PAMv2's Phase 25): set, GET /api/audit/verify
 	// also says whether the trail still reaches the newest checkpoint there.
@@ -740,6 +749,14 @@ type Server struct {
 	sweepSaid map[string]bool
 	// rotationSender is Options.RotationNotices, never nil.
 	rotationSender *rotationnotice.Sender
+	// dirGroups and groupDir are Options.DirectoryGroups and GroupDirectory
+	// (PAMv2's Phase 33); dirGroupMu keeps one pass over them at a time in
+	// this process (the leader lock keeps one across replicas), and
+	// dirGroupKick wakes the worker when a decision makes a change due.
+	dirGroups    *dirgroups.Rules
+	groupDir     dirgroups.Directory
+	dirGroupMu   sync.Mutex
+	dirGroupKick chan struct{}
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
 	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
 	// until Phase 6 makes the trails one; nil when its keys are not given.
@@ -1068,6 +1085,10 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 	}
 	s.checkpointDir = opts.CheckpointDir
 	s.evidence, s.recKeeper = opts.Evidence, opts.RecordingKeeper
+	if opts.DirectoryGroups != nil && opts.GroupDirectory != nil {
+		s.dirGroups, s.groupDir = opts.DirectoryGroups, opts.GroupDirectory
+	}
+	s.dirGroupKick = make(chan struct{}, 1)
 	if s.rotationSender = opts.RotationNotices; s.rotationSender == nil {
 		s.rotationSender = rotationnotice.NewSender(nil, nil, rotationNoticeTimeout)
 	}

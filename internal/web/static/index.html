@@ -484,6 +484,10 @@
   let rotationOff = false;    // the routes answer 404 until the operator names a host
   let newRotationSub = null;  // its secret is shown once
   let standingKeys = { scans: [], keys: [], findings: [] }; // PAMv2's Phase 28 (menu 52)
+  // PAMv2's Phase 33 (menu 53): the directory groups a person may ask to be
+  // put in for a window, and what PAMv2 did and found in the directory.
+  let dirGroups = [], dirGroupsOff = false, requestGroup = "";
+  let dirGroupState = { requests: [], reconciles: [], findings: [] };
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
   let kubeTarget = null, kubeResult = null, kubeErr = ""; // Phase 155: brokered kubectl operations
   let smfaTicket = null; // Phase 244: a session-MFA ticket shown once
@@ -1089,6 +1093,21 @@
     go("scimkeys");
   }
   async function openExtToken() { extToken = null; go("exttoken"); }
+  // PAMv2's Phase 33: just-in-time directory groups. The routes are absent
+  // (404) until the operator names the groups (PAM_DIRECTORY_GROUPS_FILE).
+  async function openDirectoryGroups() {
+    dirGroups = []; dirGroupsOff = false; dirGroupState = { requests: [], reconciles: [], findings: [] };
+    try { dirGroups = (await api("GET", "/api/directory-groups")).groups || []; }
+    catch (e) { if (e.status === 404) dirGroupsOff = true; }
+    if (!dirGroupsOff && can("read_audit")) { try { dirGroupState = await api("GET", "/api/directory-groups/memberships"); } catch (e) { /* the list stays empty */ } }
+    go("dirgroups");
+  }
+  async function reconcileDirectoryGroups() {
+    const r = await api("POST", "/api/directory-groups/reconcile");
+    const outside = (r.reconciles || []).reduce((n, x) => n + (x.outside || []).length, 0);
+    say(`DIRECTORY GROUPS READ BACK: ${(r.reconciles || []).length} group(s), ${outside} member(s) PAMv2 did not put there.`);
+    await openDirectoryGroups();
+  }
   // PAMv2's Phase 28: the keys standing in targets' authorized_keys files.
   async function openStandingKeys() {
     try { standingKeys = await api("GET", "/api/standing-ssh-keys"); } catch (e) { standingKeys = { scans: [], keys: [], findings: [] }; }
@@ -2104,6 +2123,7 @@ ${fkeys("")}
           line(50, can("read_inventory"), "Work with shared accounts (one account on many targets)") +
           line(51, can("manage_credentials"), "Work with rotation notices (who is told when a secret rotates)") +
           line(52, can("read_audit"), "Standing SSH keys on targets (found by scanning authorized_keys)") +
+          line(53, can("read_inventory"), "Work with directory groups (just-in-time membership)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2147,6 +2167,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "50": openSharedAccounts,
             "51": openRotationNotices,
             "52": openStandingKeys,
+            "53": openDirectoryGroups,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3738,6 +3759,30 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Mint SCIM key   F12=Cancel")}`;
         };
       },
 
+      // Directory groups (PAMv2's Phase 33, menu 53): the groups a person may
+      // ask to be put in for a window, what PAMv2 did in the directory for
+      // each request, and what reading each group back found.
+      dirgroups() {
+        back = "main";
+        const st = dirGroupState || {};
+        const state = (r) => r.group_removed_at ? "out " + (r.group_end_reason || "") : r.group_added_at ? "IN" : r.group_attempts ? "retrying" : r.status;
+        term.innerHTML = `${head("PAMDIRGRP", "Work with Directory Groups")}
+A request for a group, once approved, puts your own directory account in the group for its
+window, and PAMv2 takes it out at the window's end, on a cancel, and when your access is cut.
+${dirGroupsOff ? `<div class="amber indent">DIRECTORY GROUPS ARE OFF: PAM_DIRECTORY_GROUPS_FILE names no group.</div>` : ""}
+<table>
+<tr><th>Group</th><th>Distinguished name</th><th>Longest</th><th>Approved by</th></tr>
+${dirGroups.map((g) => `<tr><td class="white">${cell(g.name, 18)}</td><td>${cell(g.dn, 40)}</td><td>${cell(String(g.max_minutes) + " min", 9)}</td><td>${cell((g.approvers || "approver") + (g.min_approvers ? ", " + g.min_approvers + " at least" : ""), 24)}</td></tr>`).join("")}
+</table>
+${can("read_audit") && !dirGroupsOff ? `${(st.findings || []).map((f) => `<div class="${f.severity === "high" ? "red" : "amber"}">${esc(f.severity.toUpperCase())}  ${esc(f.title)}</div>${(f.subjects || []).map((x) => `<div class="indent">${esc(x)}</div>`).join("")}`).join("") || `<div class="cyan">No finding${(st.reconciles || []).length ? "" : ": no group has been read back yet"}.</div>`}
+<table>
+<tr><th>Req</th><th>Requester</th><th>Group</th><th>State</th><th>From</th><th>Until</th><th>Member</th></tr>
+${(st.requests || []).map((r) => `<tr><td>${cell(r.id, 6)}</td><td>${cell(r.requester, 12)}</td><td>${cell(r.directory_group, 16)}</td><td class="${r.group_added_at && !r.group_removed_at ? "amber" : ""}">${cell(state(r), 16)}</td><td class="cyan">${fmtTime(r.group_added_at || r.not_before)}</td><td class="cyan">${fmtTime(r.group_removed_at || r.expires_at)}</td><td>${cell(r.group_member_dn || "-", 30)}</td></tr>`).join("")}
+</table>
+${(st.reconciles || []).map((x) => `<div class="cyan">${esc(x.group)} read back ${fmtTime(x.reconciled_at)}: ${x.error ? `<span class="red">${esc(x.error)}</span>` : `${esc(x.members)} member(s), ${esc(x.held)} PAMv2's, ${esc((x.outside || []).length)} not`}</div>`).join("")}` : ""}
+${fkeys(`F3=Exit   F5=Refresh   F6=Request a group${can("manage_users") ? "   F9=Read the groups back now" : ""}   F12=Cancel`)}`;
+      },
+
       // Standing SSH keys (PAMv2's Phase 28, menu 52): what the latest scans
       // found in each target's authorized_keys, and what is wrong with it.
       standingkeys() {
@@ -4113,7 +4158,7 @@ ${isApprover ? `Pending 4-eyes requests${isGlobalApprover ? "" : " for the targe
 ${requests.map((r) => { const n = r.approved_by ? r.approved_by.split(",").filter(Boolean).length : 0;
   const use = r.one_time ? (r.consumed_at ? `<span class="cyan">used</span>` : `<span class="amber">1x</span>`) : "-";
   const recur = r.recur_days ? `<span class="cyan">${esc(r.recur_days)}d</span>` : "-";
-  return `<tr><td>${opt(r.id)}</td><td>${esc(r.id)}</td><td>${cell(r.requester, 10)}</td><td>${cell(tn[r.target_id] || r.target_id, 12)}</td><td>${cell(r.reason || "-", 12)}</td><td>${cell(r.ticket || "-", 10)}</td><td class="${r.status === "pending" ? "amber" : ""}">${esc(r.status)}</td><td>${n}/${esc(r.required_approvals || 1)}</td><td>${cell((r.tiers || []).map((t) => (t.kind === "manager" ? "manager" : t.kind === "user" ? "user=" + t.name : t.name) + (t.count > 1 ? ":" + t.count : "") + (t.satisfied ? "✓" : t.current ? "◀" : "")).join(" › ") || "-", 24)}</td><td>${use}</td><td>${recur}</td><td class="cyan">${fmtTime(r.not_before)}</td><td class="cyan">${fmtTime(r.expires_at)}</td></tr>`; }).join("")}
+  return `<tr><td>${opt(r.id)}</td><td>${esc(r.id)}</td><td>${cell(r.requester, 10)}</td><td>${cell(r.directory_group ? "group " + r.directory_group : (tn[r.target_id] || r.target_id), 12)}</td><td>${cell(r.reason || "-", 12)}</td><td>${cell(r.ticket || "-", 10)}</td><td class="${r.status === "pending" ? "amber" : ""}">${esc(r.status)}</td><td>${n}/${esc(r.required_approvals || 1)}</td><td>${cell((r.tiers || []).map((t) => (t.kind === "manager" ? "manager" : t.kind === "user" ? "user=" + t.name : t.name) + (t.count > 1 ? ":" + t.count : "") + (t.satisfied ? "✓" : t.current ? "◀" : "")).join(" › ") || "-", 24)}</td><td>${use}</td><td>${recur}</td><td class="cyan">${fmtTime(r.not_before)}</td><td class="cyan">${fmtTime(r.expires_at)}</td></tr>`; }).join("")}
 </table>${requests.length ? "" : `<div class="cyan indent">(No pending requests.)</div>`}
 <input type="submit" hidden></form>` : `<div class="cyan">You can file an access request for a target that requires approval.</div>`}
 ${fkeys(`F3=Exit   F5=Refresh   F6=File request   F12=Cancel`)}`;
@@ -4157,10 +4202,12 @@ ${fkeys(`F3=Exit   F5=Refresh   F6=File request   F12=Cancel`)}`;
       requestadd() {
         back = "requests";
         term.innerHTML = `${head("PAMADDREQ", "File Access Request")}
-Request approval to connect to a target (4-eyes / maintenance window).
+Request approval to connect to a target, or to be put in a directory group for the window
+(4-eyes / maintenance window). Name a target or a group, not both.
 
 <form id="f-add" class="indent">
-<label>Target ID . . . . . :  <input name="target_id" type="number" min="1" size="6" required autofocus>   <span class="cyan">${targets.map((t) => `${t.id}=${esc(t.name)}`).join("  ") || "no targets visible"}</span></label>
+<label>Target ID . . . . . :  <input name="target_id" type="number" min="1" size="6"${requestGroup ? "" : " autofocus"}>   <span class="cyan">${targets.map((t) => `${t.id}=${esc(t.name)}`).join("  ") || "no targets visible"}</span></label>
+<label>Directory group . . :  <input name="directory_group" size="24" value="${esc(requestGroup)}"${requestGroup ? " autofocus" : ""}>   <span class="cyan">${dirGroups.map((g) => esc(g.name)).join("  ") || "menu 53 lists the groups"}; your own directory account is added</span></label>
 <label>Reason  . . . . . . :  <input name="reason" size="40">   <span class="cyan">mandatory if PAM_REQUIRE_REASON is set</span></label>
 <label>Change ticket . . . :  <input name="ticket" size="16">   <span class="cyan">ITSM reference (e.g. CHG0012345); validated if configured</span></label>
 <label>Approvals needed  . :  <input name="approvals" type="number" min="1" size="4">   <span class="cyan">blank = policy default; ask for a stricter N-of-M chain</span></label>
@@ -4174,7 +4221,9 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         document.getElementById("f-add").onsubmit = async (ev) => {
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
-          const body = { target_id: Number(f.target_id), reason: f.reason };
+          const body = { reason: f.reason };
+          if (f.directory_group && f.directory_group.trim()) body.directory_group = f.directory_group.trim();
+          else body.target_id = Number(f.target_id);
           if (f.ticket) body.ticket = f.ticket;
           if (f.approvals) body.approvals = Number(f.approvals);
           if (f.not_before) body.not_before = new Date(f.not_before).toISOString();
@@ -6009,7 +6058,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, dirgroups: openDirectoryGroups, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -6022,7 +6071,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, sharedaccts: () => { if (can("manage_credentials")) go("sharedacctadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), rotnotices: () => { if (!rotationOff) go("rotnoticeadd"); }, exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, sharedaccts: () => { if (can("manage_credentials")) go("sharedacctadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => { requestGroup = ""; go("requestadd"); }, dirgroups: () => { if (!dirGroupsOff) { requestGroup = (dirGroups[0] || {}).name || ""; go("requestadd"); } }, profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), rotnotices: () => { if (!rotationOff) go("rotnoticeadd"); }, exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase
@@ -6070,7 +6119,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
       else if (k === "F6") { if (screen === "effective") await exportIaC("env"); else if (screen === "audit") await verifyChain(); else { const a = adders[screen]; if (a) a(); } }
       else if (k === "F7") { if (screen === "recordings") go("recarchive"); else if (screen === "effective") await exportIaC("helm"); else if (screen === "audit") await fetchAuditHead(); else if (screen === "campaigns" && can("approve")) await openMyQueue(); else if (screen === "sesswatch" && watchSess) await openShareInvites(watchSess.id); }
       else if (k === "F8") { if (screen === "history" && history.next_before) await openHistory(historyFilter, history.next_before); else if (screen === "effective") await exportIaC("terraform"); else if (screen === "audit") await openNIS2Report(); else if (screen === "sesswatch" && watchSess && can("approve")) await toggleSuspend(); }
-      else if (k === "F9") { if (screen === "recarchive" && can("manage_users")) uploadArchive("/api/recordings/archive", "Import", (d) => `${d.imported} imported, ${d.exists} already stored, ${d.conflicts} conflicts, ${d.errors} errors`); else if (screen === "audit") await exportAudit(); else if (screen === "users") await reconcileIdentities(); else if (screen === "sshcerts") await download("/api/ca/ssh/krl", "pamv1-revoked-certs.krl", "KRL"); else if (screen === "reports") await download("/api/reports/connections?format=csv" + (repQuery() ? "&" + repQuery() : ""), "pamv1-connections.csv", "CONNECTIONS CSV"); else if (screen === "risk") await download("/api/analytics/risk?format=csv" + (riskWin ? "&window_min=" + encodeURIComponent(riskWin) : "") + (riskMin ? "&min_level=" + encodeURIComponent(riskMin) : ""), "pamv1-risk-findings.csv", "RISK FINDINGS CSV"); else if (screen === "nis2report") await download("/api/compliance/nis2" + (nis2Query() ? "?" + nis2Query() : ""), "pamv1-nis2-report.json", "NIS2 REPORT"); }
+      else if (k === "F9") { if (screen === "recarchive" && can("manage_users")) uploadArchive("/api/recordings/archive", "Import", (d) => `${d.imported} imported, ${d.exists} already stored, ${d.conflicts} conflicts, ${d.errors} errors`); else if (screen === "audit") await exportAudit(); else if (screen === "users") await reconcileIdentities(); else if (screen === "dirgroups" && can("manage_users") && !dirGroupsOff) await reconcileDirectoryGroups(); else if (screen === "sshcerts") await download("/api/ca/ssh/krl", "pamv1-revoked-certs.krl", "KRL"); else if (screen === "reports") await download("/api/reports/connections?format=csv" + (repQuery() ? "&" + repQuery() : ""), "pamv1-connections.csv", "CONNECTIONS CSV"); else if (screen === "risk") await download("/api/analytics/risk?format=csv" + (riskWin ? "&window_min=" + encodeURIComponent(riskWin) : "") + (riskMin ? "&min_level=" + encodeURIComponent(riskMin) : ""), "pamv1-risk-findings.csv", "RISK FINDINGS CSV"); else if (screen === "nis2report") await download("/api/compliance/nis2" + (nis2Query() ? "?" + nis2Query() : ""), "pamv1-nis2-report.json", "NIS2 REPORT"); }
       else if (k === "F10") { if (screen === "recarchive" && can("manage_users") && window.confirm("Delete from disk every recording this archive holds, where the stored bytes still match it? Keep the archive: it becomes the only copy.")) uploadArchive("/api/recordings/purge", "Purge", (d) => `${d.purged} purged, ${d.absent} already gone, ${d.changed} changed since export (kept), ${d.errors} errors`); else if (screen === "audit") await download("/api/audit/ocsf", "pamv1-audit-ocsf.json", "OCSF"); else if (screen === "probes") await openProbeRules(); }
       else if (k === "F12") { go(back); }
     } catch (e) { say("CPF9999: " + e.message, true); render(); }
