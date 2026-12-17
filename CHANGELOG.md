@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 31: Kubernetes exec sessions for people (2026-12-17)
+
+- **A shell, or one command, in a pod** through the SSH gateway and the portal's terminal, with
+  `PAM_K8S_EXEC_SESSIONS=true`: `ssh -l '<namespace>/<pod>[/<container>]@<cluster>' pam-host`.
+- **A token made for the session alone**: bound to a Secret PAMv2 makes for it and deletes at
+  the end, so the cluster refuses it from then on; on record when made, never shown. A standing
+  token never opens a session.
+- **The same admission as any session**, plus the namespaces a grant names; the command and
+  restriction rules read the exec as a `kubectl exec` line; recorded, watched and ended as an
+  SSH session is.
+- No agent opens `pods/exec`.
+- **Proven on a kind cluster** in CI's `real-software` job, against the cluster's own audit log.
+
 ### Phase 30: web sessions to self-hosted consoles (2026-12-17)
 
 - **A `web` target**, a self-hosted web admin console, opened from the portal through PAMv2's

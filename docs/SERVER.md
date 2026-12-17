@@ -24,7 +24,7 @@
 
 - **What it is.** A Privileged Access Management system in Go and PostgreSQL, built to learn how one works end to end. Alpha, not production-ready.
 - **The idea.** Credentials live in a vault. A broker sits between the person (or AI agent) and the machine, injects the secret into the connection just-in-time, and records the session. The requester never sees the password.
-- **What it brokers.** SSH, PostgreSQL, SQL Server, WinRM, telnet, Kubernetes operations, and RDP/VNC and SSH in the browser, plus tool calls from AI agents under policy.
+- **What it brokers.** SSH, PostgreSQL, SQL Server, MySQL, WinRM, telnet, Kubernetes operations and shells in pods, web consoles, and RDP/VNC and SSH in the browser, plus tool calls from AI agents under policy.
 - **What surrounds it.** Roles and custom profiles, AD/Entra/OIDC/SAML login with MFA, approvals, safes, break-glass, a tamper-evident audit trail and session recordings.
 - **Try it in a minute, no database:**
 
@@ -878,8 +878,9 @@ signed head on a schedule, Phase 26 sends a signed notice when a secret rotates,
 keeps the SSH authority's key in an HSM or in Vault, Phase 28 finds the SSH keys standing
 on targets (Tier 4), [Phase 29](../ROADMAP.md#after-phase-22) brokers MySQL sessions
 (Tier 3's connector breadth), and [Phase 30](../ROADMAP.md#after-phase-29) web sessions to
-self-hosted consoles (Tier 3's web session proxying, without SaaS). Phases 31 to 35 are planned:
-Kubernetes exec sessions, evidence on write-once storage, just-in-time directory groups, MySQL accounts made per
+self-hosted consoles (Tier 3's web session proxying, without SaaS), and Phase 31 shells in
+Kubernetes pods with a token made for the session. Phases 32 to 35 are planned: evidence on
+write-once storage, just-in-time directory groups, MySQL accounts made per
 session, and a standing key removed on a finding. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
