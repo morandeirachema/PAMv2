@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–35 are shipped.** No phase is planned.
+**Phases 0–35 are shipped. Phase 36 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -2030,6 +2030,71 @@ own to write, against an image of several gigabytes. The comparison itself is ke
 weekly watch (CONTRIBUTING, *Keeping up with the market*): a new row is checked against the
 code and planned here before it is built.
 
+## After Phase 35
+
+Every phase planned on 2026-12-17 has shipped, and v0.4.2 carries them; no finding of
+[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is open. The comparison was read again on
+2026-12-18 for an acquisition, not a release: Palo Alto Networks buying Clutch Security, whose
+product sees non-human identities and AI agents from outside the request path (Tier 17 of
+[docs/SERVER.md](docs/SERVER.md#tier-17--palo-alto-networks-buys-clutch-security-2026-12-18)).
+It left one row that can be built from what PAMv2 already holds, and two that need accounts and
+stay in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md): discovering agents and
+credentials beyond the estate, and revoking a leaked agent key on a secret-scanning report.
+
+The four rules of [After Phase 22](#after-phase-22) hold: every door, people and agents; off
+unless set; proven on the real thing, in CI. A view that only reads changes nothing, so it
+needs no switch, as the ranking of Phase 13 and the activity map have none.
+
+## Phase 36 — An agent's lineage, read in one place ⬜
+
+From Tier 17 (Clutch's Identity Lineage graph, which traces an agent from the person who
+deployed it through its tools and credentials to what it can reach). PAMv2 holds every piece of
+that for the agents it brokers, and nothing joins them: how an agent signs in and who owns it
+are on its row; who created it and each change of owner, on the trail; the people who delegated
+to it, in the delegations and on its calls' rows; what it may reach, in its grants and the
+credentials they admit; what it did, in the activity map; its score, in the risk report. An
+administrator who asks what an agent is, who answers for it and what it can touch reads six
+screens and joins them by hand.
+
+- **One lineage per agent**, computed from the store and the record on each read and never
+  stored, so it cannot disagree with them:
+  - *who it is*: purpose, kind and environment; how it signs in (a `pama_` key with its age and
+    expiry, or the issuer and subject it is bound to, the actor's issuer, DPoP); disabled,
+    retired, expiring.
+  - *who answers for it*: the owner, and whether the owner is accountable now; who created it
+    and when, and each change of owner, from the trail; the Kubernetes service account
+    discovery registered it under, if it did.
+  - *on whose behalf*: its delegations, live and ended, and the people its calls ran for in the
+    period (`user:` on its rows).
+  - *what it may reach*: each grant, with its target, namespaces and credential scope; each
+    credential the grant admits, by id, account and kind, with when it was made and last
+    rotated, never a secret; an upstream MCP target's pinned tools; and what the policy lets it
+    call, from the least-privilege map the activity report already builds.
+  - *what it did*: the activity map for the period, and each grant and credential it was
+    admitted to and did not use, said as a candidate for removal and never removed.
+  - *what is wrong*: its risk score and signals, and the findings that name it.
+- **Every door that reads agents**: `GET /api/agents/{id}/lineage` for whoever reads the trail
+  (`CapReadAudit`, as the activity map and the risk report do), a lineage screen from the agent
+  broker console's Work with Agents, and the administration MCP's `pam___lineage`.
+- **For people**: a person's side of it is the agents they answer for and those they delegated
+  to, on the same read (`GET /api/users/{id}/agents`) and on the person's display in the
+  server's console. What a person may reach is already the ranking's, and what they did the
+  record's.
+- **What it does not do**: find agents or credentials PAMv2 does not hold (that stays in the
+  external-infrastructure list), remove or change anything, or draw a graph: it is a structured
+  answer, and the console's screen a list.
+- For agents: none. An agent reads no other agent's record; the administration MCP is a human's
+  door.
+- **Proven on real software**: in CI's `real-software` job, an agent that signs in with a token a
+  real Kubernetes cluster (kind) issued for its service account, granted a real OpenSSH target
+  and acting for a person who delegated to it, calls `ssh_exec`; its lineage names the service
+  account, the owner, the person, the grant, the credential, the call and its outcome, and a
+  second grant it never used as unused. On PostgreSQL in the `pgstore` job, the same lineage read
+  back from a database.
+- **Done when** one request answers who an agent is, who answers for it, for whom it acted, what
+  it may reach and what it did, each part agreeing with the screen it comes from, and no secret
+  is in it.
+
 ---
 
 ## Open items carried over
@@ -2169,6 +2234,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-18 | Phase 34 shipped: MySQL accounts made per session. |
 | 2026-12-18 | Phase 35 shipped: a standing key removed on a finding. Every planned phase has shipped. |
 | 2026-12-18 | **Release v0.4.2**: Phases 30 to 35. |
+| 2026-12-18 | Phase 36 planned: an agent's lineage, read in one place (Tier 17 of the comparison, Palo Alto Networks buying Clutch Security). |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

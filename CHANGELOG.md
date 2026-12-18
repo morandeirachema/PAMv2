@@ -12,6 +12,14 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Planned: Phase 36 (2026-12-18)
+
+`ROADMAP.md` plans an agent's lineage, read in one place: who an agent is and how it signs in,
+who answers for it, for whom it acted, what it may reach (each grant and the credentials it
+admits, never a secret) and what it did, with what it was granted and never used, at every door
+that reads agents. From Tier 17 of the comparison (Palo Alto Networks buying Clutch Security),
+to be proven in CI with an agent signing in with a token from a real Kubernetes cluster.
+
 ## [0.4.2] - 2026-12-18
 
 PAMv2's eighth release: Phases 30 to 35, the last planned, so every phase of the roadmap has
