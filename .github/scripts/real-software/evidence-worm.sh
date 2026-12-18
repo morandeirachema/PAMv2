@@ -93,11 +93,13 @@ s3() { S3=$S3 python3 -I "$WORK/s3.py" "$@"; }
 
 say "MinIO, a bucket with Object Lock and one without, PostgreSQL, an OpenSSH target"
 net "$NET"
-# latest: MinIO stopped publishing images in 2025, so latest is the last one
-# published; no release tag was confirmed to still be served by name.
-docker pull -q minio/minio:latest >/dev/null
+# MinIO no longer publishes images (minio/minio is gone from Docker Hub and
+# quay.io's needs a login); pgsty/minio is MinIO built from its source, the
+# same server and the same "minio server", pinned by digest (amd64 and arm64).
+MINIO_IMAGE=pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+docker pull -q "$MINIO_IMAGE" >/dev/null
 run "$MINIO" --network "$NET" -p 127.0.0.1:19160:9000 -e MINIO_ROOT_USER="$S3_KEY" -e MINIO_ROOT_PASSWORD="$S3_SECRET" \
-	minio/minio:latest server /data
+	"$MINIO_IMAGE" server /data
 wait_http "$S3/minio/health/live"
 [ "$(s3 req PUT /evidence "" "x-amz-bucket-object-lock-enabled: true" | head -1)" = 200 ] || fail "the bucket with Object Lock"
 [ "$(s3 req PUT /plain | head -1)" = 200 ] || fail "the bucket without"
