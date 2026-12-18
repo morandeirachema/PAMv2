@@ -109,9 +109,16 @@ const dashboard = await open(link);
 const where = await js("location.pathname");
 check(where !== "/_pam/open" && dashboard.includes("pamadmin") && !/Sign In/i.test(dashboard.slice(0, 200)),
   "the link opens Gitea signed in as pamadmin", `${where}: ${dashboard.slice(0, 300)}`);
-const { cookies } = await send("Network.getAllCookies", {}, sessionId);
+// Every cookie the browser holds. Gitea answered signed in, so the browser sent
+// pam_web; a list read the moment the page is complete has once come back
+// empty, so it is read again until it holds something (or 5 s), then checked.
+let cookies = [];
+for (const end = Date.now() + 5000; ; await sleep(250)) {
+  ({ cookies } = await send("Network.getAllCookies", {}, sessionId));
+  if (cookies.length || Date.now() > end) break;
+}
 const names = cookies.map((c) => c.name);
-check(names.length === 1 && names[0] === "pam_web", "the browser holds PAMv2's cookie and none of Gitea's", names.join(","));
+check(names.length === 1 && names[0] === "pam_web", "the browser holds PAMv2's cookie and none of Gitea's", names.join(",") || "none");
 const html = await js("document.documentElement.outerHTML");
 check(!html.includes(giteaPassword), "the vaulted password is nowhere in the page");
 const explore = await open(webBase + "/explore/repos");

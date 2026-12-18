@@ -52,7 +52,7 @@ func RealServer(t *testing.T) *Live {
 // anybody signs in.
 func probeMariaDB(t *testing.T, addr string) bool {
 	t.Helper()
-	nc, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	nc, err := net.DialTimeout("tcp", addr, 10*time.Second) // #nosec G704 -- a test helper dialing the server CI names in PAM_TEST_MYSQL_URL, not user input
 	if err != nil {
 		t.Fatalf("reaching the server: %v", err)
 	}
