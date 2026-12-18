@@ -858,6 +858,66 @@ its session-monitoring utility for Windows, Smart Rules, grid filters.
 |---|---|---|
 | ~~**Groups the provider pushes**~~ **✅ shipped** (PAMv2's Phase 23) | Password Safe's SCIM takes groups and their members from the identity provider (26.3.2 fixes two updates to one group at once) | `/scim/v2/Groups`: a provider creates, reads, replaces, patches and deletes groups and their members in the requests Entra ID and Okta document, and a membership is a group on the person's row, which a grant, a safe membership, a rule and a policy's `approvers:` read at the next request. A key manages groups only when an administrator made it for that, cannot touch a privileged person, and a group gives no role and never holds an agent. An administrator changes a row's groups too (`PUT /api/users/{id}/groups`, both consoles). Leaving a group ends what it gave at every door, and ends an open session through a target no longer reached. Not run against a provider's real tenant ([open items](../ROADMAP.md#open-items-carried-over)) |
 
+### Tier 17 — Palo Alto Networks buys Clutch Security (2026-12-18)
+
+A twelfth pass, not opened by the watch: an acquisition, not a release. On 17 December 2026
+Palo Alto Networks
+[announced a definitive agreement](https://www.paloaltonetworks.com/blog/ai-security/prisma-airs-clutch-security/)
+to buy [Clutch Security](https://www.clutch.security/), whose product secures non-human
+identities and AI agents, and to put it into Prisma AIRS and Idira. Terms were not disclosed
+(about $500 million is a press report, not a figure either company gave), and the close is
+expected by the end of April 2027, [as reported](https://securityboulevard.com/2026/12/palo-alto-networks-to-acquire-clutch-security/);
+until then nothing is shipped, and what Palo Alto says the combined product will do is a plan.
+
+Read: Palo Alto's announcement, Security Boulevard's report, and Clutch's
+[platform](https://www.clutch.security/platform),
+[discovery](https://www.clutch.security/nhi/discovery) and
+[zero-trust](https://www.clutch.security/platform/zero-trust-protection) pages. They are
+product marketing and name few mechanisms. What they do state:
+
+- **Out of the request path.** Clutch connects "API-based, agentless" to clouds, SaaS
+  applications, code repositories, CI/CD, vaults (CyberArk and HashiCorp among them),
+  password managers, endpoints and AI platforms, more than a hundred of them. It is not a
+  proxy or a broker: it sees, ranks and hands work to other tools; its own pages do not say
+  it rotates or revokes anything itself.
+- **Identity lineage.** For each non-human identity, agent or secret: its origin, its owners
+  and creators, where it is stored, what consumes it and what it can reach. For an agent, the
+  person who deployed it, then its tools, its credentials and the resources behind them.
+- **Risk by reach, and baselines.** Findings ranked "by what each one can access", such as
+  "agents with production credentials" and "secrets stored outside your vault"; alerts on
+  behaviour outside a baseline, such as "an agent reaching resources outside its scope".
+- **Short-lived in place of static.** "The transition from static, long-lived NHIs to
+  ephemeral, auto-expiring identities", without saying what issues them.
+- **Its research.** On one laptop, four coding agents held 88 credentials across 12 services,
+  and 73% of the agents' tool use it observed was outside the Model Context Protocol: `git`
+  and cloud command-line tools with credentials on the machine.
+
+What it means here. Idira already enforced in the path (its Agent Identity Security through
+the Prisma AIRS AI Gateway); Clutch is the half outside it, the agents and credentials that
+never reach a gateway. PAMv2 is an enforcement point: the agent broker, credentials opened at
+the call, accounts and tokens made per session or call, one chained trail. It sees its own
+estate and nothing beyond it. The 73% is aimed at every broker, PAMv2's included: a call
+that does not come through the broker is not governed by it. PAMv2's answer is to leave an
+agent nothing to go around it with, which is what per-call SSH certificates, per-call
+Kubernetes tokens, accounts made per session on SQL Server and MySQL, and finding and
+removing standing SSH keys (PAMv2's Phases 28 and 35) are for; it cannot find a credential
+an agent already holds on a laptop or in a pipeline.
+
+Much of what Clutch sells is here for the estate PAMv2 holds: every agent has an accountable
+owner, and stops when the owner stops being accountable; a delegated person
+(`caller.user`) and the actors nested in a token ride every row; agents are discovered as
+Kubernetes service accounts, local accounts on targets by the account scan, and standing SSH
+keys by the key scan; reach is ranked for people and agents (`GET /api/access/ranking`, the
+AWS IAM blast-radius engine, `pam___findings`); and an agent's calls feed velocity,
+peer-outlier and novelty scoring. Discovery beyond the estate (endpoints, SaaS, code
+repositories, CI, other vaults), and revoking a leaked agent key on a secret-scanning report,
+need systems and accounts PAMv2 does not run; they are in
+[EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md), not rows here.
+
+| Gap | Clutch Security (Idira, once it closes) | PAMv2 today |
+|---|---|---|
+| **One agent's lineage, read in one place** | The Identity Lineage graph: an agent traced from the person who deployed it through its tools and credentials to what it can reach | Every piece is held, none joins them: the owner on the agent, the people who delegated to it on the trail's rows, its grants and the credentials they admit, its reach in the ranking, what it actually opened in the chain. A lineage for each agent, from the estate alone and on every door that reads agents (the API, both consoles, the administration MCP), would answer what Clutch's graph answers for the identities PAMv2 holds |
+
 Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
 
 ### Deliberate non-goal
@@ -882,7 +942,8 @@ self-hosted consoles (Tier 3's web session proxying, without SaaS), Phase 31 she
 Kubernetes pods with a token made for the session, Phase 32 the evidence in an S3 bucket
 with Object Lock, Phase 33 directory groups held just in time, Phase 34 MySQL and
 MariaDB accounts made per session, and Phase 35 removes a standing key a scan found (Tier 4),
-with a second administrator's approval. Multi-tenancy stays a
+with a second administrator's approval. Tier 17's one row, an agent's lineage read in one
+place, is open and not yet planned. Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.

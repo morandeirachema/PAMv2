@@ -575,6 +575,16 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   administrador la creó para eso, no puede tocar a una persona privilegiada, y un grupo no da
   ningún rol. Un administrador también puede cambiar los grupos de una fila, y salir de un
   grupo corta lo que daba en todas las puertas.
+- **[Nivel 17](SERVER.md#tier-17--palo-alto-networks-buys-clutch-security-2026-12-18)** (Palo
+  Alto Networks compra Clutch Security, anunciado el 17 de diciembre de 2026, con cierre
+  previsto hacia finales de abril de 2027: identidades no humanas y agentes de IA vistos desde
+  fuera del camino de las peticiones, por API y sin agente, para Prisma AIRS e Idira): una
+  fila, abierta y sin planificar. El grafo de linaje de Clutch sigue a un agente desde la
+  persona que lo desplegó, por sus herramientas y credenciales, hasta lo que alcanza; PAMv2
+  guarda cada pieza para su propio inventario (el responsable del agente, quién le delegó,
+  sus concesiones, su alcance, lo que abrió) pero ninguna vista las une. Descubrir agentes y
+  credenciales fuera de ese inventario necesita sistemas y cuentas que PAMv2 no tiene, y está
+  en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
 ### No-objetivo deliberado
 
@@ -600,7 +610,8 @@ trae sesiones web a consolas propias (las sesiones web del Nivel 3, sin SaaS), l
 shells en pods de Kubernetes con un token hecho para la sesión, la Fase 32 las pruebas en un
 bucket de S3 con Object Lock, la Fase 33 grupos del directorio justo a tiempo, la Fase 34
 cuentas de MySQL y MariaDB creadas por sesión, y la Fase 35 retira una clave permanente que
-el escaneo encontró (Nivel 4), con la aprobación de un segundo administrador. La multitenencia sigue siendo una
+el escaneo encontró (Nivel 4), con la aprobación de un segundo administrador. La fila del Nivel 17, el linaje de un agente
+leído en un solo sitio, está abierta y aún sin planificar. La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)

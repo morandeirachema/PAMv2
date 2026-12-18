@@ -10,7 +10,7 @@
 > live. This is the operator's checklist of what you must stand up (and what to
 > re-verify) before relying on each capability in production.
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-18 · Reflects: PAMv2 v0.4.1.
 
 ## Legend
 
@@ -164,6 +164,7 @@ external systems, so they are scoped here rather than stubbed:
 | **Cloud CIEM — live ingestion + credential brokering** (the analytical **engine is built**) | A cloud account + API clients (boto3 `GetAccountAuthorizationDetails`, Okta, GitHub, Workspace) to **ingest** the identity graph the engine consumes, and AWS STS `AssumeRole` (or Azure/GCP) to **mint** short-lived cloud creds | An ingester that produces `blast.Graph`, and a broker tool that mints short-lived cloud creds JIT (mirrors ZSP for cloud IAM) |
 | **Third-party credential backends for the broker** — dynamic database credentials (Vault's database secrets engine), **GitHub App** installation tokens, **AWS STS** session credentials | Each needs the real service and an account to verify honestly: a Vault server with a configured database role, a GitHub App installation, an AWS account + role. The [pam-research](https://github.com/morandeirachema/pam-research) prototype implements all three behind one seam, which is the shape to follow | New backends behind the broker's existing credential seam, each minting a short-lived credential server-side that the agent never sees — the invariant `reveal_credential` and the ZSP certificate path already hold |
 | ~~**Vault SSH secrets engine as the certificate authority**~~ **✅ closed** (PAMv2's Phase 27), by Vault's Transit engine | CI's `real-software` job starts a Vault dev server | `PAM_SSH_CA_PROVIDER=vault-transit`: Vault signs the certificate PAMv2 builds, and the process holds no CA key. Transit rather than the SSH engine, because the SSH engine builds the certificate itself and would drop PAMv2's key id, serials and scope. `.github/scripts/real-software/vault-ssh-ca.sh` signs with an ecdsa-p256 and an ed25519 key in a real Vault, and a real OpenSSH server accepts the certificates. The same phase added `pkcs11` (a key made in a SoftHSM token, in the `pkcs11` job). Not run: a hardware HSM, Vault Enterprise's namespaces, an HSM-backed Vault (seal wrap). |
+| **Agent and non-human identity discovery beyond the estate** — the agents, tools and credentials that never reach PAMv2: coding agents on developer machines, credentials in code repositories, CI/CD, SaaS and other vaults ([Tier 17](SERVER.md#tier-17--palo-alto-networks-buys-clutch-security-2026-12-18), Clutch Security's product) | Connectors with read access to each system (a cloud account, an identity provider, GitHub or GitLab, a CI service, a vault or password manager), and endpoints to inventory | An ingester on the shape of the CIEM row's above, feeding the analytics engine and the agent registry as findings: an agent or credential found outside PAMv2 is a finding to bring in or remove, never a grant. Inside the estate PAMv2 already discovers agents as Kubernetes service accounts, local accounts and standing SSH keys on its targets |
 | **Web / SaaS session proxying** — record + inject into web admin consoles | A headless browser + a real SaaS console to drive and record | The heaviest lift; a reverse-proxy/browser-isolation layer alongside SSH/RDP. The [pam-research](https://github.com/morandeirachema/pam-research) `saas-session-broker` prototype covers the *policy* half — per-action re-evaluation over arguments and in-session step-up — both of which PAMv2 already has; what stays out of reach is driving and recording a real browser session **Self-hosted consoles shipped** (PAMv2's Phase 30): `web-session.sh` in `real-software` runs Gitea over https and a real Chrome through the web session listener. SaaS consoles stay here: they need accounts. |
 
 ---
@@ -180,6 +181,7 @@ account, or a separate module/registry:
 | **Terraform provider** for PAMv2 objects | A separate Go module (terraform-plugin-framework) + the Terraform Registry; acceptance tests need a running PAMv2 to target |
 | **Secrets-Hub-style sync-out** | AWS Secrets Manager / Azure Key Vault accounts to push managed secrets to (and a deliberate decision to export secrets outward) |
 | **SSH-key fleet discovery** at scale | A fleet of hosts with existing authorized_keys to inventory. **Finding the keys shipped** (PAMv2's Phase 28): `ssh-key-discovery.sh` in CI's `real-software` job scans two real OpenSSH targets with keys placed by hand. What stays open is a fleet's scale, and an sshd that reads keys from an `AuthorizedKeysCommand`. |
+| **A leaked agent key revoked on a secret-scanning report** ([Tier 17](SERVER.md#tier-17--palo-alto-networks-buys-clutch-security-2026-12-18)) | A GitHub secret-scanning partner registration (or another scanner's webhook) delivering reports for the `pama_` prefix that `deploy/secret-scanning/gitleaks.toml` already describes, to revoke the key and record the report |
 | **Thick-app connection components** (SSMS / Toad / vSphere via RDP RemoteApp) | Windows RemoteApp hosts + the thick clients |
 
 ---
@@ -259,6 +261,7 @@ planned.
 
 | Date | Change |
 |---|---|
+| 2026-12-18 | Tier 17 (Palo Alto Networks buys Clutch Security): agent and non-human identity discovery beyond the estate (§7), and a leaked agent key revoked on a secret-scanning report (§8). |
 | 2026-12-17 | PAMv2's Phase 32: the WORM row's bucket with Object Lock, run against a real MinIO in CI; AWS S3 itself stays unrun. |
 | 2026-12-17 | PAMv2's Phase 30 shipped web sessions to self-hosted consoles; the row keeps SaaS consoles. |
 | 2026-12-17 | The web-session row names the roadmap's Phase 30 for self-hosted consoles; SaaS consoles stay. |
