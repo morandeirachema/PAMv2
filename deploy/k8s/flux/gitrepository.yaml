@@ -15,6 +15,6 @@ spec:
     # `main` deploys whatever lands there, which is the supply-chain problem the
     # signed releases exist to avoid.
     #
-    # PAMv2's releases are tagged v…; this one is the tree that release 0.4.1,
-    # the four findings the review of Phases 23 to 29 left open, fixed, was built from.
-    tag: v0.4.1
+    # PAMv2's releases are tagged v…; this one is the tree that release 0.4.2,
+    # Phases 30 to 35, was built from.
+    tag: v0.4.2
