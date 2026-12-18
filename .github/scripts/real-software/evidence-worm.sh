@@ -139,11 +139,18 @@ locked() { # KEY VERSION: locked in compliance mode until a date to come
 		fail "$1 is locked until ${r#* }, which is not to come"
 }
 undeletable() { # KEY VERSION: MinIO refuses to remove it, to its root user
-	local h
+	# AWS answers a locked version's delete with 403 and MinIO with 400
+	# ("Object is WORM protected"): what is held is that the delete is refused,
+	# any 4xx, and that the version is still there after it.
+	local h out
 	for h in "" "x-amz-bypass-governance-retention: true"; do
-		[ "$(s3 req DELETE "/evidence/$1" "versionId=$2" ${h:+"$h"} | head -1)" = 403 ] || fail "MinIO removed $1 before its date (${h:-no header})"
+		out=$(s3 req DELETE "/evidence/$1" "versionId=$2" ${h:+"$h"})
+		case "$(head -1 <<<"$out")" in
+		4??) ;;
+		*) fail "MinIO removed $1 before its date (${h:-no header}): $out" ;;
+		esac
+		grep -q " $2\$" <<<"$(s3 versions "$1")" || fail "$1 is gone (${h:-no header}): $out"
 	done
-	grep -q " $2\$" <<<"$(s3 versions "$1")" || fail "$1 is gone"
 }
 newest() { s3 versions "$1" | tail -1; } # PREFIX: one "key version" line, or none
 
