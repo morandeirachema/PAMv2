@@ -12,6 +12,27 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-18
+
+PAMv2's eighth release: Phases 30 to 35, the last planned, so every phase of the roadmap has
+shipped. Web sessions to self-hosted consoles, Kubernetes exec sessions for people, evidence on
+write-once storage (S3 Object Lock), just-in-time directory groups, MySQL accounts made per
+session (and MariaDB), and a standing SSH key removed on a finding, with a second
+administrator's approval; and three dependency updates (curl 8.24.0 in the compose file,
+`softprops/action-gh-release` 3.0.6, the Go dependency group). No finding of
+[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is open. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.2`, `pam-server` with the agent broker in it | `sha256:10720c4ac7ad77e98d39754a83b4eea011a825a8009facc72a521c271fab5db3` |
+| `ghcr.io/morandeirachema/pamv2:0.4.2-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:074b460f0ca749925e4e5d535593482ade5a919ac1c6dcc309e4eada92a2d28b` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.2) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.1 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, one section for each of Phases 30 to 35:
+migrations 0102 to 0105 run at the first start, and every new control is off unless set.
+
 ### Phase 35: a standing key removed on a finding (2026-12-18)
 
 - **A standing SSH key a scan found, removed** with `PAM_SSH_KEY_REMOVAL=true`: one

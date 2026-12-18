@@ -10,7 +10,7 @@ authoritative version, with each phase's scope and its "done when", is
 **Phase 35 of 35 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1, and Phases 23 to 29, with the fixes of their review, as release v0.4.0, fixed in
-v0.4.1. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
+v0.4.1, and Phases 30 to 35 as release v0.4.2. Phase 14 closed what the audits left open, Phase 15 made the runs on real software CI
 jobs, Phase 16 made groups grant subjects, Phase 17 made the record searchable and retention
 safe for the chain, Phase 18 made one account serve many targets, Phase 19 let certificates sign
 people and agents in, Phase 20 made the secrets survive the PAM, Phase 21 tunnels to what speaks
@@ -32,7 +32,7 @@ on a finding (2026-12-18). Every planned phase has shipped.
 | One CI runs every test suite, boots the one image with the agent broker on, and checks one set of manifests | |
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
-| One tag releases PAMv2, signed and attested: v0.4.1, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
+| One tag releases PAMv2, signed and attested: v0.4.2, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Two self-audits in December 2026, each fixed with tests; no finding open since Phase 14 | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15), and a real SQL Server driver through the gateway, the browser extension in a real Chrome and External Secrets Operator on a real cluster (Phase 24) | |
 | Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, MySQL, web consoles, WinRM, Kubernetes operations and shells in pods; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets; evidence in a bucket with Object Lock; directory groups held just in time; MySQL and MariaDB accounts made per session; a standing key removed on a finding, four eyes | No planned phase is left |
@@ -46,7 +46,7 @@ on a finding (2026-12-18). Every planned phase has shipped.
 | One audit trail, chained always: in `pam-server` both programs' rows, one SIEM stream, one signed export | |
 | Both git histories and all 159 predecessor release tags are preserved | |
 
-PAMv2 is at **v0.4.1**: the image `ghcr.io/morandeirachema/pamv2`, with the agent broker in it,
+PAMv2 is at **v0.4.2**: the image `ghcr.io/morandeirachema/pamv2`, with the agent broker in it,
 and the chart and the Kubernetes objects named for PAMv2. v0.1.0 was the last release with the
 agent broker's binary, `pam-broker`, and its image, `ghcr.io/morandeirachema/pamv2-broker`. The
 [changelog](https://github.com/morandeirachema/PAMv2/blob/main/CHANGELOG.md) records the digests.

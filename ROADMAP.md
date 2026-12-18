@@ -2168,6 +2168,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-18 | Phase 33 shipped: just-in-time directory groups. |
 | 2026-12-18 | Phase 34 shipped: MySQL accounts made per session. |
 | 2026-12-18 | Phase 35 shipped: a standing key removed on a finding. Every planned phase has shipped. |
+| 2026-12-18 | **Release v0.4.2**: Phases 30 to 35. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

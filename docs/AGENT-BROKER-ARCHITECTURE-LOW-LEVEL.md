@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.1.
+> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
