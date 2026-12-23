@@ -7,6 +7,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 type leakyTool struct {
@@ -46,7 +47,7 @@ func TestOpenedSecretsScrubbedAndForgotten(t *testing.T) {
 	if out.Status != StatusExecuted || out.Redactions != 2 || out.Result["out"] != "token [REDACTED:credential] here" || out.Result["list"].([]any)[0] != "[REDACTED:aws_access_key]" || out.Result["n"] != 7 {
 		t.Fatalf("%+v", out)
 	}
-	if o := openedFrom(lt.ctx); o == nil || len(o.take()) != 0 {
+	if o := vault.OpenedFrom(lt.ctx); o == nil || len(o.Take()) != 0 {
 		t.Fatal("opened values kept after the call")
 	}
 	if len(hooked) != 3 || hooked[0] != "bot" || hooked[1] != "leaky" || hooked[2] != 2 {

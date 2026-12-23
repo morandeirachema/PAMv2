@@ -30,6 +30,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // Status is a tool-call outcome. Callers key on this, never on an HTTP status.
@@ -680,13 +681,14 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	base := withCaller(withRule(context.WithoutCancel(ctx), out.RuleID), id, out.CallID)
 	ectx, cancel := context.WithTimeout(base, b.execCeiling())
 	defer cancel()
-	// Whatever the tool opens (MarkOpened) is scrubbed from what comes back,
-	// together with anything shaped like a secret (Phase 21). The holder is
+	// Whatever the vault opens during the call, and whatever the tool adds
+	// (MarkOpened), is scrubbed from what comes back, together with anything
+	// shaped like a secret (Phase 21). The holder is
 	// emptied as soon as the tool returns, so the plaintext outlives the
 	// execution by nothing; an error message gets the exact scrub too.
-	o := &opened{}
-	res, err := tool.Execute(withOpened(ectx, o), id.Principal(), c.Args)
-	exact := o.take()
+	octx, opened := vault.WithOpened(ectx)
+	res, err := tool.Execute(octx, id.Principal(), c.Args)
+	exact := opened.Take()
 	rctx, done := Settled(base)
 	defer done()
 	if err != nil {
