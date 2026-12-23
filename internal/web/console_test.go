@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,6 +60,56 @@ func TestConsoleScriptParses(t *testing.T) {
 	out, err := exec.Command(bin, "--check", f).CombinedOutput()
 	if err != nil {
 		t.Fatalf("the embedded console is not valid JavaScript:\n%s", out)
+	}
+}
+
+// TestConsoleTakesASignOnFromTheAddress: a single sign-on (OIDC, SAML) comes
+// back to this page with the session's token in the address's fragment. The
+// console keeps it, wipes it from the address and the history at once, and
+// signs on with it. From v0.3.0 to v0.4.2 it did none of it but the first: a
+// screen's variable named history hid the browser's, the script stopped there,
+// and the page stayed blank with the token in the address. Parsing cannot see
+// that, so the script runs, under node, against a stand-in page.
+func TestConsoleTakesASignOnFromTheAddress(t *testing.T) {
+	bin := node(t)
+	prelude := `
+const absorb = new Proxy(function () {}, {
+  get: (_, p) => p === Symbol.toPrimitive ? () => '' : p === 'then' ? undefined : absorb,
+  set: () => true, apply: () => absorb, construct: () => absorb,
+});
+const store = {};
+let replaced = null;
+const asked = [];
+const def = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+def('document', absorb); def('navigator', absorb);
+def('sessionStorage', { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } });
+def('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+def('location', { hash: '#pam_token=signed%2Bon', pathname: '/', search: '' });
+def('history', { replaceState: (_, __, url) => { replaced = url; } });
+def('window', globalThis); def('addEventListener', () => {});
+def('fetch', (path, init) => { if (init && init.headers) asked.push(path + ' ' + init.headers['X-API-Key']); return new Promise(() => {}); });
+def('setInterval', () => 0); def('setTimeout', () => 0);
+process.on('exit', () => console.log(JSON.stringify({ key: store['pam_api_key'], replaced, asked })));
+`
+	f := filepath.Join(t.TempDir(), "console.js")
+	if err := writeFile(f, prelude+consoleScript(t)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bin, f).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the console did not start with a token in its address: %v\n%.2000s", err, out)
+	}
+	var got struct {
+		Key      string   `json:"key"`
+		Replaced string   `json:"replaced"`
+		Asked    []string `json:"asked"`
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &got); err != nil {
+		t.Fatalf("no report: %v\n%s", err, out)
+	}
+	if got.Key != "signed+on" || got.Replaced != "/" || len(got.Asked) != 1 || got.Asked[0] != "/api/me signed+on" {
+		t.Fatalf("kept %q, address now %q, asked %v", got.Key, got.Replaced, got.Asked)
 	}
 }
 
