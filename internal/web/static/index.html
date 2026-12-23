@@ -445,7 +445,8 @@
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get("pam_token")) { apiKey = h.get("pam_token"); sessionStorage.setItem("pam_api_key", apiKey); ssoMsg = "SINGLE SIGN-ON COMPLETE."; }
     else if (h.get("pam_error")) { ssoMsg = "SSO FAILED: " + h.get("pam_error").toUpperCase(); ssoErr = true; }
-    history.replaceState(null, "", location.pathname + location.search);
+    // window's by name: this script has a history of its own (menu 49's).
+    window.history.replaceState(null, "", location.pathname + location.search);
   }
 
   let screen = apiKey ? "main" : "signon";
