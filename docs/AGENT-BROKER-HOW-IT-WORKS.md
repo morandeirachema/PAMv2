@@ -6,7 +6,7 @@
 > [low-level](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -305,7 +305,7 @@ same rule to every POST, PATCH and DELETE, so the trail row, the alert and the r
 follow a call are written too. A request that only reads stays cancellable.
 
 The context a tool executes under carries three things the broker put there, none of them from
-the arguments: a holder for the plaintexts the tool opens (`broker.MarkOpened`), the id of the
+the arguments: a holder for the plaintexts opened during the call (`vault.Opened`), the id of the
 rule that allowed the call (`broker.RuleOf`), and the verified identity with the call id
 (`broker.IdentityOf`, `broker.CallIDOf`).
 
@@ -637,7 +637,7 @@ Inside every target tool's `Execute` the order is the security argument:
 > **grant → the boundary that needs no secret → pick the credential → `vault.Decrypt` → act**
 
 Nothing is decrypted until every refusal that needs no secret has had its chance. The plaintext
-is marked (`broker.MarkOpened`) so the broker scrubs it from whatever comes back, and it goes out
+is noted by the vault as it opens it, so the broker scrubs it from whatever comes back, and it goes out
 of scope when the call returns.
 
 | Tool | Target | Credential | Boundary checked before the secret opens |
@@ -929,11 +929,11 @@ audited, alerted, a risk signal. The package's own comment is exact about what t
 tripwire for the obviously dangerous shape, not a containment boundary. Policy decides who may
 run what; the guard refuses what nobody should.
 
-### 10.3 Result redaction (`redact`, `broker/opened.go`)
+### 10.3 Result redaction (`redact`, `vault/opened.go`)
 
 Two passes over every string in a result, before the agent sees it:
 
-1. **Exact values.** Every plaintext the tool opened during this call (a password, a key, an
+1. **Exact values.** Every plaintext opened during this call (a password, a key, an
    injected header, a minted token, an ephemeral role's password) is replaced with
    `[REDACTED:credential]`, whatever the target printed.
 2. **Patterns.** Private keys, AWS access keys and secrets, GitHub and Slack tokens, JWTs,
@@ -1565,6 +1565,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | §10.3: the vault itself notes what a call opens, so the server's tools are scrubbed by exact value too (finding FQ). |
 | 2026-12-23 | PAMv2's Phase 36: §14.4.2, an agent's lineage; seventeen tools on the administration MCP. |
 | 2026-12-12 | The audit of 2026-12-12: §2 says where the two listeners are since Phase 7 (the server's, under `/agents/`, and `PAM_AGENT_BROKER_LISTEN_ADDR`). |
 | 2026-12-10 | PAMv2's Phase 8: the alert webhook and the identity files are the root's (`internal/alert`, `internal/auth/gate.go`). |

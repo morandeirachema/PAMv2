@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
@@ -109,6 +109,9 @@ and that data key is **wrapped by a KEK** (Key Encryption Key). Token format is
 versioned: `"v2:" + base64url( uint16(len(wrappedDEK)) || wrappedDEK || nonce ||
 ciphertext )`. `Encrypt(ctx, plaintext, aad)` / `Decrypt(ctx, token, aad)` are
 context-aware because a KMS KEK makes network calls; data keys are zeroed after use.
+`Decrypt` also notes what it opens on a context somebody collects for (`WithOpened`, `Opened`,
+`MarkOpened`): the agent broker collects around every tool call, this server's agent tools
+included, and removes each value from what the agent gets back.
 
 Both programs use this package since PAMv2's Phase 2. `ReadsV1(masterKey)` returns a vault that
 also opens the agent broker's older `v1:` tokens (the same envelope, its data key wrapped under
@@ -1640,6 +1643,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | `vault.Opened`: what a brokered call opens is noted by `Decrypt` (finding FQ). `guardWinRM` (`api/credentials.go`): an agent's Windows command meets `cmdguard.WindowsEvasion` and `BlockedFold` before the deny list, and an agent's refused command is an alert, `command.blocked` (FR). |
 | 2026-12-23 | Phase 36: `AgentDoor.Reach`; the console's *Their agents* (`openUserAgents`, Work with Users, option 10), read from the agent broker under this address; and a fix, the console's start calls `window.history` by name, which a screen's `history` had hidden since v0.3.0, so an OIDC or SAML sign-on reaches the menu again. |
 | 2026-12-17 | Phase 35: `keyscan.ReadCommand`, `ParseRead`, `Lines`, `RemoveCommand`, `ParseRemove`; `store.SSHKeyRemoval` and `SSHKeyRemovalStore` (5), migration `0105` (`ssh_key_removals`); `PAM_SSH_KEY_REMOVAL`; the four routes and `ssh_key.removal_*`, `ssh_key.removing`, `ssh_key.removed`; console menu 52's removals. |
 | 2026-12-17 | Phase 34, the review's findings: `mysql_accounts.addr` and `.tls` (the server an account was made on and how its door verified it; `store.TLSAny|TLSUpstream|TLSSystemRoots|TLSTargetCA`), the sweep signs in there under no weaker verification (`api.sweepTLS`) and says a moved target at once (`mysqlacct.ErrMoved`); MySQL accounts are made `PASSWORD REQUIRE CURRENT`; `mysqlacct.ChangesAccount` refused at the gateway and in `db_query` for an account PAMv2 made. |

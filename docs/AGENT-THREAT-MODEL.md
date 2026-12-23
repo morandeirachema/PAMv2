@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 
 ## The core stance
 
@@ -171,8 +171,9 @@ the server's own tools for an agent with every gate it applies to one:
 | An agent learns what exists | A target it may not reach is not told apart from one that does not exist; `Targets` (for `list_targets`) lists only granted ones |
 | An agent skips an access request or a typed reason | Refused unless a person approved that very call in the agent broker, which arrives as the approval mark (`withApprovedByAPerson`) |
 | An agent uses a credential it was not scoped to | Credential-scoped grants hold: a grant to one credential never logs in as another. The command runs as the account the call names in `username`, the one policy and an approver read, or is refused; with several accounts and none named it is refused too (FP) |
-| An agent runs a forbidden command | The command deny list (`cmdguard`) refuses it before anything is dialled, audited as `command.blocked`; with the server's allow-list (`PAM_COMMAND_ALLOW_FILE`) a command must also be on it, at the door and, since Phase 10, in the agent broker's own `db_query` (DL) |
+| An agent runs a forbidden command | The command deny list (`cmdguard`) refuses it before anything is dialled, audited as `command.blocked` and alerted, on Windows whatever its capitals and after refusing what hides the command (FR); with the server's allow-list (`PAM_COMMAND_ALLOW_FILE`) a command must also be on it, at the door and, since Phase 10, in the agent broker's own `db_query` (DL) |
 | A person stops a target while a call is on its way | The agent broker reads the stop before it asks the door, and since Phase 10 the door reads it again before it runs (DK): a stopped target answers as one the agent may not reach |
+| A host prints the password it was signed in to with | The vault notes what a call opens and the broker removes it from the answer by exact value, whatever is printed around it (FQ) |
 | An agent's session goes unwatched | The session is supervised live and recorded, as an operator's |
 | An agent obtains a secret | The door has no tool that returns one: it runs a command and returns its output. A double-locked secret is used server-side, never delivered |
 | An agent's grant takes a target from people | A grant only an agent can hold gates no person (`TargetGrant.ForAgents`): granting an agent a target people reach openly leaves it open to them |
@@ -278,6 +279,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | The server's agent door: the password a host prints is removed by exact value (finding FQ), and a Windows command is read as Windows reads it (FR). |
 | 2026-12-23 | The server's agent door: the command runs as the account the call names, or not at all (finding FP). |
 | 2026-12-23 | PAMv2's Phase 36: MCP02 names the lineage, which says what an agent was given and did not use. |
 | 2026-12-17 | PAMv2's Phase 31: people's exec sessions in pods; the row *Cluster escape through a Kubernetes tool* says no agent reaches them. |

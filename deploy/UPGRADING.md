@@ -832,6 +832,18 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.2: what the server's agent tools left out
+
+- **Rotate a password an agent may have been shown.** Until now a host that printed the vaulted
+  password on its own, in answer to an agent's `ssh_exec` or `winrm_exec`, handed it to the agent.
+  With `PAM_RECORDING_DIR` set, the transcripts (`.ssh.log`, `.winrm.log`) hold the full
+  output: a password found in an agent's may have been shown to it.
+- **Some of an agent's Windows commands are now refused**: those the deny list names in other
+  capitals, and those with cmd's `^` outside quotes, `%VAR:...%`, `cmd /v`, PowerShell's
+  `-EncodedCommand` or backtick, or a line break. The manual's §6.16 lists them; an agent sends the
+  command as it is meant to run.
+- **Refused commands of agents reach the alert webhook** (`PAM_ALERT_WEBHOOK`) as `command.blocked`.
+
 ## After v0.4.2: an agent's command runs as the account it names
 
 - **`ssh_exec` and `winrm_exec` run as the account in `username`, or refuse the call.** Until now

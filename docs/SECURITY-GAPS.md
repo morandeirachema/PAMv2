@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
@@ -258,7 +258,7 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-202 findings, one line each, grouped by the review that found them. Each was closed with a
+204 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
@@ -268,6 +268,8 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 | # | Finding | Outcome |
 |---|---|---|
 | FP | In `pam-server`, `ssh_exec` and `winrm_exec` ignored the `username` a call named and ran as the target's first account the agent's grants cover: a policy rule on `args.username`, or a person approving the call, agreed to one account and the command ran as another. From v0.1.1 to v0.4.2 | fixed (`agentAccount`: the account named or a refusal, and a refusal where several are there and none is named; `TestAnAgentsCommandRunsAsTheAccountItNames`, `TestAnAgentsSSHCommandRunsAsTheAccountItNames`) |
+| FQ | In `pam-server`, a host that printed the vaulted password handed it to the agent through `ssh_exec` and `winrm_exec`, unless it was printed in a shape the redactor's patterns know (`password=…`): the server's tools never told the broker what they had opened. From v0.1.1 to v0.4.2 | fixed (`vault.Decrypt` notes what it opens on the call's context, so no tool can forget; `TestAnAgentsCommandThroughTheWholeServer`, `TestDecryptNotesWhatItOpens`) |
+| FR | In `pam-server`, an agent's `winrm_exec` met neither check the manual promises: a command written to run as another (`sh^utdown`, `powershell -enc`) reached the host, and the deny list was matched with its capitals (`SHUTDOWN` passed `shutdown`); a refusal of either exec tool was on record and raised no alert. From v0.1.1 to v0.4.2 | fixed (`guardWinRM`, an alert on every refusal of an agent's command; `TestAnAgentsWindowsCommandIsReadAsWindowsReadsIt`, `TestAnAgentsRefusedSSHCommandIsAnAlert`) |
 
 **The review of Phases 23 to 29 (2026-12-16)**
 
@@ -616,6 +618,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | FQ and FR, found while Phase 36 was written, fixed: a password a host prints never reaches the agent, and an agent's Windows command is held to the checks the manual promises. |
 | 2026-12-23 | FP, found while Phase 36 was written, fixed: an agent's command runs as the account it names. |
 | 2026-12-17 | The four findings the review left open, fixed: FK, FL, FM, FO. No finding is open. |
 | 2026-12-16 | The review of Phases 23 to 29: thirty findings fixed (EG to FJ), four open and low (FK, FL, FM, FO), one a choice (FN). |

@@ -55,6 +55,18 @@ kept as it was written:
   touches.
 - Both results now say the account they ran as (`username`), as the manual shows them.
 
+### Fixed: what the server's agent tools left out (2026-12-24)
+
+- **A password a host prints never reaches the agent** (finding FQ). From v0.1.1 to v0.4.2, a
+  host that printed the vaulted password handed it back through `ssh_exec` and `winrm_exec`,
+  unless it was printed in a shape the redactor knows (`password=…`). The vault now notes every
+  secret a call opens, and the broker removes it from the answer by exact value.
+- **An agent's Windows command is read as Windows reads it** (finding FR): the deny list matches
+  whatever the capitals, and a command written to run as something else (`sh^utdown`,
+  `powershell -enc`) is refused, deny list or none, as the manual says.
+- **An agent's refused command is an alert** (`command.blocked`), for both tools.
+- What people run is held to the deny list as before.
+
 ## [0.4.2] - 2026-12-18
 
 PAMv2's eighth release: Phases 30 to 35, the last planned, so every phase of the roadmap has

@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -739,7 +739,9 @@ pins every row on both.
   target**: SSH `exec` (the request is vetoed in `pumpRequests`' `onExec`), each
   WinRM line, and each PostgreSQL `Query`/`Parse`. Blocks audit `command.blocked`.
   The decision — deny wins, then the allow-list (`PAM_COMMAND_ALLOW_FILE`) only
-  when one is configured — is `cmdguard.Check`, the one call every path makes.
+  when one is configured — is `cmdguard.Check`, the one call every path makes. An
+  agent's WinRM command passes `guardWinRM` first: `cmdguard.WindowsEvasion`, then
+  the deny list against the command lower-cased.
 
 The live-session **registry** (`session/registry.go`) tracks active sessions for
 `GET /api/sessions` (list) and `DELETE /api/sessions/{id}` (kill), and `KillByActor` serves automated response.
@@ -1180,6 +1182,7 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Command control: `guardWinRM`, for an agent's Windows command (finding FR). |
 | 2026-12-23 | §10: `agentAccount` chooses the account an agent's command runs as (finding FP). |
 | 2026-12-07 | Phase 5, step 5b: `AgentDoor.Admit`. |
 | 2026-12-07 | Phase 5, step 4: §10 describes the agent door; the server's own broker is gone. |
