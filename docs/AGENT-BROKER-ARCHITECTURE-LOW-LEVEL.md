@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
@@ -458,7 +458,7 @@ spelling a person's name has (`auth.CanonicalName`, `Condition.asPerson`), whate
 `ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → kill switch (while the getter installed by `WithKillSwitch` reports engaged, `denied` with `kill switch engaged: <reason>`, chained and fail-closed like every verdict; `Resume` and `WithdrawByToken` answer `failed` without spending the token and the front door records nothing for them, `IsKillSwitchRefusal`; `Decide` chains `approval.refused reason:kill-switch` and returns `ErrKillSwitch`) → arg-size cap → full arguments stored by digest (fail closed; before every gate below, so a call refused by one of them still has its arguments behind its `args_sha256`; a malformed tool name, a kill-switch stop and arguments over the cap are chained with a digest and nothing stored, by design, gap G52) → delegated subset (a delegated identity naming a tool outside its `Tools` is `denied` with `tool not delegated to this agent`, chained, before policy is consulted; `ToolsFor` hides the same tools; since gap G52 this gate comes after the next two, so the refused call's arguments are stored) → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) and the tool's `ArgChecker` → `policy.Evaluate` → capability
 backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
-`context.WithoutCancel` + `WithExecTimeout` (10m; everything recorded after the tool returns runs under `broker.Settled`, 30 s and detached too, gap G50), with an `opened` holder in the context that tools fill through `MarkOpened` as they decrypt → **redaction** (`redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
+`context.WithoutCancel` + `WithExecTimeout` (10m; everything recorded after the tool returns runs under `broker.Settled`, 30 s and detached too, gap G50), with a holder in the context (`vault.WithOpened`) that `vault.Decrypt` fills by itself with whatever it opens, in this program's tools and in the server's, and that tools add to through `MarkOpened` → **redaction** (`redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
 array/object fields dropped and listed under `dropped`) → `tool_call.<status>`. The outcome cache
 keeps status only, never results. Status vocabulary: `executed`,
 `denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls live
@@ -2678,7 +2678,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 12. Configuration fails loud: a garbage boolean, a half-set TLS pair or a missing policy file is a
     startup error.
 13. The credential a tool opened for a call never leaves in that call's result or error message:
-    the tool marks it (`broker.MarkOpened`), the broker scrubs it and every secret-shaped value
+    `vault.Decrypt` notes it (what is derived from it, the tool marks: `broker.MarkOpened`), for the
+    server's tools as for these, and the broker scrubs it and every secret-shaped value
     before the result cap, the executed row counts what was removed (`redactions:`), and the
     built-in patterns cannot be switched off.
 14. While the kill switch is engaged no brokered call runs, no parked call is collected or
@@ -3209,6 +3210,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | The plaintexts a call opens are noted by `vault.Decrypt` (`vault.Opened`), so the server's `ssh_exec` and `winrm_exec` are scrubbed by exact value too (finding FQ); in `pam-server` the Windows checks of `winrm_exec` are the server's `guardWinRM` (FR). Invariant 13. |
 | 2026-12-23 | Phase 36: §2.47, `api/lineage.go` (`GET /api/agents/{id}/lineage`, `GET /api/users/{id}/agents`, `pam___lineage`, `agent.lineage_read`); `ServerDoor.Reach`, which the privilege class of §2.38 reads too; `AuditStore.FindAudit` in every store; `RotatedAt` of a shared account's attachment. No migration. |
 | 2026-12-16 | Phase 29: `store.TargetKindMySQL`, `internal/agents/mysqlexec` (over the server's `internal/mysqlwire`), `Options.MySQL`, `db_query`'s third leg, the kind in `inventory.kindOf`, the handlers and both console screens. |
 | 2026-12-16 | Phase 26: `store/inventory.Over`'s `RotateCredentialSecret` names the agent broker as what started the rotation (`serverstore.WithRotationCause`), for the notices the server's store writes with it; this program's store has no method that reaches a subscription or a notice (`TestTheAgentBrokersRotationIsToldToo`). |

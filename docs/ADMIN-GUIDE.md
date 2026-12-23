@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -6289,10 +6289,10 @@ Enforcement covers every path where a discrete command is visible:
 | Interactive **WinRM** command-loop line | The line is refused; the loop stays usable. |
 | **PostgreSQL** statement | A simple query is refused but the session stays usable; an extended/prepared statement fails closed. |
 | `POST /api/targets/{id}/winrm` | HTTP **403**; the command never reaches the host and the credential is never decrypted. |
-| Agent broker `ssh_exec` / `winrm_exec` | The tool call fails with the policy refusal, before any dial or decrypt. |
+| Agent broker `ssh_exec` / `winrm_exec` | The tool call fails with the policy refusal, before any dial or decrypt, and raises a `command.blocked` alert. An agent's Windows command is also matched in lower case, and refused when it is written to run as something else (`sh^utdown`, `powershell -enc`; the [manual](AGENT-BROKER-MANUAL.md), §6.16). |
 
 The last two matter because the guard is one shared policy: an AI agent calling a
-brokered tool is held to exactly the patterns you wrote for your operators. Every
+brokered tool is held to at least the patterns you wrote for your operators. Every
 refusal — whichever path — is audited `command.blocked` with the matched pattern.
 
 **Allow-listing.** Point `PAM_COMMAND_ALLOW_FILE` at a second file,
@@ -7540,6 +7540,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | *Command control*: an agent's Windows command is matched whatever its capitals and refused when it hides what runs, and an agent's refused command is an alert (finding FR). |
 | 2026-12-23 | PAMv2's Phase 36: *The agents a person answers for*, option 10 on *Work with Users*. |
 | 2026-12-17 | PAMv2's Phase 35: *Removing a standing key (four eyes)*, under *Standing SSH keys*: with `PAM_SSH_KEY_REMOVAL`, one administrator asks, a second approves, and PAMv2 removes exactly that key's lines from the file the scan read, on record first; a key PAMv2 manages is rotated, not removed; console menu 52. |
 | 2026-12-17 | PAMv2's Phase 34: *An account per session* under *Database targets (MySQL)*: a `db_zsp` credential with a `template` on a `mysql` target, the provisioner, the template rule, the record (`mysql_accounts`), the sweep, and the `db.account.*` rows; the rotation on MariaDB; MariaDB 11.4 in CI. |
