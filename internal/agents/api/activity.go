@@ -64,6 +64,9 @@ func (s *Server) activityRoutes() {
 
 // agentActivity is one agent's line of the map, with what it may reach.
 type agentActivity struct {
+	// ID is the agent's, for its lineage; 0 for one the registry no longer
+	// holds.
+	ID int64 `json:"id,omitempty"`
 	activity.Agent
 	// Privilege is the class of the most an agent may reach; MayCall the
 	// tools policy could ever allow it; Unused those it did not call in the
@@ -183,7 +186,7 @@ func (s *Server) activityOf(k *store.AgentKey, m *activity.Map, r *reach) agentA
 	if i := slices.IndexFunc(m.Agents, func(a activity.Agent) bool { return a.Agent == k.Name }); i >= 0 {
 		a = m.Agents[i]
 	}
-	v := agentActivity{Agent: a, Privilege: PrivilegeLow, MayCall: []string{}, Unused: []string{}, Owner: k.Owner}
+	v := agentActivity{ID: k.ID, Agent: a, Privilege: PrivilegeLow, MayCall: []string{}, Unused: []string{}, Owner: k.Owner}
 	if k.RetiredAt != nil {
 		return v
 	}

@@ -133,3 +133,68 @@ process.on('exit', () => console.log(JSON.stringify({ key: store['pam.key'], rep
 		t.Fatalf("the handed key: kept %q, address left %q, signed on with %v", got.Key, got.Replaced, got.Asked)
 	}
 }
+
+// TestTheLineageIsTextOnThePage (PAMv2's Phase 36): the lineage screen shows
+// names, purposes, subjects and evidence that other people and an identity
+// provider wrote. Every one of them is drawn as text: with markup in each
+// string of the answer, none reaches the page. The answer is given every part,
+// so no part of the screen goes undrawn.
+func TestTheLineageIsTextOnThePage(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	tag := []byte("<script nonce=\"__CSP_NONCE__\">")
+	start, end := bytes.Index(indexHTML, tag), bytes.LastIndex(indexHTML, []byte("</script>"))
+	if start < 0 || end < start {
+		t.Fatal("inline script not found")
+	}
+	prelude := `
+const absorb = new Proxy(function () {}, { get: (_, p) => p === Symbol.toPrimitive ? () => '' : p === 'then' ? undefined : absorb, set: () => true, apply: () => absorb, construct: () => absorb });
+const def = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+def('document', absorb); def('window', absorb); def('navigator', absorb);
+def('sessionStorage', { getItem: () => null, setItem() {}, removeItem() {} }); def('localStorage', sessionStorage);
+def('location', { hash: '', pathname: '/', search: '' }); def('history', { replaceState() {} });
+def('fetch', () => new Promise(() => {}));
+`
+	draw := `
+let n = 0;
+const x = () => '<img id=x' + (++n) + ' src=x>"\'&';
+const t = '2026-12-23T10:00:00Z';
+const reach = (via, use, more) => ({ id: 1, name: x(), kind: x(), via, subject_type: x(), subject: x(), safe: x(), grants: [{ id: 1, expires_at: t, namespaces: [x()] }, { id: 2 }], credentials: [{ id: 1, account: x(), kind: x(), created_at: t, rotated_at: t, use }], tools: [{ name: x() }], calls: 1, handed_on_calls: 1, ...more });
+S.data = { id: 1, l: {
+  since: t, until: t,
+  agent: { id: 1, name: x(), purpose: x(), kind: x(), environment: x(), status: x(), sign_in: 'token', issuer: x(), subject: x(), actor_issuer: x(), service_account: { namespace: x(), name: x(), discovered: true, workloads: x() }, expires_at: t },
+  owner: { name: x(), accountable: false, created_at: t, created_by: x(), first_owner: x(), changes: [{ at: t, by: x(), from: x(), to: x() }] },
+  on_behalf_of: { people: [{ user: x(), accounts: [x()], calls: 1, last: t }], delegations: [{ id: 1, role: x(), actor_chain: x(), tools: [x()], user: x(), accounts: [x()], issued_at: t, status: x(), ended_at: t, ended_by: x() }] },
+  reach: [reach('grant', 'used', { served: true }), reach('safe', 'unused', { stopped_at: t }), reach('label', x())],
+  grants_not_admitting: [{ target: x(), why: x(), grant: { id: 1 } }],
+  activity: { calls: 1, privilege: x(), may_call: [x()], uses: [{ tool: x(), target: x(), user: x(), rule: x(), outcome: x(), calls: 1, last: t }] },
+  unused: [{ what: x(), id: 1, target: x(), evidence: x() }],
+  risk: { level: x(), score: 1, signals: [{ name: x(), count: 1 }] },
+  findings: [{ kind: x(), subject: x(), evidence: x(), suggest: x() }],
+  not_on_record: [x()] } };
+const page = screens.lineage.render.call(screens.lineage);
+const shown = new Set(Array.from(page.matchAll(/&lt;img id=x(\d+) /g), m => +m[1]));
+console.log(JSON.stringify({ given: n, raw: (page.match(/<img/g) || []).length, missing: Array.from({ length: n }, (_, i) => i + 1).filter(i => !shown.has(i)).length }));
+process.exit(0);
+`
+	path := filepath.Join(t.TempDir(), "lineage.js")
+	src := append([]byte(prelude), indexHTML[start+len(tag):end]...)
+	if err := os.WriteFile(path, append(src, draw...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the lineage screen did not draw: %v\n%s", err, out)
+	}
+	var got struct{ Given, Raw, Missing int }
+	if err := json.Unmarshal(bytes.TrimSpace(out), &got); err != nil {
+		t.Fatalf("no report: %v\n%s", err, out)
+	}
+	// Two of the three safe names belong to rows a safe did not admit, and are
+	// not shown.
+	if got.Given < 40 || got.Raw != 0 || got.Missing != 2 {
+		t.Fatalf("%d strings given, %d reached the page as markup, %d were not shown", got.Given, got.Raw, got.Missing)
+	}
+}

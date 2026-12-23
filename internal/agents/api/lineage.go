@@ -769,7 +769,7 @@ func (s *Server) lineageReach(ctx context.Context, l *Lineage, k *store.AgentKey
 		default:
 			evidence := func(made time.Time) string {
 				if !v.Served {
-					return "no agent tool opens a " + v.Kind + " target"
+					return "no agent tool opens a target of kind " + v.Kind
 				}
 				return "no call reached the target " + period(made)
 			}
