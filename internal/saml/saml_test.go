@@ -453,9 +453,9 @@ func TestSignatureWrappingClassic(t *testing.T) {
 // become the authenticated subject. On v0.5.1 the Subject, Conditions and
 // SubjectConfirmationData cases panic and the NameID is spoofed; the Issuer
 // case never was vulnerable (the advisory's wording; Issuer is a value field)
-// but is the precondition it names, so it stays. The vulnerability database
-// lists no fixed version yet, so govulncheck still reports the advisory; this
-// test is why CI accepts it (.github/govulncheck-accepted.txt, Phase 287).
+// but is the precondition it names, so it stays. While the vulnerability database
+// listed no fixed version, this test was why CI accepted the advisory (Phase
+// 287); govulncheck no longer reports it, and the test keeps the fix in place.
 func TestAdvisoryGO20266909(t *testing.T) {
 	remove := func(path string) func(*etree.Element) {
 		return func(a *etree.Element) {
