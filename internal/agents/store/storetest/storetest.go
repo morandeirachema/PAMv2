@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -353,6 +354,43 @@ func testAudit(t *testing.T, st store.Store) {
 	if len(all) != 6 {
 		t.Fatal("default page")
 	}
+
+	// FindAudit (PAMv2's Phase 36): one action's rows, newest first, by
+	// actor, by time and by what the detail holds; no fragment is a pattern.
+	for _, d := range []string{"agent:bot id:7 from:alice to:bob", "agent:bot-2 id:8 from:alice to:bob", "agent:bot id:7 from:bob to:carol"} {
+		must(t, st.AppendAudit(ctx, &store.AuditEvent{Actor: "admin", Action: "agent.owner_changed", Detail: d}))
+	}
+	must(t, st.AppendAudit(ctx, &store.AuditEvent{Actor: "dana", Action: "agent.owner_changed", Detail: "agent:bot id:7 from:carol to:dana"}))
+	epoch := time.Now().Add(-time.Hour)
+	find := func(what string, q store.ChainQuery, want ...string) {
+		t.Helper()
+		if q.Action == "" {
+			q.Action = "agent.owner_changed"
+		}
+		if q.Since.IsZero() {
+			q.Since = epoch
+		}
+		rows, err := st.FindAudit(ctx, q)
+		must(t, err)
+		got := []string{}
+		for _, r := range rows {
+			if r.ID == 0 || r.TS.IsZero() || r.Actor == "" || r.Action != q.Action {
+				t.Fatalf("%s: a row without its fields: %+v", what, r)
+			}
+			got = append(got, r.Detail[strings.LastIndex(r.Detail, "to:")+3:])
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("FindAudit, %s: %v, want %v", what, got, want)
+		}
+	}
+	find("one agent's, newest first", store.ChainQuery{Contains: []string{"agent:bot ", "id:7 "}}, "dana", "carol", "bob")
+	find("one actor's", store.ChainQuery{Actor: "dana"}, "dana")
+	find("bounded", store.ChainQuery{Limit: 2}, "dana", "carol")
+	find("nothing so recent", store.ChainQuery{Since: time.Now().Add(time.Hour)})
+	find("before a moment", store.ChainQuery{Before: epoch})
+	find("a fragment is not a pattern", store.ChainQuery{Contains: []string{"agent:bot%"}})
+	find("another action", store.ChainQuery{Action: "agent.create"})
+	find("a primary row has no run", store.ChainQuery{SessionID: "run-1"})
 }
 
 func testChain(t *testing.T, st store.Store) {
