@@ -178,7 +178,8 @@ func (s *Server) FailedAuths() int {
 
 // Start listens on 127.0.0.1 and accepts only user/password. A command whose
 // text begins with "exit " ends with that exit status; "big" prints 1 MiB;
-// "showpw" prints the account's own password, as a careless script would.
+// "showpw" prints the account's own password, as a careless script would, and
+// "showpw bare" prints it with nothing beside it that says it is one.
 //
 // The account's password is the one it was started with until the password
 // command (SetPasswordCommand, default "chpasswd") changes it (Phase 36).
@@ -329,6 +330,8 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 					for i := 0; i < 1024; i++ {
 						_, _ = ch.Write(make([]byte, 1024))
 					}
+				case p.Command == "showpw bare":
+					_, _ = fmt.Fprintf(ch, "it is %s today\n", s.Password())
 				case p.Command == "showpw":
 					_, _ = fmt.Fprintf(ch, "password=%s\n", s.Password())
 				case len(p.Command) > 5 && p.Command[:5] == "exit ":
