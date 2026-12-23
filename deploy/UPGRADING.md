@@ -832,6 +832,19 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.2: an agent's command runs as the account it names
+
+- **`ssh_exec` and `winrm_exec` run as the account in `username`, or refuse the call.** Until now
+  they ran as the target's first account the agent's grants cover, whatever the call named. An
+  agent that named another account starts running as that one.
+- **An agent that names none, on a target where its grants cover several accounts, is refused**
+  (`target has several credentials; name one with the username argument`). Before upgrading, look
+  for targets with several credentials that agents reach, and either have the agent send
+  `username` (`list_credentials` names them) or scope its grant to one credential.
+- **Commands that ran before are on record as what they were**: the trail's `ssh.exec` (`user:`)
+  and `winrm.run` (`cred_user:`) name the account that was really used, so compare them with the
+  `username` in the call's `args:` to find any that ran as another.
+
 ## Phase 35: a standing key removed on a finding
 
 - **Nothing is removed until you set `PAM_SSH_KEY_REMOVAL=true`**, and then only a key one

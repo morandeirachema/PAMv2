@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
@@ -258,10 +258,16 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-201 findings, one line each, grouped by the review that found them. Each was closed with a
+202 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
+
+**Found while Phase 36 was written (2026-12-23)**
+
+| # | Finding | Outcome |
+|---|---|---|
+| FP | In `pam-server`, `ssh_exec` and `winrm_exec` ignored the `username` a call named and ran as the target's first account the agent's grants cover: a policy rule on `args.username`, or a person approving the call, agreed to one account and the command ran as another. From v0.1.1 to v0.4.2 | fixed (`agentAccount`: the account named or a refusal, and a refusal where several are there and none is named; `TestAnAgentsCommandRunsAsTheAccountItNames`, `TestAnAgentsSSHCommandRunsAsTheAccountItNames`) |
 
 **The review of Phases 23 to 29 (2026-12-16)**
 
@@ -610,6 +616,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | FP, found while Phase 36 was written, fixed: an agent's command runs as the account it names. |
 | 2026-12-17 | The four findings the review left open, fixed: FK, FL, FM, FO. No finding is open. |
 | 2026-12-16 | The review of Phases 23 to 29: thirty findings fixed (EG to FJ), four open and low (FK, FL, FM, FO), one a choice (FN). |
 | 2026-12-16 | Deferred capabilities: MySQL sessions shipped (PAMv2's Phase 29); Oracle stays deferred. No finding opened. |
