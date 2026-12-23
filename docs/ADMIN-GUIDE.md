@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -3297,6 +3297,22 @@ connects to targets is changed in the server's console, because there a group is
 - **What had already left is not recalled.** A secret they checked out stays out until its
   check-in or its expiry, when it rotates; a secret they revealed was seen; a certificate
   already signed lives to its own expiry unless you revoke it.
+
+#### The agents a person answers for
+
+(PAMv2's Phase 36, with the agent broker on.) Before a person leaves, or when one of their keys
+is in doubt: which AI agents do they answer for, and which acted in their name?
+
+```bash
+# console: Work with Users, option 10=Their agents (whoever may read the audit trail)
+curl -H "X-API-Key: $KEY" "http://localhost:8080/agents/api/users/7/agents?since=2026-12-01T00:00:00Z"
+```
+
+It answers the agents they own, with each one's state, calls and expiry, and the agents that
+acted for them in the period, with the delegations those calls went through. It says whether the
+person can act now: an agent whose owner cannot is refused at the door. The read is recorded as
+`agent.lineage_read`. One agent's whole lineage is in the agent broker's
+[manual, §6.19](AGENT-BROKER-MANUAL.md#619-one-agent-read-whole-its-lineage).
 
 #### CIDR/network source-address allowlist
 
@@ -7524,6 +7540,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | PAMv2's Phase 36: *The agents a person answers for*, option 10 on *Work with Users*. |
 | 2026-12-17 | PAMv2's Phase 35: *Removing a standing key (four eyes)*, under *Standing SSH keys*: with `PAM_SSH_KEY_REMOVAL`, one administrator asks, a second approves, and PAMv2 removes exactly that key's lines from the file the scan read, on record first; a key PAMv2 manages is rotated, not removed; console menu 52. |
 | 2026-12-17 | PAMv2's Phase 34: *An account per session* under *Database targets (MySQL)*: a `db_zsp` credential with a `template` on a `mysql` target, the provisioner, the template rule, the record (`mysql_accounts`), the sweep, and the `db.account.*` rows; the rotation on MariaDB; MariaDB 11.4 in CI. |
 | 2026-12-17 | PAMv2's Phase 33, its review: the worker checks the person behind every membership on every pass and the account at every reading, whichever door cut them off; an addition is written on its request before the directory is asked, so a lost reply still ends through a removal; a removal finds the account again and takes out both DNs; a held account the group does not list is said and stays held; a requester may end their own request for a group early. |

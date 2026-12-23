@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 ## The core stance
 
@@ -76,7 +76,7 @@ Agency moved to third, and System Prompt Leakage gave way to Hidden Context Expo
 | # | Risk | Control |
 |---|---|---|
 | **MCP01** | Token mismanagement and secret exposure | The vault with AAD; secrets never serialized; the agent's own credential never forwarded upstream; per-call certificates, roles, logins and tokens; results scrubbed |
-| **MCP02** | Privilege escalation via scope creep | Reviews; the activity map, `rule_unmatched`, `tool_unused` and the least policy; a scope an upstream says is lacking recorded for a step-up the human consents to; the scopes a step-up adds named on its rows, asked and granted |
+| **MCP02** | Privilege escalation via scope creep | Reviews; the activity map, `rule_unmatched`, `tool_unused` and the least policy; the lineage, which names each grant and credential an agent was given and did not use; a scope an upstream says is lacking recorded for a step-up the human consents to; the scopes a step-up adds named on its rows, asked and granted |
 | **MCP03** | Tool poisoning | Pinning and drift refusal; a call held to its tool's version |
 | **MCP04** | Software supply chain and dependency tampering | `govulncheck` in CI; upstream tools only as pinned; registries and server cards never trusted at call time |
 | **MCP05** | Command injection and execution | The deny list and `WindowsEvasion`; the server's own parse of SQL; the Kubernetes table; the HTTP allow lists |
@@ -278,6 +278,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | PAMv2's Phase 36: MCP02 names the lineage, which says what an agent was given and did not use. |
 | 2026-12-17 | PAMv2's Phase 31: people's exec sessions in pods; the row *Cluster escape through a Kubernetes tool* says no agent reaches them. |
 | 2026-12-15 | PAMv2's Phase 23: a provider's SCIM key can say who is in an approver group; the row *An approver made by a provisioning key*. |
 | 2026-12-13 | PAMv2's Phase 21: no tool opens a raw tunnel; the agents' inventory never holds a `tcp` target. |

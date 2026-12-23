@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-16 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
@@ -729,8 +729,10 @@ minute per replica through `adminRateMemo`), unknown tool, capability, `checkAdm
 argument declared, the declared type), then `run`; a result over `adminMCPResultCap` (256 KiB)
 is an error, never a cut. Every call writes `admin_mcp.tool_call` under the human with
 `tool:`, `client:` (the declared client, clipped as for agents), `status:` and `reason:`.
-A twelfth entry is `pam___get_result {session, call}` (`read_audit`), which calls
-`readCallResult` (§2.20) like the REST route, so it writes the same `run.result_read` row.
+`pam___get_result {session, call}` (`read_audit`) calls
+`readCallResult` (§2.20) like the REST route, so it writes the same `run.result_read` row, and
+`pam___lineage {agent, since?, until?}` calls `readLineage` (§2.47), which writes
+`agent.lineage_read`.
 
 ### 2.19 Delegation chains (`api/delegation.go`) ✅
 
@@ -1921,11 +1923,13 @@ each:
 - `MayCall`: `Broker.ToolsFor` of an identity built from the key, with its registry context and
   `KindOf`;
 - `Unused`: those not called in the period;
-- `Privilege`, from `reachOf`, the live grants by agent and target name:
-  - `highest`: `delegate`, `request_access`, or with a grant `ssh_exec`, `winrm_exec`,
+- `Privilege`, from `reachOf`, the targets each agent may reach, read once for all of them: the
+  server's answer (`ServerDoor.Reach`, §2.47), or the live grants that name it where there is no
+  server's door (tests):
+  - `highest`: `delegate`, `request_access`, or with a target of its kind `ssh_exec`, `winrm_exec`,
     `k8s_rollout_restart`;
-  - `high`: with a grant, `db_query`, `http_call`, `k8s_get`, `k8s_logs`;
-  - `undetermined`: an upstream tool whose upstream it holds a grant on;
+  - `high`: with a target of its kind, `db_query`, `http_call`, `k8s_get`, `k8s_logs`;
+  - `undetermined`: an upstream tool whose upstream it may reach;
   - `low`: the rest.
 
 `GET /api/activity` (`read_audit`) and `pam___activity`; `?since`/`?until` RFC 3339, the review
@@ -2426,6 +2430,37 @@ when no token file is set.
 
 No migration (`0052` unused), no route.
 
+### 2.47 An agent's lineage (`api/lineage.go`) ✅
+
+PAMv2's Phase 36: one agent read whole, computed on each read and never stored, each part by the
+function its own screen reads it with. `GET /api/agents/{id}/lineage` and `pam___lineage` share
+`readLineage`, which writes `agent.lineage_read` through `mustAudit` before it answers;
+`GET /api/users/{id}/agents` (`personAgents`) is the person's side. All three need `read_audit`.
+
+- **The period's rows are read once** (`periodRows`, split from `activityMap`) and folded twice:
+  into the activity map, and into what the agent did on each target (`usesOf`: its calls that
+  ran or failed, and the ones it handed on, whose chain goes through it).
+- **Who and owner** come from the row and the trail (`agentRows` over `FindAudit`, which filters
+  a store's rows by actions and words, on both sides of the join; the id tells an agent from one
+  deleted before it with the same name).
+- **On whose behalf.** `lineageDelegations` takes the live delegations and those issued or ended
+  in the period, the ended ones rebuilt from their `delegation.*` rows. The state is
+  `agentid.ResolveDelegation`'s, the one the door applies, so a delegation under a revoked one is
+  not `live`; `held` is one whose chain holds an agent that cannot act.
+- **Reach** is the server's: `ServerDoor.Reach(agents)` answers, for each agent, every target it
+  may use and what admits it (`auth.Reach`), from one read of the estate.
+  `TestTheDoorsReachIsItsAnswer` holds it to `Reaches`, target for target. Pins, credentials
+  (`usableCredentials`) and grants are added per target.
+- **What opened what.** The server's own rows of the calls it ran (`ssh.exec` `user:`,
+  `credential.use` `credential:`) are read by `readServerUses`, and `credentialUse` says `used`,
+  `unused` or `not_said`: `unused` only when every call that could have opened the credential is
+  accounted for by another. `api.TestWhatTheRecordSaysOfACredential` is the table.
+- **Bounds.** The activity map's (413 beyond), and `lineageRows` (2000) of any one kind; a part
+  that reaches it is named in `not_on_record`. A part that cannot be read fails the whole read.
+
+`inventory.ListCredentials` fills `RotatedAt` of a credential a shared account attaches from the
+account, whose rotation it is, so `credential_old` judges it by that date too.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard`: an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2544,6 +2579,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `credential.create` / `credential.delete` | never carries the secret; an `oauth_client` that authenticates with a key says `auth:private_key_jwt issuer:`; a human ending their own login is the actor of its `credential.delete`, which ends `via:me`; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint); an mssql target's adds `read_as:` (the read-only user) |
 | `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | agent key lifecycle; an agent registered to prove possession says `dpop:required jkt:<thumbprint>`, or `dpop:required key:token` when the key is its token's; a bound agent's `agent.create` says `identity:jwt issuer:` and `subject:` or `client:`, and `actor_issuer:` when the agent is named at another issuer; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted, and under `system` with `agent:`, `id:`, `owner:`, `idle_days:`, `last_used:`, `reason:idle` when the idle sweep disabled it (alerted); `agent.create` carries `kind:` `environment:` (`-` when unset), and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded), or a change of the agent's proof binding (`dpop:required jkt:`, `dpop:required key:token`, `dpop:off`), written through `mustAudit`; accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
+| `agent.lineage_read` | actor is the human who read an agent's lineage (`agent:` `id:`; REST or `pam___lineage`) or the agents of a person (`person:"…"` `id:`), with `since:` and `until:`; written before the answer (503 when the trail is down) |
 | `grant.create` / `grant.delete` | agent ↔ target; both carry `target:` `agent:`; `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` |
 | `grant.jit_issued` / `grant.released` | under the agent: `target:` `agent:` `id:` `minutes:` `expires_at:` `granted_by:"…"` `justification:"…"` / `target:` `agent:` |
 | `grant.expired` | actor `system`, written by the minute sweep: `target:` `agent:` `id:` `granted_by:"…"` `expires_at:` |
@@ -3128,6 +3164,11 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
   Fourteen mutation probes.
 - What each agent uses, and the least that would do:
+  - `cmd/pam-server.TestAnAgentsLineage` (PAMv2's Phase 36; `…Postgres` over a database, in CI's
+    `pgstore` job): pam-server started as it ships, an agent granted, calling for itself and for
+    a person who delegated to it, and every part of its lineage held to the screen it comes from;
+    `api.TestLineageOfDelegationsThatEnded`, `api.TestLineageSaysWhatIsNotOnRecord`,
+    `web.TestTheLineageIsTextOnThePage`, and on real software `agent-lineage.sh`;
   - `api.TestActivityMap`: each call once, by target, tool, rule and outcome, as the chain
     holds them; privilege by reach; unused tools; `pam___activity`; bad periods.
   - `TestLeastPolicy`: rehearsed on its own record, nothing changes; never-done calls refused;
@@ -3166,6 +3207,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Phase 36: §2.47, `api/lineage.go` (`GET /api/agents/{id}/lineage`, `GET /api/users/{id}/agents`, `pam___lineage`, `agent.lineage_read`); `ServerDoor.Reach`, which the privilege class of §2.38 reads too; `AuditStore.FindAudit` in every store; `RotatedAt` of a shared account's attachment. No migration. |
 | 2026-12-16 | Phase 29: `store.TargetKindMySQL`, `internal/agents/mysqlexec` (over the server's `internal/mysqlwire`), `Options.MySQL`, `db_query`'s third leg, the kind in `inventory.kindOf`, the handlers and both console screens. |
 | 2026-12-16 | Phase 26: `store/inventory.Over`'s `RotateCredentialSecret` names the agent broker as what started the rotation (`serverstore.WithRotationCause`), for the notices the server's store writes with it; this program's store has no method that reaches a subscription or a notice (`TestTheAgentBrokersRotationIsToldToo`). |
 | 2026-12-15 | Phase 23: `api/user_groups.go` (`setUserGroups`, `roleNamed`; `createUser` refuses a role's name as a group); `UserStore.UpdateUserGroups` in both stores and the contract suite, a change under the row's lock, which on PostgreSQL takes what it removed from the server's `signin_groups` and `sessions.groups` as the server's own store does; the console's `9=Groups`. A provider's SCIM groups reach `approvers:` through the server's rows; nothing here speaks SCIM. |
