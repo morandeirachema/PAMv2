@@ -197,6 +197,12 @@ rules:
 	if class, agent, _, _, _ := l.find(t, "agents", "reporter"); class != "registered" || agent != "reporter" {
 		t.Fatalf("after register: %s %s", class, agent)
 	}
+	// Its lineage says discovery registered it, and from which workload
+	// (PAMv2's Phase 36).
+	made := h.lineageOf(int(reg.Agent["id"].(float64)), "")
+	if sa := made.Agent.ServiceAccount; sa == nil || !sa.Discovered || sa.Namespace != "agents" || sa.Name != "reporter" || sa.Workloads != "StatefulSet/reporter" || made.Owner.CreatedBy != "admin" {
+		t.Fatalf("a discovered agent's lineage: %+v %+v", made.Agent.ServiceAccount, made.Owner)
+	}
 
 	// Refusals: a service account running nothing labelled; a second binding;
 	// a bad name; an unusable label without an explicit name.
