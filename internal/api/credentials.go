@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
 	"github.com/morandeirachema/pamv2/internal/k8s"
@@ -547,10 +549,41 @@ func (s *Server) guardCommand(ctx context.Context, actor, targetName, path, comm
 		// (Phase 275) has the second word.
 		return s.checkRestriction(ctx, actor, targetName, path, command)
 	}
+	return s.commandBlocked(ctx, actor, targetName, path, pattern, command)
+}
+
+// commandBlocked records a refused command and answers the refusal. An agent's
+// is an alert too: nobody was at the keyboard to see it refused.
+func (s *Server) commandBlocked(ctx context.Context, actor, targetName, path, pattern, command string) error {
 	s.log.Warn("command blocked", "actor", actor, "target", targetName, "path", path, "pattern", pattern)
 	s.auditAs(ctx, actor, "command.blocked",
 		fmt.Sprintf("target:%s path:%s pattern:%s", targetName, path, pattern))
+	if principalFrom(ctx).IsAgent() {
+		s.alerter.Notify(ctx, alert.Event{Type: "command.blocked", Actor: actor, Time: time.Now(),
+			Detail: fmt.Sprintf("agent %s on %s: %s", actor, targetName, auditfmt.Value(command, 160))})
+	}
 	return errCommandBlocked
+}
+
+// guardWinRM is guardCommand for a command a Windows host runs. An agent's is
+// held to more, because nobody types it and a person who approves it, like a
+// pattern, sees only its text: first, whatever makes cmd.exe or PowerShell run
+// something other than what is written (cmdguard.WindowsEvasion) is refused,
+// deny list or none; then the deny list is matched against the command
+// lower-cased too, as Windows reads it. The agent broker's own winrm_exec did
+// both; the server's tool, which runs instead of it in this process, did
+// neither (finding FR).
+func (s *Server) guardWinRM(ctx context.Context, actor, targetName, command string) error {
+	if principalFrom(ctx).IsAgent() {
+		if construct, found := cmdguard.WindowsEvasion(command); found {
+			return fmt.Errorf("%w: %s makes what runs differ from what is written",
+				s.commandBlocked(ctx, actor, targetName, "winrm", "builtin:"+construct, command), construct)
+		}
+		if pattern, blocked := s.cmdGuard.BlockedFold(command); blocked {
+			return s.commandBlocked(ctx, actor, targetName, "winrm", pattern, command)
+		}
+	}
+	return s.guardCommand(ctx, actor, targetName, "winrm", command)
 }
 
 // execWinRM injects target's vaulted credential just-in-time, runs command over
@@ -568,8 +601,9 @@ func (s *Server) execWinRM(ctx context.Context, target *store.Target, cred *stor
 	s.live.Publish(sid, []byte("winrm> "+command+"\r\n"))
 	// Command control, before the credential is decrypted: this is the one
 	// chokepoint the REST WinRM endpoint and the broker's winrm_exec tool share,
-	// so the deny policy covers a human and an agent identically.
-	if err := s.guardCommand(ctx, actor, target.Name, "winrm", command); err != nil {
+	// so the deny policy covers a human and an agent; an agent's command is
+	// read more strictly (guardWinRM).
+	if err := s.guardWinRM(ctx, actor, target.Name, command); err != nil {
 		s.live.Publish(sid, []byte("PAMv2: command blocked by policy\r\n"))
 		// The attempt is evidence: the proxy path tees this refusal into its
 		// .cast, so the REST/broker path writes a transcript too — otherwise a
