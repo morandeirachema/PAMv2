@@ -136,7 +136,8 @@ func (v *Vault) Encrypt(ctx context.Context, plaintext, aad string) (string, err
 // Decrypt reverses Encrypt: it unwraps the data key via the KEK and opens the
 // AES-256-GCM ciphertext bound to aad. Any failure — unknown version, tampered
 // token, wrong aad, or a KEK/unwrap error — returns ErrInvalidToken without
-// distinguishing the cause.
+// distinguishing the cause. What it opens it notes on ctx, for whoever collects
+// it there (Opened).
 func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) {
 	unwrap := v.kek.Unwrap
 	raw, ok := strings.CutPrefix(token, tokenPrefix)
@@ -171,7 +172,9 @@ func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) 
 	if err != nil {
 		return "", ErrInvalidToken
 	}
-	return string(pt), nil
+	plaintext := string(pt)
+	MarkOpened(ctx, plaintext)
+	return plaintext, nil
 }
 
 // unwrapV1 opens a data key the agent broker's own local KEK wrapped:
