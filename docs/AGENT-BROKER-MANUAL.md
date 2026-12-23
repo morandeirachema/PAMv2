@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -253,7 +253,7 @@ what your role permits:
 | Option | Screen | Who |
 |---|---|---|
 | 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin, 9=Disable/Enable with a reason (§10.3); the State column reads `DISABLED` while a target is stopped | everyone reads; admins change; approvers and admins disable and enable |
-| 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
+| 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable, 10=Lineage (§6.19); F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 5=Display, 6=Rotate token, 7=Bind subject, 8=Unbind subject, 9=Groups (§5; §5.1; the list shows what each human *signs in as*); F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display; the *For user* column names the person a call was made for (§6.3.4) | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
@@ -267,7 +267,7 @@ what your role permits:
 | 13 | Posture and Evidence Packs: agents by status, standing against time-bound grants, review coverage, targets by kind; Enter exports and saves an evidence pack for the period typed (§8.3) | auditors, approvers, admins |
 | 14 | Prove Sign-in: sign in at an issuer that declares `signin:` in this browser, and the subject you sign in as is bound to you as proven (§5.2) | every human with a user row, when an issuer declares sign-in |
 | 15 | Work with My Logins: the targets that take each user's own login, with yours on each → 1=Connect (in this browser, for the account you proved), 4=Disconnect (§11.1) | every human with a proven account |
-| 16 | Display Agent Activity: every agent's calls in the review period, its privilege class, the users it served and the tools it may call and did not → 5=Display its uses; F6=Least policy, proposed and rehearsed (§6.18) | auditors, approvers, admins |
+| 16 | Display Agent Activity: every agent's calls in the review period, its privilege class, the users it served and the tools it may call and did not → 5=Display its uses, 10=Lineage: the agent read whole (§6.19); F6=Least policy, proposed and rehearsed (§6.18) | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -2074,7 +2074,10 @@ For each agent (idle ones included) it shows:
   - `undetermined`: it calls an upstream MCP tool, whose effect the agent broker cannot know;
   - `low`: the inventory only.
 
-  A tool that acts on a target counts only when the agent holds a live grant.
+  A tool that acts on a target counts only when the agent may reach one: by a grant that names
+  it, by a grant to the role `agent`, through a safe or by a label rule, as the server decides
+  it. (Until PAMv2's Phase 36 only a grant that names the agent counted, so an agent admitted
+  another way was shown a class too low.)
 
 Each call is counted once, by the last outcome its rows in the period give it. A period is at
 most 366 days and 500,000 chain rows (`413` beyond: ask for a shorter one). It needs
@@ -2136,6 +2139,54 @@ for the OCSF stream (§8.2). They key on `api.operation`, the agent broker's act
 - first use;
 - idle agents;
 - identity provider signals.
+
+### 6.19 One agent, read whole: its lineage
+
+(PAMv2's Phase 36.) What is this agent, who answers for it, for whom did it act, what can it
+touch, what did it do, and what of that does it not need? One request answers all of it:
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/agents/4/lineage"                                  # the review period up to now
+curl -s -H "X-API-Key: $KEY" "$PAM/api/agents/4/lineage?since=2026-12-01T00:00:00Z&until=2026-12-23T00:00:00Z"
+```
+
+It needs `read_audit`, as the activity map and the risk report do. The console has it as option
+10 on *Display Agent Activity* (menu 16) and on *Work with Agents* (menu 2), and your assistant
+as `pam___lineage` (§9.1).
+
+| Part | What it says | The screen it agrees with |
+|---|---|---|
+| `agent` | purpose, kind, environment, state; how it signs in (`key`, and since when; or `token`, with the issuer and subject), DPoP, expiry, last use; the Kubernetes service account its subject names, and whether discovery registered it (§6.3.3) | Work with Agents |
+| `owner` | who answers for it and whether they are accountable now; who created it, for whom, and each change of owner | the audit trail |
+| `on_behalf_of` | the people its calls ran for, with the PAMv2 accounts that are theirs (§5.1); each delegation it received, gave or passed through, and its state | Delegations (§6.11) |
+| `reach` | each target it may reach and why (a grant, a safe, a label rule; to the agent or to its role), until when, in which namespaces; the credentials it is admitted to there, by id, account and kind, with when each was made and last rotated; an upstream's pinned tools; its calls there, and the calls of agents it delegated to | grants (§6.4), the reach review |
+| `grants_not_admitting` | grants that name it and admit it to nothing now, and why | grants |
+| `activity` | its calls, privilege class, what policy could let it call | the activity map (§6.18) |
+| `unused` | the grants, reach and credentials the record shows it did not use: candidates for removal | |
+| `risk`, `findings` | its score and signals, and the open findings that name it | risk (§6.9), reviews (§6.10) |
+| `not_on_record` | what the record cannot say, named rather than left out | |
+
+Who it is and what it may reach are as of now; what it did, for whom and what it left unused are
+the period's. Four things to know when you read it:
+
+- **It removes nothing.** `unused` is evidence for a decision you make: delete the grant (§6.4)
+  or the credential (§6.2) yourself.
+- **Unused is said only when it is certain.** A credential's `use` is `used`, `unused` or
+  `not_said`: the last when the agent used the target and the record does not tell which
+  credential was opened, or when the target was renamed since and its calls are on record under
+  another name (`not_on_record` says so). A call still running counts as a use. A grant that a
+  delegated call needed is used, and so is one last used since the period began.
+- **A delegation's state is what its bearer would get.** `live` is accepted now, `held` is
+  refused because an agent of its chain is disabled, expired or retired, `revoked` and `expired`
+  have ended, its own or one above it.
+- **No secret is in it**, and each read is recorded as `agent.lineage_read` under you. If the
+  trail cannot be written, the lineage is not shown (`503`).
+
+A period is held to the activity map's limits (366 days, 500,000 chain rows, `413` beyond).
+
+**A person's side.** `GET /api/users/{id}/agents` (`read_audit`, the same period) answers the
+agents a person answers for, and those that acted for them with the delegations they went
+through. The server's console has it as option 10, *Their agents*, on *Work with Users*.
 
 ## 7. Policy
 
@@ -2838,6 +2889,7 @@ it is refused and that refusal is recorded too.
 | `pam___posture` | `read_audit` | `GET /api/posture` (§8.3) |
 | `pam___risk {agent?}` | `read_audit` | `GET /api/risk`, `GET /api/agents/{id}/risk` |
 | `pam___activity {since?, until?}` | `read_audit` | `GET /api/activity` |
+| `pam___lineage {agent, since?, until?}` | `read_audit` | `GET /api/agents/{id}/lineage`, the agent by name (§6.19; recorded as `agent.lineage_read`, like REST) |
 | `pam___reviews` | `read_audit` | `GET /api/reviews` |
 
 The agents' `PAM_AGENT_RATE_PER_MIN` applies to you here as well, counted from your own
@@ -3893,6 +3945,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | PAMv2's Phase 36: §6.19, an agent's lineage read in one place, and a person's agents; `pam___lineage` (§9.1); option 10 on menus 2 and 16 (§4.1); the privilege class of §6.18 counts every way the server admits an agent. |
 | 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |
 | 2026-12-13 | PAMv2's Phase 20: the credentials the agents' door opens are in the server's escrow export; this program's own sealed state is not. |
 | 2026-12-13 | PAMv2's Phase 19: an X.509-SVID at the door (`spiffe: {x509: true}`, `proof:mtls`, `caller.proof: mtls`, `caller.identity_kind: x509`), `PAM_CLIENT_CERT_HEADER`; a person's certificate sign-in holds at this console at every request. |

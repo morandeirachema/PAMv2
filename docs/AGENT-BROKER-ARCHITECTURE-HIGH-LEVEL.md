@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 > ⚠️ Educational project — see the note at the top of [AGENT-BROKER.md](AGENT-BROKER.md).
 
@@ -200,6 +200,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Kubernetes discovery** | Off by default. With the agent broker's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ |
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ |
 | **Custody rotation** | Every long-lived key has a rotation path with no mixed state: the master key by an all-or-nothing re-wrap checked at start, the head signer by a signed hand-over every replica follows, and the bootstrap key by stopping to work once an administrator exists | ✅ |
+| **An agent's lineage** | One agent read whole (PAMv2's Phase 36): who it is, who answers for it, for whom it acted, what it may reach and why, what it did, what it was given and did not use, and what is wrong with it. Computed on each read from the store and the record, never stored; it removes nothing, holds no secret, and each read is on the trail |
 | **Evidence packs and posture** | A period of the record leaves as one file: the chain rows with their links, the arguments behind every call, the trail, the signed head and the signer lineage, signed by the head signer and recorded with its digest before it leaves; a verifier outside the agent broker, holding only a key it archived, checks it with no server; periods that meet split the record exactly. The posture report counts agents by status, standing against time-bound grants and review coverage | ✅ |
 | **Delegation chains** | An orchestrator mints a short-lived bearer for a registered sub-agent, narrowed to tools it may call itself; the sub-agent's calls are its own, carry the actor chain and the root owner, reach only targets the whole chain holds, need an approver outside the chain, and stop when anything above them stops | ✅ |
 | **Administration MCP** | A read-only MCP endpoint on the administration listener for humans' own assistants, under the human's own token: `pam___*` tools gated like their REST twins (twelve of them), every call in the trail under the human, the agents' rate per human, nothing that writes; not the broker, so no policy, chain row or parked call | ✅ |
@@ -499,6 +500,7 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | PAMv2's Phase 36: an agent's lineage. |
 | 2026-12-12 | The audit of 2026-12-12: the two listeners are separate since Phase 7, not separable by `PAM_MCP_ADDR`. |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The deployment shapes are the server's, with the agent broker on. |
 | 2026-12-07 | Phase 2: the vault is the server's, with its KEK providers. |

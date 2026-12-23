@@ -653,6 +653,13 @@ jobs:
         # each session's token, and a server without PAM_K8S_EXEC_SESSIONS
         # opens none. kind is installed by the step above.
         run: PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/k8s-exec-session.sh pamv2:ci
+      - name: an agent's lineage, from a real cluster to a real OpenSSH host
+        # PAMv2's Phase 36: a workload the discovery registers on a kind
+        # cluster signs in with the token that cluster issued, calls ssh_exec
+        # for itself and for a person who delegated to it, and one request
+        # names its service account, owner, person, grant, credential, calls
+        # and the grant it never used. kind is installed by a step above.
+        run: PATH="$(go env GOPATH)/bin:$PATH" ./.github/scripts/real-software/agent-lineage.sh pamv2:ci
       - name: the SSH authority's key in a real Vault, and a real OpenSSH that accepts its certificate
         # PAMv2's Phase 27: PAM_SSH_CA_PROVIDER=vault-transit against a Vault
         # dev server, for an ecdsa-p256 key and an ed25519 one.

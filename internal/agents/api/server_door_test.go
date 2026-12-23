@@ -18,6 +18,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	servermem "github.com/morandeirachema/pamv2/internal/store/memstore"
 )
@@ -78,6 +79,21 @@ func (d *fakeDoor) UsableIDs(_ context.Context, _, name string) ([]int64, error)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.admits[name], nil
+}
+
+func (d *fakeDoor) Reach(_ context.Context, agents []string) (map[string][]auth.Reach, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[string][]auth.Reach{}
+	for _, a := range agents {
+		if a != "bot" {
+			continue
+		}
+		for i, name := range d.reaches {
+			out[a] = append(out[a], auth.Reach{Target: serverstore.Target{ID: int64(i + 1), Name: name}, Via: auth.ReachViaGrant, SubjectType: "agent", Subject: a})
+		}
+	}
+	return out, nil
 }
 
 func (d *fakeDoor) Exec(_ context.Context, tool, agent, approvedBy string, args map[string]any) (map[string]any, bool, error) {

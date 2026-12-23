@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 **On this page**
 
@@ -196,7 +196,10 @@ type `agent`, or the role `agent`) as gating a target for a person, and an agent
 what a grant names, whatever `ungated` says (`ReachableTargets` reads it the same way).
 `AgentDoor.Admit` is the door's gates for one target: the target and the credentials the agent
 may use there; `AdmitIDs` is it in plain types for the agent broker, and `UsableIDs` the
-credentials an agent's grants cover, asking and spending nothing (for a listing). Since step 5c
+credentials an agent's grants cover, asking and spending nothing (for a listing).
+`AgentDoor.Reach` (PAMv2's Phase 36) answers `Reaches` for many agents at once, every target and
+what admits the agent to it, from one read of the estate (`auth.LoadReachEstate`), for the agent
+broker's lineage and activity map. Since step 5c
 `AgentInventoryStore` also has `ListAgentGrants` and `DeleteAgentGrant` (an agent's grant only),
 migration `0080` holds one OAuth login per target and person, and `maint.RotateVaultKEK` passes
 over a credential with no secret yet; in `pam-server` the agent broker's inventory is these
@@ -1637,6 +1640,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Phase 36: `AgentDoor.Reach`; the console's *Their agents* (`openUserAgents`, Work with Users, option 10), read from the agent broker under this address; and a fix, the console's start calls `window.history` by name, which a screen's `history` had hidden since v0.3.0, so an OIDC or SAML sign-on reaches the menu again. |
 | 2026-12-17 | Phase 35: `keyscan.ReadCommand`, `ParseRead`, `Lines`, `RemoveCommand`, `ParseRemove`; `store.SSHKeyRemoval` and `SSHKeyRemovalStore` (5), migration `0105` (`ssh_key_removals`); `PAM_SSH_KEY_REMOVAL`; the four routes and `ssh_key.removal_*`, `ssh_key.removing`, `ssh_key.removed`; console menu 52's removals. |
 | 2026-12-17 | Phase 34, the review's findings: `mysql_accounts.addr` and `.tls` (the server an account was made on and how its door verified it; `store.TLSAny|TLSUpstream|TLSSystemRoots|TLSTargetCA`), the sweep signs in there under no weaker verification (`api.sweepTLS`) and says a moved target at once (`mysqlacct.ErrMoved`); MySQL accounts are made `PASSWORD REQUIRE CURRENT`; `mysqlacct.ChangesAccount` refused at the gateway and in `db_query` for an account PAMv2 made. |
 | 2026-12-17 | Phase 34: `internal/mysqlacct` (`Name`, `ValidTemplate`, `ValidHost`, `CheckGrants`, `Admin` — `SeenAs`, `Create`, `Drop` — `Activate`, and `Maker` — `Make`, `Ready`, `Drop`, `Sweep` — over one record and the `db.account.*` vocabulary), `store.MySQLAccountStore` (5 methods; migration `0104`, `mysql_accounts`, no foreign key), `Credential.MakesAccounts`, `store.SecretTypeEphemeralRole`; `proxy.MySQLProxy` makes a `db_zsp` session's account through the provisioner (`makeAccount`, `dialUpstream` with no database until `Ready`) and refuses a session as an administrative login (`admitRequest.refuseCred`); `api.SweepMySQLAccounts` / `RunMySQLAccountSweep` (leader lock `pam_mya`, `openMySQLAdmin` records `credential.use` first) started by main; `db_zsp` fits `mysql`, and `template` on `POST /api/credentials`; `mysqlwire.Client.InitDB` and `MariaDB`; `rotate.MySQLConnector` on MariaDB (`SET PASSWORD = PASSWORD(…)`); the agent broker: `ephemeral_role` on a `mysql` target, `Options.MySQLAccounts` (the server's store in `pam-server`), `mysqlexec.Leg.Ready`, `Refused`, `Config.TLSFor`, and its inventory no longer lists a provisioner; `mysqltest` speaks accounts, roles and MariaDB, and `Live` runs on MariaDB; CI's `mysql` job runs MariaDB 11.4 too. |

@@ -227,6 +227,19 @@ func TestReadersReadAcrossTheJoin(t *testing.T) {
 		t.Fatalf("CountAuditActions across the join: %d %v", n, err)
 	}
 
+	// One action's rows across the join (PAMv2's Phase 36), newest first, and
+	// none of the server's from before it.
+	audited, err := j.st.FindAudit(ctx, store.ChainQuery{Action: "grant.create", Since: time.Now().Add(-time.Hour)})
+	if err != nil || len(audited) != 6 || audited[0].Detail != "after" || audited[1].Detail != "n:4" || audited[5].Detail != "n:0" {
+		t.Fatalf("FindAudit across the join: %+v %v", audited, err)
+	}
+	if audited, err = j.st.FindAudit(ctx, store.ChainQuery{Action: "grant.create", Since: time.Now().Add(-time.Hour), Limit: 2}); err != nil || len(audited) != 2 || audited[1].Detail != "n:4" {
+		t.Fatalf("FindAudit, bounded across the join: %+v %v", audited, err)
+	}
+	if audited, err = j.st.FindAudit(ctx, store.ChainQuery{Action: "target.create", Since: time.Now().Add(-time.Hour)}); err != nil || len(audited) != 0 {
+		t.Fatalf("FindAudit read the server's rows from before the join: %+v %v", audited, err)
+	}
+
 	// The chain forward, in pages of two, and whole.
 	var chain []store.ChainEvent
 	cursor = 0

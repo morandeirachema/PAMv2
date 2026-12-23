@@ -218,6 +218,39 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]store.AuditEvent, e
 	return out, nil
 }
 
+// FindAudit returns the primary rows q finds, newest first: the trail's from
+// the join on, then own's (PAMv2's Phase 36). What the server wrote for an
+// agent's call, ssh.exec among it, is the trail's too, so it is found here.
+func (s *Store) FindAudit(ctx context.Context, q store.ChainQuery) ([]store.AuditEvent, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = store.DefaultChainQueryLimit
+	}
+	out := []store.AuditEvent{}
+	if q.SessionID != "" {
+		return out, nil
+	}
+	rows, err := s.srv.FindChain(ctx, serverstore.ChainQuery{Action: q.Action, Actor: q.Actor,
+		Since: q.Since, Before: q.Before, Contains: q.Contains, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range rows {
+		if e.ID >= s.join.ID {
+			out = append(out, store.AuditEvent{ID: e.ID, TS: e.TS, Actor: e.Actor, Action: e.Action, Detail: e.Detail})
+		}
+	}
+	if len(out) < limit {
+		q.Limit = limit - len(out)
+		own, err := s.Store.FindAudit(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, own...)
+	}
+	return out, nil
+}
+
 // ListAuditAfter reads forward from a cursor: own's rows, then the trail's
 // from the join on.
 func (s *Store) ListAuditAfter(ctx context.Context, after int64, limit int) ([]store.AuditEvent, error) {

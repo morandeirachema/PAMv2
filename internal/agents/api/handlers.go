@@ -1042,7 +1042,7 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	if k.DPoPRequired {
 		identity += " " + dpopDetail(true, k.DPoPJKT)
 	}
-	if err := s.mustAudit(ctx, p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity, extra)); err != nil {
+	if err := s.mustAudit(ctx, p.Name, store.ActionAgentCreate, fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity, extra)); err != nil {
 		_ = s.store.DeleteAgentKey(ctx, k.ID)
 		return nil, "", http.StatusServiceUnavailable, "audit unavailable; agent not created"
 	}
@@ -1135,7 +1135,7 @@ func (s *Server) rotateAgent(w http.ResponseWriter, r *http.Request) {
 	if k.ExpiresAt != nil {
 		detail += " expires:" + k.ExpiresAt.UTC().Format(time.RFC3339)
 	}
-	if err := s.mustAudit(r.Context(), p.Name, "agent.rotate", detail); err != nil {
+	if err := s.mustAudit(r.Context(), p.Name, store.ActionAgentRotate, detail); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the key was rotated but not recorded — rotate again")
 		return
 	}

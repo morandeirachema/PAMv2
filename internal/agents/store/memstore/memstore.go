@@ -620,6 +620,36 @@ func (m *Memstore) ListAudit(_ context.Context, limit int) ([]store.AuditEvent, 
 	return out, nil
 }
 
+// FindAudit returns the primary rows q finds, newest first (PAMv2's Phase 36).
+func (m *Memstore) FindAudit(_ context.Context, q store.ChainQuery) ([]store.AuditEvent, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = store.DefaultChainQueryLimit
+	}
+	out := []store.AuditEvent{}
+	if q.SessionID != "" {
+		return out, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+rows:
+	for i := len(m.audit) - 1; i >= 0 && len(out) < limit; i-- {
+		ev := m.audit[i]
+		switch {
+		case ev.Action != q.Action, q.Actor != "" && ev.Actor != q.Actor,
+			ev.TS.Before(q.Since), !q.Before.IsZero() && !ev.TS.Before(q.Before):
+			continue
+		}
+		for _, part := range q.Contains {
+			if !strings.Contains(ev.Detail, part) {
+				continue rows
+			}
+		}
+		out = append(out, ev)
+	}
+	return out, nil
+}
+
 // --- key material ---
 
 func (m *Memstore) GetKeyMaterial(_ context.Context, name string) (string, error) {

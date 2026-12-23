@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
@@ -86,6 +87,33 @@ func (d *AgentDoor) Reaches(ctx context.Context, agent, name string) (bool, erro
 		return false, err
 	}
 	return auth.CanAccessTargetAt(agentPrincipal(agent), grants, t.SafeID != nil, personal, auth.UngatedDeny, time.Now(), auth.ActionUse), nil
+}
+
+// Reach is Reaches for the whole estate and several agents at once (PAMv2's
+// Phase 36): each agent's targets and the grant, safe or label rule that
+// admits it to each, from one read of the estate, decided as Reaches decides.
+func (d *AgentDoor) Reach(ctx context.Context, agents []string) (map[string][]auth.Reach, error) {
+	var subjects []store.GrantSubject
+	for _, a := range agents {
+		subjects = append(subjects, auth.GrantSubjects(agentPrincipal(a))...)
+	}
+	estate, err := auth.LoadReachEstate(ctx, d.s.store, subjects)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]auth.Reach, len(agents))
+	for _, a := range agents {
+		reaches := []auth.Reach{}
+		for _, rc := range estate.Reach(agentPrincipal(a), auth.UngatedDeny) {
+			// The estate also counts a grant that only lets a secret be taken
+			// out; an agent opens a target by a grant to use it, as Reaches asks.
+			if slices.Contains(rc.Permissions, store.SafePermUse) {
+				reaches = append(reaches, rc)
+			}
+		}
+		out[a] = reaches
+	}
+	return out, nil
 }
 
 // Admission is what the server's gates admit an agent to on one of its

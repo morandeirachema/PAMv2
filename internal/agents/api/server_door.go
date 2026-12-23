@@ -31,6 +31,12 @@ type ServerDoor interface {
 	// grants cover, and nothing more: for list_credentials, which opens none
 	// and spends no access request.
 	UsableIDs(ctx context.Context, agent, name string) ([]int64, error)
+	// Reach answers, for each of the agents, every target the server's grants
+	// let it reach and why (a grant to it or to the role agent, its safe, a
+	// label rule), with the credentials the grants are scoped to: Reaches for
+	// the whole estate, read once for all of them (PAMv2's Phase 36). It is
+	// what the grants admit; it spends nothing and opens nothing.
+	Reach(ctx context.Context, agents []string) (map[string][]auth.Reach, error)
 	// Exec runs the server's agent tool of that name (ssh_exec, winrm_exec)
 	// for the agent, through every gate the server applies to it, with its
 	// supervision and recording. approvedBy is as for AdmitIDs.

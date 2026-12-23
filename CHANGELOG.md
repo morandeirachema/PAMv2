@@ -12,13 +12,36 @@ kept as it was written:
 
 ## [Unreleased]
 
-### Planned: Phase 36 (2026-12-18)
+### Phase 36: an agent's lineage, read in one place (2026-12-23)
 
-`ROADMAP.md` plans an agent's lineage, read in one place: who an agent is and how it signs in,
-who answers for it, for whom it acted, what it may reach (each grant and the credentials it
-admits, never a secret) and what it did, with what it was granted and never used, at every door
-that reads agents. From Tier 17 of the comparison (Palo Alto Networks buying Clutch Security),
-to be proven in CI with an agent signing in with a token from a real Kubernetes cluster.
+- **One request says what an agent is**: how it signs in, who answers for it and who did before,
+  the people it acted for and the delegations between, each target it may reach and why, the
+  credentials it is admitted to there, what it did, its risk and the findings that name it.
+  `GET /api/agents/{id}/lineage`, option 10 on the agent broker console's *Work with Agents* and
+  *Display Agent Activity*, and `pam___lineage` for an assistant.
+- **What it was given and did not use** is named as a candidate for removal, only when the
+  record settles it, and never removed.
+- **A person's side**: the agents they answer for and those that acted for them,
+  `GET /api/users/{id}/agents` and option 10 on the server console's *Work with Users*.
+- Computed on each read and never stored; no secret is in it; each read is on the trail as
+  `agent.lineage_read`. For whoever may read the trail; no agent reads one.
+- **Proven on real software** in CI: an agent signed in with a token a Kubernetes cluster issued,
+  on a real OpenSSH host.
+
+### Changed
+
+- **The activity map's privilege class** counts every way the server admits an agent to a target
+  (a grant to its role, a safe, a label rule), not only the grants that name it. An agent
+  admitted another way may show a higher class than before.
+- **A credential a shared account attaches** says when that account was rotated, so an access
+  review no longer calls it old by the day it was attached.
+
+### Fixed
+
+- **A single sign-on reaches the server's console again.** From v0.3.0 to v0.4.2 the page stopped
+  at its first lines when OIDC or SAML sent a person back to it: it stayed blank, with the
+  session's token left in the address. Signing in with a password, a key or a certificate, and
+  the agent broker's console, were not affected.
 
 ### Fixed: an agent's command runs as the account it names (2026-12-23)
 

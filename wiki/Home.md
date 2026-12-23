@@ -53,7 +53,7 @@ ever holds the credential, so a stolen laptop or a hijacked agent has nothing to
 
 ## Where PAMv2 stands
 
-PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 35 of 36 has shipped**: both live in one repository, one Go module and one CI, under one
+PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 36 of 36 has shipped**: both live in one repository, one Go module and one CI, under one
 name; one tag releases both, both seal their secrets with one vault, both can run on one
 database with one migration history, and both know the same people, signed in once; `pam-server`
 runs the agent broker in its process, where the agent broker's targets, credentials and grants are
@@ -75,9 +75,10 @@ key in an HSM or in Vault, Phase 28 finds the SSH keys standing on targets, Phas
 brokers MySQL sessions, Phase 30 web sessions to self-hosted consoles, Phase 31 shells in
 Kubernetes pods, Phase 32 keeps the evidence in a bucket nobody can delete from early, Phase
 33 puts a person in a directory group for an approved window only, Phase 34 makes a MySQL or
-MariaDB account for each session and drops it after, and Phase 35 removes a standing key a scan
-found once a second administrator approves. The [roadmap](Roadmap-and-Status) says how it got
-here, and what is planned next: Phase 36, an agent's lineage read in one place.
+MariaDB account for each session and drops it after, Phase 35 removes a standing key a scan
+found once a second administrator approves, and Phase 36 reads an agent's lineage in one place:
+who it is, who answers for it, for whom it acted, what it may reach and what it did. The
+[roadmap](Roadmap-and-Status) says how it got here; every planned phase has shipped.
 
 | | Version | Published image |
 |---|---|---|

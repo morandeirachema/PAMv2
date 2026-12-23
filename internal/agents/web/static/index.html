@@ -39,6 +39,7 @@
   td, th { text-align: left; padding: 1px 8px 1px 0; font-weight: normal; white-space: nowrap; vertical-align: top; }
   th { color: var(--fg-white); }
   td.detail { white-space: normal; word-break: break-word; }
+  .nw { white-space: nowrap; }
   tr.sel td { background: var(--focus-bg); }
   input, select, textarea {
     font: inherit; color: var(--fg); background: var(--input-bg);
@@ -328,7 +329,7 @@ ${rows}
       const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td>${esc((a.issuer ? 'jwt' : 'key') + (a.dpop_required ? '+dpop' : ''))}</td><td>${esc(a.kind || '—')}</td><td>${esc(a.environment || '—')}</td><td class="${a.status !== 'active' ? 'red' : ''}">${esc((a.status || 'active').toUpperCase())}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
       return header('Work with Agents') + `
  Type options, press Enter.
-   2=Change owner   3=Kill   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable
+   2=Change owner   3=Kill   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable${can('read_audit') ? '   10=Lineage' : ''}
 <table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>Identity</th><th>Kind</th><th>Env</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
@@ -340,6 +341,7 @@ ${rows}
           case '3': { const reason = prompt(`Kill agent ${a.name}? Its key stops at once on every replica and its parked calls are withdrawn. Reason:`); if (reason === null) return; if (!reason.trim()) return say('Reason required', true); const r = await api('POST', `/api/agents/${a.id}/kill`, { reason }); say(`Agent ${a.name} killed — ${r.parked_withdrawn} parked calls withdrawn`); break; }
           case '4': if (!confirm(`Delete agent ${a.name}? Prefer Disable while investigating.`)) return; await api('DELETE', `/api/agents/${a.id}`); say(`Agent ${a.name} deleted`); break;
           case '5': return go('display', { title: 'Display Agent', obj: a });
+          case '10': return go('lineage', { id: a.id, name: a.name });
           case '6': { if (!confirm(`Rotate the key of ${a.name}? The current key stops working at once.`)) return; const r = await api('POST', `/api/agents/${a.id}/rotate`); S.once = { label: `New key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; break; }
           case '7': { if (!confirm(`Retire agent ${a.name}? This is final: its key dies, its grants and parked calls go, the name is never reused.`)) return; const r = await api('POST', `/api/agents/${a.id}/retire`); say(`Agent ${a.name} retired — ${r.grants_removed} grants removed, ${r.parked_withdrawn} parked calls withdrawn`); break; }
           case '8': await api('POST', `/api/agents/${a.id}/disable`); say(`Agent ${a.name} disabled — its next call is refused`); break;
@@ -537,13 +539,15 @@ ${rows}
       const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.agent)}</td><td class="${cls(r.privilege)}">${esc(r.privilege)}</td><td>${esc(r.calls)}</td><td>${esc(r.calls ? r.last : '—')}</td><td>${esc((r.users || []).join(',') || '—')}</td><td class="detail">${esc((r.unused_tools || []).join(', ') || '—')}</td></tr>`).join('');
       return header('Display Agent Activity') + `
  Type options, press Enter.          <span class="dim">From the record, ${esc((a.since || '').slice(0, 10))} to ${esc((a.until || '').slice(0, 10))}: ${esc(a.calls || 0)} call(s).</span>
-   5=Display
+   5=Display   10=Lineage
 <table><tr><th>Opt</th><th>Agent</th><th>Privilege</th><th>Calls</th><th>Last use</th><th>For users</th><th>May call, did not</th></tr>${rows || '<tr><td colspan="7" class="dim">No agents.</td></tr>'}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Least policy   F12=Cancel') + hint();
     },
     enter() {
-      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const o = opts(); if (!o) return;
       const r = S.data.rows[o.i];
+      if (o.v === '10') return r.id ? go('lineage', { id: r.id, name: r.agent }) : say(`${r.agent} is no longer registered: it has no lineage to read`, true);
+      if (o.v !== '5') return say('Invalid option', true);
       const uses = (r.uses || []).map(u => `${u.tool}${u.target ? ' on ' + u.target : ''}${u.user ? ' for ' + u.user : ''}: ${u.outcome} x${u.calls}${u.rule ? ' (rule ' + u.rule + ')' : ''}`).join('; ') || 'none';
       go('display', { title: `Display Agent Activity - ${r.agent}`, obj: { agent: r.agent, owner: r.owner || '', privilege: r.privilege, calls: r.calls, may_call: (r.may_call || []).join(', '), unused_tools: (r.unused_tools || []).join(', '), uses } });
     },
@@ -864,6 +868,61 @@ ${line('  disabled', p.targets_disabled || 0)}
         say(`Evidence pack ${name} saved — sha256 ${r.headers.get('X-Evidence-SHA256')} is in the audit trail`);
       } catch (e) { say(e.message, true); }
     }
+  },
+
+  // PAMv2's Phase 36: one agent read whole. A list, not a graph, and it only
+  // reads: what the agent did not use is said, and removed elsewhere by hand.
+  lineage: {
+    async load() { try { S.data.l = await api('GET', `/api/agents/${S.data.id}/lineage`); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const l = S.data.l;
+      if (!l) return header('Display Agent Lineage') + `\n   ${S.err ? '' : 'Reading the record...'}\n` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+      const at = t => t ? esc(String(t).slice(0, 16).replace('T', ' ')) : '—';
+      const line = (k, val) => `   ${pad(k, 18)} ${val}\n`;
+      const part = t => `\n <span class="white">${esc(t)}</span>\n`;
+      const table = (heads, rows, none) => rows.length ? `<table><tr>${heads.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td class="detail">${c}</td>`).join('')}</tr>`).join('')}</table>` : `   <span class="dim">${esc(none)}</span>\n`;
+      const people = (user, accounts) => esc(user) + ((accounts || []).length ? ` <span class="dim">(here ${esc(accounts.join(', '))})</span>` : '');
+      const a = l.agent, o = l.owner, act = l.activity, sa = a.service_account;
+      const because = r => r.via === 'safe' ? `safe ${r.safe}` : r.via === 'label' ? 'a label rule' : 'a grant';
+      const mark = { used: '<span class="white">used</span>', unused: '<span class="amber">not used</span>', not_said: '<span class="dim">the record does not say</span>' };
+      const until = r => (r.grants || []).map(g => `<span class="nw">${g.expires_at ? `until ${at(g.expires_at)}` : 'standing'}</span>` + ((g.namespaces || []).length ? ` in ${esc(g.namespaces.join(','))}` : '')).join('<br>') || '—';
+      return header('Display Agent Lineage') + `
+ <span class="dim">What it may reach is as of now; what it did is from ${at(l.since)} to ${at(l.until)}.</span>
+${part('WHO IT IS')}` +
+        line('Agent', `${esc(a.name)} <span class="dim">(id ${esc(a.id)})</span>   <span class="${a.status === 'active' ? '' : 'red'}">${esc(a.status)}</span>`) +
+        line('Purpose', esc(a.purpose || '—') + `   <span class="dim">kind ${esc(a.kind || '—')}, environment ${esc(a.environment || '—')}</span>`) +
+        line('Signs in with', a.sign_in === 'key' ? `an agent key in force since ${at(a.key_since)}` : `a token of ${esc(a.issuer)}<br>${' '.repeat(22)}naming ${esc(a.subject)}${a.actor_issuer ? ` as its actor, at ${esc(a.actor_issuer)}` : ''}`) +
+        (sa ? line('Service account', `${esc(sa.namespace)}/${esc(sa.name)}   <span class="dim">${sa.discovered ? `registered by discovery${sa.workloads ? `, from ${esc(sa.workloads)}` : ''}` : 'bound by hand'}</span>`) : '') +
+        line('Proof of a key', a.dpop_required ? 'required (DPoP)' : 'not required') +
+        line('Expires', `${a.expires_at ? at(a.expires_at) : 'never'}   <span class="dim">last used ${at(a.last_used_at)}</span>`) +
+        part('WHO ANSWERS FOR IT') +
+        line('Owner', `${esc(o.name)}   ${o.accountable ? 'accountable now' : '<span class="red">NOT accountable now: the agent is refused</span>'}`) +
+        line('Created', `${at(o.created_at)}${o.created_by ? ` by ${esc(o.created_by)}, for ${esc(o.first_owner)}` : ''}`) +
+        (o.changes || []).map(c => line('Owner changed', `${at(c.at)} from ${esc(c.from)} to ${esc(c.to)}, by ${esc(c.by)}`)).join('') +
+        part('ON WHOSE BEHALF') +
+        table(['Its calls ran for', 'Calls', 'Last'], (l.on_behalf_of.people || []).map(p => [people(p.user, p.accounts), esc(p.calls), at(p.last)]), 'Its calls ran for no person in the period.') +
+        table(['Delegation', 'Chain', 'Tools', 'For', 'Issued', 'Status'], (l.on_behalf_of.delegations || []).map(d => [`${esc(d.id)} ${esc(d.role.replace('_', ' '))}`, esc(d.actor_chain), esc((d.tools || []).join(', ') || '—'), d.user ? people(d.user, d.accounts) : '—', at(d.issued_at), esc(d.status) + (d.ended_at ? ` ${at(d.ended_at)}` : '') + (d.ended_by ? ` by ${esc(d.ended_by)}` : '')]), 'No delegation names it.') +
+        part('WHAT IT MAY REACH') +
+        table(['Target', 'Kind', 'Admitted by', 'Grant', 'Credentials', 'Calls'], (l.reach || []).map(r => [
+          esc(r.name) + (r.stopped_at ? ' <span class="red">STOPPED</span>' : '') + ((r.tools || []).length ? `<br><span class="dim">${esc(r.tools.map(t => t.name).join(', '))}</span>` : ''),
+          esc(r.kind) + (r.served ? '' : ' <span class="dim">no agent tool</span>'),
+          `${esc(because(r))} <span class="dim">to ${esc(r.subject_type)} ${esc(r.subject)}</span>`, until(r),
+          (r.credentials || []).map(c => `${esc(c.id)} ${esc(c.account || '')} <span class="dim">${esc(c.kind)}, ${c.rotated_at ? `rotated ${at(c.rotated_at)}` : `made ${at(c.created_at)}`}</span> ${mark[c.use] || esc(c.use)}`).join('<br>') || '—',
+          esc(r.calls) + (r.handed_on_calls ? ` <span class="dim">+${esc(r.handed_on_calls)} handed on</span>` : '')]), 'Nothing.') +
+        ((l.grants_not_admitting || []).length ? table(['Grant that admits it to nothing now', 'Why'], l.grants_not_admitting.map(g => [`${esc(g.grant.id)} on ${esc(g.target)}`, esc(g.why)]), '') : '') +
+        line('May call', esc((act.may_call || []).join(', ') || 'nothing')) +
+        part('WHAT IT DID') +
+        line('Calls', `${esc(act.calls)}   <span class="dim">privilege ${esc(act.privilege)}</span>`) +
+        table(['Tool', 'Target', 'For', 'Rule', 'Outcome', 'Calls', 'Last'], (act.uses || []).map(u => [esc(u.tool), esc(u.target || '—'), esc(u.user || '—'), esc(u.rule || '—'), esc(u.outcome), esc(u.calls), at(u.last)]), 'Nothing in the period.') +
+        part('WHAT IT DID NOT USE') +
+        table(['Candidate for removal', 'Target', 'Evidence'], (l.unused || []).map(u => [`${esc(u.what)}${u.id ? ` ${esc(u.id)}` : ''}`, esc(u.target), esc(u.evidence)]), 'It used everything it is admitted to.') +
+        part('WHAT IS WRONG') +
+        line('Risk', `<span class="${l.risk.score ? 'amber' : ''}">${esc(l.risk.level)}, ${esc(l.risk.score)} point(s)</span>   ${esc((l.risk.signals || []).map(x => `${x.name} x${x.count}`).join(', '))}`) +
+        table(['Finding', 'About', 'Evidence', 'Suggestion'], (l.findings || []).map(f => [esc(f.kind), esc(f.subject), esc(f.evidence), esc(f.suggest)]), 'No open finding names it.') +
+        ((l.not_on_record || []).length ? part('NOT ON RECORD') + l.not_on_record.map(n => `   ${esc(n)}\n`).join('') : '') +
+        msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() { back(); }
   },
 
   display: {

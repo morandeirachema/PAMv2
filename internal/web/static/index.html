@@ -445,7 +445,8 @@
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get("pam_token")) { apiKey = h.get("pam_token"); sessionStorage.setItem("pam_api_key", apiKey); ssoMsg = "SINGLE SIGN-ON COMPLETE."; }
     else if (h.get("pam_error")) { ssoMsg = "SSO FAILED: " + h.get("pam_error").toUpperCase(); ssoErr = true; }
-    history.replaceState(null, "", location.pathname + location.search);
+    // window's by name: this script has a history of its own (menu 49's).
+    window.history.replaceState(null, "", location.pathname + location.search);
   }
 
   let screen = apiKey ? "main" : "signon";
@@ -495,7 +496,7 @@
   // Phase 189: the answer to "what can this subject reach?" — the grant model
   // read from the subject's side (menu 31), plus the query that produced it so
   // F5 can re-ask it.
-  let reachAnswer = null, reachSubject = "", reachKind = "user";
+  let userAgents = null, reachAnswer = null, reachSubject = "", reachKind = "user";
   let deps = [], depsCred = null, blastResult = null, auditHead = null, nis2Report = null;
   let nis2Since = "", nis2Until = "";
   let campaigns = [], campView = null, risk = null, riskMin = "", riskWin = "";
@@ -1167,6 +1168,20 @@
     ssoSubjects = [];
     try { ssoSubjects = await api("GET", "/api/sso-subjects"); } catch (e) { say("CPF9999: " + e.message, true); }
     go("ssosubjects");
+  }
+  // The agents a person answers for and those that acted for them (PAMv2's
+  // Phase 36), from the agent broker when it is served under this address.
+  async function openUserAgents(u) {
+    editUser = u || editUser; userAgents = null;
+    const base = String((me && me.agent_broker_url) || "").split("#")[0];
+    if (!base.startsWith("/")) say("CPF9898: THE AGENT BROKER IS AT ANOTHER ADDRESS. OPEN ITS CONSOLE (MENU 43).", true);
+    else try {
+      userAgents = await api("GET", `${base.replace(/\/$/, "")}/api/users/${editUser.id}/agents`);
+      // In memory (the demo) the agent broker keeps people of its own, and
+      // this id is somebody else's there, or nobody's.
+      if (String(userAgents.username).toLowerCase() !== String(editUser.username).toLowerCase()) { userAgents = null; say("CPF9898: THE AGENT BROKER KEEPS PEOPLE OF ITS OWN WITHOUT A DATABASE.", true); }
+    } catch (e) { say("CPF9898: " + e.message, true); }
+    go("useragents");
   }
   // The agent broker's console, signed on as you (menu 43, PAMv2's Phase 4):
   // opened in a tab of its own with your key in the address's fragment, which
@@ -4291,7 +4306,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         back = "main";
         term.innerHTML = `${head("PAMWRKUSR", "Work with Users & Profiles")}
 Type options, press Enter.
-  <span class="cyan">2=Change role   4=Delete${can("read_audit") ? "   5=What can they reach" : ""}   6=Lock   7=Unlock   8=Rotate token   9=Groups</span>
+  <span class="cyan">2=Change role   4=Delete${can("read_audit") ? "   5=What can they reach" : ""}   6=Lock   7=Unlock   8=Rotate token   9=Groups${can("read_audit") && me && me.agent_broker_url ? "   10=Their agents" : ""}</span>
 
 <form id="f-list"><table>
 <tr><th>Opt</th><th>ID</th><th>Username</th><th>Role / profile</th><th>IP</th><th>Lock</th><th>Token</th><th>Created</th></tr>
@@ -4312,6 +4327,7 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Add user   F9=Reconcile directory   F12=Cance
               else if (o === "4") { await api("DELETE", `/api/users/${u.id}`); say(`USER ${String(u.username).toUpperCase()} DELETED.`); }
               else if (o === "6") { editUser = u; return go("userlock"); }
               else if (o === "9") { editUser = u; return go("usergroups"); }
+              else if (o === "10") { return openUserAgents(u); }
               else if (o === "7") { await api("DELETE", `/api/users/${u.id}/lock`); say(`USER ${String(u.username).toUpperCase()} UNLOCKED.`); }
               else if (o === "8") {
                 if (!confirm(`Rotate ${u.username}'s token? The current token stops working now and every session is cut.`)) continue;
@@ -4330,6 +4346,31 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
             await openUsers();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
+      },
+
+      // 10=Their agents (PAMv2's Phase 36): a person's side of the agents'
+      // lineage, read from the agent broker under this same address.
+      useragents() {
+        back = "users";
+        const r = userAgents, u = editUser || {};
+        const n = (list, none) => list.length ? list : `<tr><td colspan="7" class="cyan">${none}</td></tr>`;
+        const day = (t) => (t ? esc(fmtTs(t)) : "-");
+        term.innerHTML = `${head("PAMUSRAGT", "Agents of a Person")}
+${!r ? "" : `<div class="indent">Person  . . . . . . :  <span class="white">${esc(r.username)}</span>   <span class="${r.accountable ? "green" : "red"}">${r.accountable ? "can act: their agents are admitted" : "CANNOT ACT NOW: every agent they answer for is refused"}</span>
+Period  . . . . . . :  ${day(r.since)} to ${day(r.until)}</div>
+<span class="white">Agents they answer for</span>
+<table>
+<tr><th>ID</th><th>Agent</th><th>State</th><th>Purpose</th><th>Calls</th><th>Last used</th><th>Expires</th></tr>
+${n((r.answers_for || []).map((a) => `<tr><td>${esc(a.id)}</td><td class="white">${cell(a.name, 24)}</td><td class="${a.status === "active" ? "" : "red"}">${pad(a.status, 9)}</td><td>${cell(a.purpose || "-", 30)}</td><td>${esc(a.calls)}</td><td>${day(a.last_used_at)}</td><td>${a.expires_at ? day(a.expires_at) : "never"}</td></tr>`).join(""), "(None.)")}
+</table>
+<span class="white">Agents that acted for them</span>
+<table>
+<tr><th>ID</th><th>Agent</th><th>State</th><th>Owner</th><th>Calls for them</th><th>Last</th><th>Delegations</th></tr>
+${n((r.delegated_to || []).map((a) => `<tr><td>${esc(a.id || "-")}</td><td class="white">${cell(a.name, 24)}</td><td class="${a.status === "active" ? "" : "red"}">${pad(a.status || "gone", 9)}</td><td>${cell(a.owner || "-", 18)}</td><td>${esc(a.calls)}</td><td>${day(a.last)}</td><td>${esc((a.delegations || []).map((d) => `${d.id} ${d.status}`).join(", ") || "-")}</td></tr>`).join(""), "(None in the period.)")}
+</table>
+${(r.not_on_record || []).map((x) => `<div class="amber indent">${esc(x)}</div>`).join("")}
+<div class="cyan">An agent's whole lineage is in the agent broker's console (menu 43): Work with Agents, option 10.</div>`}
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
       },
 
       userlock() {
@@ -6110,7 +6151,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, dirgroups: openDirectoryGroups, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, dirgroups: openDirectoryGroups, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), useragents: () => openUserAgents(), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

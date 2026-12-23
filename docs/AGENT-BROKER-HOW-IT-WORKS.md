@@ -6,7 +6,7 @@
 > [low-level](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-12 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -1321,7 +1321,8 @@ the same either way.
 last outcome its rows give it, under its person, target, tool and rule. It lists every live
 agent, with what policy could ever let it call, what it did not call, and a privilege class
 from what it can reach: commands and delegation are `highest`, a bounded tool on a granted
-target `high`, an upstream tool `undetermined`, the inventory `low`.
+target `high`, an upstream tool `undetermined`, the inventory `low`. What it can reach is the
+server's answer: by a grant that names it or its role, through a safe, or by a label rule.
 
 **The least policy** is written from the policy in force, never beside it. Deny rules stay. A
 rule that let calls run is narrowed to the agents and targets it served, and followed by a
@@ -1338,6 +1339,20 @@ finding.
 **Idle agents** are swept hourly: past the notice threshold an agent is recorded and alerted,
 past the disable threshold disabled. A setting per agent, swapped compare-and-swap, makes each
 stretch of idleness act once across replicas, and keeps a human's enable from being overruled.
+
+### 14.4.2 One agent, read whole (`api/lineage.go`)
+
+**An agent's lineage** (PAMv2's Phase 36) joins what six screens show: who the agent is, who
+answers for it, for whom it acted, what it may reach and why, what it did, and what is wrong with
+it. It is computed on every read and never stored, each part by the function its own screen
+uses, so it cannot disagree with them.
+
+**What it was given and did not use** is the part no other screen has. The record says which
+target each call reached, and the server's own rows say which account it opened there; a grant or
+a credential is called unused only when every call is accounted for without it, and `not_said`
+otherwise. Nothing is removed: it is evidence, and a person decides.
+
+**Reading it is on record**, because it is a map of what an agent can touch. No secret is in it.
 
 ### 14.5 Credential rotation on the target (`api/rotate.go`)
 
@@ -1367,7 +1382,7 @@ written to a record.
   publishes RFC 9728 metadata and gates scoped tokens: `pam:inventory` for listings,
   `pam:tools` for everything else.
 - **Administration MCP** (`PAM_ADMIN_MCP`, `api/admin_mcp.go`): `/admin/mcp` on the
-  administration listener only, for a human's own assistant under that human's token. Thirteen
+  administration listener only, for a human's own assistant under that human's token. Seventeen
   read-only tools that run what their REST twins run, behind the same capabilities. Nothing
   there approves, creates, changes or stops anything.
 - **The console** (`internal/agents/web`): one embedded page, served with a strict Content-Security-
@@ -1550,6 +1565,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | PAMv2's Phase 36: §14.4.2, an agent's lineage; seventeen tools on the administration MCP. |
 | 2026-12-12 | The audit of 2026-12-12: §2 says where the two listeners are since Phase 7 (the server's, under `/agents/`, and `PAM_AGENT_BROKER_LISTEN_ADDR`). |
 | 2026-12-10 | PAMv2's Phase 8: the alert webhook and the identity files are the root's (`internal/alert`, `internal/auth/gate.go`). |
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `pam-server` runs the agent broker; the parts, the offline commands and the deployment say so. |
