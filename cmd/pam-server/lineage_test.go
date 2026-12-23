@@ -478,4 +478,31 @@ func agentsLineage(t *testing.T, databaseURL string) {
 	if code, body := s.do("GET", "/agents/api/agents/999999/lineage", erin, nil, nil); code != http.StatusNotFound {
 		t.Errorf("an agent there is not: %d %s", code, body)
 	}
+
+	// A target renamed since is not one the agent never used: the record has
+	// its calls under the old name, and the lineage says so.
+	var row map[string]any
+	s.must("GET", fmt.Sprintf("/api/targets/%d", web), admin, nil, &row)
+	row["name"] = "www"
+	s.must("PUT", fmt.Sprintf("/api/targets/%d", web), admin, row, nil)
+	var after lineageView
+	s.must("GET", fmt.Sprintf("/agents/api/agents/%d/lineage%s", deployer, period), dana, nil, &after)
+	for _, r := range after.Reach {
+		for _, c := range r.Credentials {
+			if want := map[bool]string{true: "not_said", false: "unused"}[r.Name == "www"]; c.Use != want {
+				t.Errorf("after the rename, %s on %s is %s, want %s", c.Account, r.Name, c.Use, want)
+			}
+		}
+	}
+	if len(after.NotOnRec) != 1 || !strings.Contains(after.NotOnRec[0], "www") || !strings.Contains(after.NotOnRec[0], "web") {
+		t.Errorf("the rename is not said: %v", after.NotOnRec)
+	}
+	unused = nil
+	for _, u := range after.Unused {
+		unused = append(unused, u.What+" "+u.Target)
+	}
+	slices.Sort(unused)
+	if want := []string{"grant desk", "grant spare", "reach shared"}; !slices.Equal(unused, want) {
+		t.Errorf("after the rename, unused: %v, want %v", unused, want)
+	}
 }

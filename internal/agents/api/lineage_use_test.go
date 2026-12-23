@@ -62,6 +62,11 @@ func TestWhatTheRecordSaysOfACredential(t *testing.T) {
 		{"it only looked at the list", store.TargetKindPostgres, two, []store.ChainEvent{row(1, ran, "bot", "list_credentials", on, "")}, nil, []string{UseUnused, UseUnused}},
 		{"it only asked for the grant", store.TargetKindPostgres, two, []store.ChainEvent{row(1, ran, "bot", "request_access", on, "")}, nil, []string{UseUnused, UseUnused}},
 		{"it was refused", store.TargetKindPostgres, two, []store.ChainEvent{row(1, store.ActionToolCallDenied, "bot", "db_query", as("reader"), "")}, nil, []string{UseUnused, UseUnused}},
+		{"its outcome is not on record", store.TargetKindPostgres, two, []store.ChainEvent{row(1, store.ActionToolCallRequested, "bot", "db_query", as("writer"), "")}, nil, []string{UseUnused, UseNotSaid}},
+		{"asked, then refused", store.TargetKindPostgres, two, []store.ChainEvent{row(1, store.ActionToolCallRequested, "bot", "db_query", as("writer"), ""),
+			row(1, store.ActionToolCallStopped, "bot", "db_query", as("writer"), "")}, nil, []string{UseUnused, UseUnused}},
+		{"asked, then executed", store.TargetKindPostgres, two, []store.ChainEvent{row(1, store.ActionToolCallRequested, "bot", "db_query", as("writer"), ""),
+			row(1, ran, "bot", "db_query", as("writer"), "")}, nil, []string{UseUnused, UseUsed}},
 		{"another agent's call", store.TargetKindPostgres, two, []store.ChainEvent{row(1, ran, "other", "db_query", as("reader"), "")}, nil, []string{UseUnused, UseUnused}},
 		{"a call it handed on", store.TargetKindPostgres, two, []store.ChainEvent{row(1, ran, "child", "db_query", as("reader"), " actor_chain:bot>child")}, nil, []string{UseUnused, UseUnused}},
 		{"a request carries them all", store.TargetKindHTTP, []store.Credential{{ID: 1, Kind: store.CredBearer, CreatedAt: old}, {ID: 2, Kind: store.CredHeader, CreatedAt: old}},
@@ -87,6 +92,9 @@ func TestWhatTheRecordSaysOfACredential(t *testing.T) {
 				}
 			}
 			u := usesOf(c.rows, "bot", c.server != nil)["t1"]
+			if u != nil && u.calls > 1 {
+				t.Errorf("one call counted %d times", u.calls)
+			}
 			if c.server != nil {
 				s := &Server{store: st}
 				if err := s.readServerUses(ctx, "bot", &store.Target{Name: "t1", Kind: c.kind}, u, start, time.Now().Add(time.Minute)); err != nil {
