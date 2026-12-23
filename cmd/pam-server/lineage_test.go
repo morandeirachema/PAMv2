@@ -267,7 +267,7 @@ func agentsLineage(t *testing.T, databaseURL string) {
 	workload := cluster.Token(t, "ES256", jwtidtest.Claims{Sub: subject})
 	session := idp.Token(t, "ES256", jwtidtest.Claims{Sub: "alice", Extra: map[string]any{"client_id": "copilot-client"}})
 	since := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-	uptime := map[string]any{"target": "web", "command": "uptime"}
+	uptime := map[string]any{"target": "web", "command": "uptime", "username": "root"}
 	if res := s.call(s.mcp, "Authorization", "Bearer "+workload, "ssh_exec", uptime); res["status"] != "executed" {
 		t.Fatalf("the workload's call: %v", res)
 	}
