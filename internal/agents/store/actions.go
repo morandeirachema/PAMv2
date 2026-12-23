@@ -75,6 +75,8 @@ var RunDecidedActions = []string{ActionApprovalGranted, ActionApprovalDenied, Ac
 // in their one home, so a counter or the OCSF classifier can name them without
 // importing api or re-typing the literal.
 const (
+	ActionAgentCreate        = "agent.create"
+	ActionAgentRotate        = "agent.rotate"
 	ActionAgentUpdated       = "agent.updated"
 	ActionAgentOwnerChanged  = "agent.owner_changed"
 	ActionAgentRetired       = "agent.retired"
@@ -228,3 +230,8 @@ const (
 // the server's table, with the digest of the plan an operator read and
 // confirmed.
 const ActionPeopleMerged = "people.merged"
+
+// ActionAgentLineageRead (PAMv2's Phase 36), actor the human: they read an
+// agent's lineage (`agent:`), or the agents of a person (`person:`), of which
+// period.
+const ActionAgentLineageRead = "agent.lineage_read"

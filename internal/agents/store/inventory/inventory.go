@@ -306,9 +306,29 @@ func (s *Store) ListCredentials(ctx context.Context, targetID int64) ([]store.Cr
 		return nil, err
 	}
 	out := make([]store.Credential, 0, len(cs))
+	attached := false
 	for i := range cs {
 		if c, ok := fromServerCredential(&cs[i]); ok {
 			out = append(out, *c)
+			attached = attached || c.SharedAccountID != nil
+		}
+	}
+	if !attached {
+		return out, nil
+	}
+	// An attachment's secret is its shared account's (PAMv2's Phase 18), and
+	// so is when it was last rotated: its own row is never stamped.
+	accounts, err := s.srv.ListSharedAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rotated := map[int64]*time.Time{}
+	for i := range accounts {
+		rotated[accounts[i].ID] = accounts[i].RotatedAt
+	}
+	for i := range out {
+		if id := out[i].SharedAccountID; id != nil {
+			out[i].RotatedAt = cloneTime(rotated[*id])
 		}
 	}
 	return out, nil

@@ -114,3 +114,42 @@ func TestTheAgentBrokersRotationIsToldToo(t *testing.T) {
 		}
 	}
 }
+
+// TestAnAttachmentWasRotatedWithItsAccount (PAMv2's Phase 36): a credential a
+// shared account attaches is as old as the account's last rotation, which its
+// own row never says.
+func TestAnAttachmentWasRotatedWithItsAccount(t *testing.T) {
+	ctx := context.Background()
+	srv := servermem.New()
+	tg := &serverstore.Target{Name: "web-01", Host: "10.0.0.8", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := srv.CreateTarget(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	acct := &serverstore.SharedAccount{Name: "svc", Username: "svc"}
+	if err := srv.CreateSharedAccount(ctx, acct); err != nil {
+		t.Fatal(err)
+	}
+	c, err := srv.AttachSharedAccount(ctx, acct.ID, tg.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := inventory.Over(memstore.New(), srv)
+	rotatedAt := func() *time.Time {
+		t.Helper()
+		cs, err := inv.ListCredentials(ctx, tg.ID)
+		if err != nil || len(cs) != 1 || cs[0].ID != c.ID {
+			t.Fatalf("the attachment: %+v %v", cs, err)
+		}
+		return cs[0].RotatedAt
+	}
+	if at := rotatedAt(); at != nil {
+		t.Fatalf("never rotated, and it says %v", at)
+	}
+	when := time.Now().UTC().Truncate(time.Second)
+	if err := srv.RotateCredentialSecret(ctx, c.ID, "v2:new", when); err != nil {
+		t.Fatal(err)
+	}
+	if at := rotatedAt(); at == nil || !at.Equal(when) {
+		t.Fatalf("rotated at %v, and it says %v", when, at)
+	}
+}

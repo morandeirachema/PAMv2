@@ -415,7 +415,7 @@ func approverOf(p *auth.Principal) broker.Approver {
 
 // adminTools is the whole table. Each entry runs the same store or broker
 // function its REST twin runs and is gated by the same capability; none of
-// them writes anything but its own trail row.
+// them writes anything but the trail's rows of the read.
 var adminTools = []adminTool{
 	{
 		name:        adminToolPrefix + "list_targets",
@@ -665,6 +665,40 @@ var adminTools = []adminTool{
 				return nil, fmt.Errorf("audit log unavailable")
 			}
 			return s.activityView(ctx, m)
+		},
+	},
+	{
+		name: adminToolPrefix + "lineage",
+		description: "One agent read whole, as of now, with what it did in a period (default: the review period up to now): who it is and how it signs in; who answers for it, who created it and each change of owner; " +
+			"the people its calls ran for and its delegations; each target it may reach, why, and the credentials there by id, account and kind, never a secret; what it did, and the grants and credentials it did not use, as candidates for removal; " +
+			"its risk score and the findings that name it. Same as GET /api/agents/{id}/lineage.",
+		schema: func() map[string]any {
+			m := argsOf(map[string]any{
+				"agent": map[string]any{"type": "string", "description": "agent name"},
+				"since": map[string]any{"type": "string", "description": "RFC 3339 start; default the review period before until"},
+				"until": map[string]any{"type": "string", "description": "RFC 3339 end; default now"},
+			})
+			m["required"] = []string{"agent"}
+			return m
+		}(),
+		cap: auth.CapReadAudit,
+		run: func(ctx context.Context, s *Server, p *auth.Principal, args map[string]any) (any, error) {
+			since, until, err := s.periodOf(argString(args, "since"), argString(args, "until"))
+			if err != nil {
+				return nil, err
+			}
+			k, err := s.store.GetAgentKeyByName(ctx, argString(args, "agent"))
+			if err != nil {
+				return nil, fmt.Errorf("agent not found")
+			}
+			l, err := s.readLineage(ctx, p, k, since, until)
+			if errors.Is(err, errActivityTooLarge) {
+				return nil, err
+			}
+			if err != nil {
+				return nil, fmt.Errorf("audit log unavailable; no lineage")
+			}
+			return l, nil
 		},
 	},
 	{

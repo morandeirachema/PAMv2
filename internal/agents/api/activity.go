@@ -19,6 +19,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/review"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )
 
 // Phase 59 — what each agent uses, and the least that would do. The activity
@@ -58,6 +59,7 @@ var (
 func (s *Server) activityRoutes() {
 	s.mux.Handle("GET /api/activity", s.authz(auth.CapReadAudit, s.getActivity))
 	s.mux.Handle("GET /api/activity/policy", s.authz(auth.CapReadAudit, s.getLeastPolicy))
+	s.lineageRoutes() // PAMv2's Phase 36: one agent read whole
 }
 
 // agentActivity is one agent's line of the map, with what it may reach.
@@ -109,8 +111,17 @@ func (s *Server) periodOf(sinceV, untilV string) (since, until time.Time, err er
 // errActivityTooLarge is a period with more chain rows than one map reads.
 var errActivityTooLarge = fmt.Errorf("the period holds more than %d chain rows: ask for a shorter one", maxActivityRows)
 
-// activityMap reads the period's chain rows, page by page, and maps them.
+// activityMap maps the period's chain rows.
 func (s *Server) activityMap(ctx context.Context, since, until time.Time) (*activity.Map, error) {
+	evs, err := s.periodRows(ctx, since, until)
+	if err != nil {
+		return nil, err
+	}
+	return activity.Build(evs, since, until), nil
+}
+
+// periodRows reads the period's chain rows, page by page, oldest first.
+func (s *Server) periodRows(ctx context.Context, since, until time.Time) ([]store.ChainEvent, error) {
 	var evs []store.ChainEvent
 	var after int64
 	for {
@@ -127,7 +138,7 @@ func (s *Server) activityMap(ctx context.Context, since, until time.Time) (*acti
 		}
 		after = page[len(page)-1].ID
 	}
-	return activity.Build(evs, since, until), nil
+	return evs, nil
 }
 
 // activityView is the map with every live agent on it, idle ones included,
@@ -137,38 +148,23 @@ func (s *Server) activityView(ctx context.Context, m *activity.Map) (*activityVi
 	if err != nil {
 		return nil, err
 	}
-	reach, err := s.reachOf(ctx)
+	live := make([]string, 0, len(keys))
+	for i := range keys {
+		if keys[i].RetiredAt == nil {
+			live = append(live, keys[i].Name)
+		}
+	}
+	reach, err := s.reachOf(ctx, live...)
 	if err != nil {
 		return nil, err
-	}
-	byName := map[string]activity.Agent{}
-	for _, a := range m.Agents {
-		byName[a.Agent] = a
 	}
 	v := &activityView{Since: m.Since, Until: m.Until, Calls: m.Calls, Agents: []agentActivity{}}
 	seen := map[string]bool{}
 	for i := range keys {
-		k := &keys[i]
-		if k.RetiredAt != nil {
-			continue
+		if k := &keys[i]; k.RetiredAt == nil {
+			seen[k.Name] = true
+			v.Agents = append(v.Agents, s.activityOf(k, m, reach))
 		}
-		seen[k.Name] = true
-		a, ok := byName[k.Name]
-		if !ok {
-			a = activity.Agent{Agent: k.Name, Users: []string{}, Uses: []activity.Use{}}
-		}
-		may := s.mayCall(k)
-		used := map[string]bool{}
-		for _, u := range a.Uses {
-			used[u.Tool] = true
-		}
-		unused := []string{}
-		for _, t := range may {
-			if !used[t] {
-				unused = append(unused, t)
-			}
-		}
-		v.Agents = append(v.Agents, agentActivity{Agent: a, Privilege: reach.classOf(k.Name, may), MayCall: may, Unused: unused, Owner: k.Owner})
 	}
 	// An agent on the record that is retired or gone is still shown.
 	for _, a := range m.Agents {
@@ -178,6 +174,27 @@ func (s *Server) activityView(ctx context.Context, m *activity.Map) (*activityVi
 	}
 	sort.Slice(v.Agents, func(i, j int) bool { return v.Agents[i].Agent.Agent < v.Agents[j].Agent.Agent })
 	return v, nil
+}
+
+// activityOf is one agent's line of the map: a retired agent may call and
+// reach nothing.
+func (s *Server) activityOf(k *store.AgentKey, m *activity.Map, r *reach) agentActivity {
+	a := activity.Agent{Agent: k.Name, Users: []string{}, Uses: []activity.Use{}}
+	if i := slices.IndexFunc(m.Agents, func(a activity.Agent) bool { return a.Agent == k.Name }); i >= 0 {
+		a = m.Agents[i]
+	}
+	v := agentActivity{Agent: a, Privilege: PrivilegeLow, MayCall: []string{}, Unused: []string{}, Owner: k.Owner}
+	if k.RetiredAt != nil {
+		return v
+	}
+	v.MayCall = s.mayCall(k)
+	for _, t := range v.MayCall {
+		if !slices.ContainsFunc(a.Uses, func(u activity.Use) bool { return u.Tool == t }) {
+			v.Unused = append(v.Unused, t)
+		}
+	}
+	v.Privilege = r.classOf(k.Name, v.MayCall)
+	return v
 }
 
 // mayCall is every tool policy could ever allow the agent, as tools/list
@@ -192,44 +209,58 @@ func (s *Server) mayCall(k *store.AgentKey) []string {
 	return out
 }
 
-// reach is who holds a live grant on what.
+// reach is what agents may reach now, and what the answer was read from.
 type reach struct {
-	grants map[string]map[string]bool // agent -> target names
+	of      map[string][]auth.Reach // agent -> each target it may reach, and why
+	targets map[int64]*store.Target // the targets this program serves
+	grants  []store.TargetGrant     // every grant that names an agent, live or not
 }
 
-func (s *Server) reachOf(ctx context.Context) (*reach, error) {
+// reachOf is what each of the agents may reach. In pam-server it is the
+// server's answer (PAMv2's Phase 36): a grant to the agent or to the role
+// agent, its safe, or a label rule; without a door (this package's own
+// tests), the live grants that name it. Until Phase 36 it was the grants that
+// name it in pam-server too, and an agent admitted another way read as one
+// that reaches nothing.
+func (s *Server) reachOf(ctx context.Context, agents ...string) (*reach, error) {
 	targets, err := s.store.ListTargets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	names := map[int64]string{}
-	for _, t := range targets {
-		names[t.ID] = t.Name
+	r := &reach{of: map[string][]auth.Reach{}, targets: map[int64]*store.Target{}}
+	for i := range targets {
+		r.targets[targets[i].ID] = &targets[i]
 	}
-	grants, err := s.store.ListGrants(ctx, 0)
-	if err != nil {
+	if r.grants, err = s.store.ListGrants(ctx, 0); err != nil {
 		return nil, err
 	}
-	r := &reach{grants: map[string]map[string]bool{}}
+	if door := s.opts.ServerDoor; door != nil {
+		r.of, err = door.Reach(ctx, agents)
+		return r, err
+	}
 	now := time.Now()
-	for _, g := range grants {
-		if g.ExpiresAt != nil && !g.ExpiresAt.After(now) {
+	for _, g := range r.grants {
+		t := r.targets[g.TargetID]
+		if t == nil || !g.Live(now) || !slices.Contains(agents, g.Agent) {
 			continue
 		}
-		if r.grants[g.Agent] == nil {
-			r.grants[g.Agent] = map[string]bool{}
-		}
-		r.grants[g.Agent][names[g.TargetID]] = true
+		r.of[g.Agent] = append(r.of[g.Agent], auth.Reach{Target: serverstore.Target{ID: t.ID, Name: t.Name, Protocol: t.Kind},
+			Via: auth.ReachViaGrant, SubjectType: serverstore.GrantSubjectAgent, Subject: g.Agent})
 	}
 	return r, nil
 }
 
 // classOf is an agent's privilege class: the highest class of a tool it may
-// call and can reach. A tool that acts on a target is reached only through a
-// live grant; delegate and request_access need none; an upstream tool needs
-// a grant on its upstream.
+// call and can reach. A tool that acts on a target is reached only where the
+// agent is admitted to one; delegate and request_access need none; an
+// upstream tool needs its upstream.
 func (r *reach) classOf(agent string, may []string) string {
-	held := r.grants[agent]
+	held := map[string]bool{}
+	for _, rc := range r.of[agent] {
+		if r.targets[rc.Target.ID] != nil { // of a kind an agent's tool opens
+			held[rc.Target.Name] = true
+		}
+	}
 	targeted := len(held) > 0
 	class := PrivilegeLow
 	rank := map[string]int{PrivilegeLow: 0, PrivilegeHigh: 1, PrivilegeUndetermined: 2, PrivilegeHighest: 3}
