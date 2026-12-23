@@ -20,6 +20,18 @@ admits, never a secret) and what it did, with what it was granted and never used
 that reads agents. From Tier 17 of the comparison (Palo Alto Networks buying Clutch Security),
 to be proven in CI with an agent signing in with a token from a real Kubernetes cluster.
 
+### Fixed: an agent's command runs as the account it names (2026-12-23)
+
+- **`ssh_exec` and `winrm_exec` honour `username`** (finding FP). From v0.1.1 to v0.4.2 both ran
+  as the target's first account the agent's grants cover, whatever the call named, so a policy
+  rule on `args.username`, or a person approving the call, could agree to one account and the
+  command ran as another. A name that is not there, or that the agent's grants do not cover, is
+  now refused.
+- **Changed: a call that names no account is refused where the agent may use several**, as the
+  manual says. [deploy/UPGRADING.md](deploy/UPGRADING.md) says how to find the agents this
+  touches.
+- Both results now say the account they ran as (`username`), as the manual shows them.
+
 ## [0.4.2] - 2026-12-18
 
 PAMv2's eighth release: Phases 30 to 35, the last planned, so every phase of the roadmap has

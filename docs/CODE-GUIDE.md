@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1015,7 +1015,8 @@ under `internal/agents/`) runs in this process when `PAM_POLICY_FILE` is set
   (`agentPrincipal`: the name, role `agent`) on the context, marks a call a person approved
   (`withApprovedByAPerson`), and runs `sshExecTool` or `winrmExecTool` (`agent_tools.go`),
   whose gates are the ones this server's own broker used: `authorizeAgentTarget`,
-  `firstUsableCredential`, `vendorGateAgent`, the deny list, supervision, recordings.
+  `agentAccount` (the account the call names, or the only one its grants cover; never a guess),
+  `vendorGateAgent`, the deny list, supervision, recordings.
 - The chain the old broker wrote is read by `broker_chain_handlers.go` (`GET /v1/audit…`)
   over `BrokerAuditStore`, when `PAM_BROKER_AUDIT_*` and a row exist.
 
@@ -1179,6 +1180,7 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | §10: `agentAccount` chooses the account an agent's command runs as (finding FP). |
 | 2026-12-07 | Phase 5, step 5b: `AgentDoor.Admit`. |
 | 2026-12-07 | Phase 5, step 4: §10 describes the agent door; the server's own broker is gone. |
 | 2026-12-07 | Phase 4, step 1: the capability list names `CapUnlimitedVaultAccess` and the agent broker's `CapManageAgents`. |

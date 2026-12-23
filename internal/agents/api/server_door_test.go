@@ -83,7 +83,11 @@ func (d *fakeDoor) UsableIDs(_ context.Context, _, name string) ([]int64, error)
 func (d *fakeDoor) Exec(_ context.Context, tool, agent, approvedBy string, args map[string]any) (map[string]any, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.calls = append(d.calls, fmt.Sprintf("%s %s %s approved:%s", tool, agent, args["target"], approvedBy))
+	call := fmt.Sprintf("%s %s %s approved:%s", tool, agent, args["target"], approvedBy)
+	if user, named := args["username"]; named {
+		call += fmt.Sprintf(" as:%v", user)
+	}
+	d.calls = append(d.calls, call)
 	return map[string]any{"target": args["target"], "output": "from the server", "exit_code": 0}, false, nil
 }
 
@@ -154,6 +158,15 @@ func TestInPamServerTheInventoryIsOneAndTheServerDecides(t *testing.T) {
 	if res := call("winrm_exec", map[string]any{"target": "web-01", "command": "whoami"}); res["isError"] != false {
 		t.Fatalf("winrm_exec through the server's tool: %v", res)
 	}
+	// The account a call names is the server's to honour, so it travels too.
+	for _, tool := range []string{"ssh_exec", "winrm_exec"} {
+		if res := call(tool, map[string]any{"target": "web-01", "command": "id", "username": "lowpriv"}); res["isError"] != false {
+			t.Fatalf("%s as a named account: %v", tool, res)
+		}
+		if got, want := door.called(), tool+" bot web-01 approved: as:lowpriv"; got[len(got)-1] != want {
+			t.Fatalf("the door was asked for %q, want %q", got[len(got)-1], want)
+		}
+	}
 	// db-01 is the server's too, but the server does not let bot reach it.
 	if res := ssh("db-01"); res["isError"] != true {
 		t.Fatalf("a target the server does not let bot reach: %v", res)
@@ -165,8 +178,8 @@ func TestInPamServerTheInventoryIsOneAndTheServerDecides(t *testing.T) {
 		t.Fatalf("a stopped target: %v", res)
 	}
 	h.want(h.do("POST", path+"/enable", adminKey, nil, nil), 200)
-	if got := door.called(); len(got) != 2 {
-		t.Fatalf("the door ran %v; only the two calls it was meant to", got)
+	if got := door.called(); len(got) != 4 {
+		t.Fatalf("the door ran %v; only the four calls it was meant to", got)
 	}
 
 	// list_targets names what the server lets bot reach, and nothing else.
@@ -212,7 +225,7 @@ func TestInPamServerTheInventoryIsOneAndTheServerDecides(t *testing.T) {
 	}
 	var decided map[string]any
 	h.want(h.do("POST", "/api/approvals/"+res["call_id"].(string)+"/approve", bob.Token, map[string]any{"reason": "change window"}, &decided), 200)
-	if got := door.called(); decided["status"] != "executed" || len(got) != 3 || got[2] != "ssh_exec bot web-gated approved:bob" {
+	if got := door.called(); decided["status"] != "executed" || len(got) != 5 || got[4] != "ssh_exec bot web-gated approved:bob" {
 		t.Fatalf("the approved call: %v; the door ran %v", decided, got)
 	}
 }

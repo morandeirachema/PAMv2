@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
@@ -117,13 +118,27 @@ func (s *Server) authorizeAgentTarget(ctx context.Context, p *auth.Principal, na
 	return target, nil
 }
 
-// firstUsableCredential returns the first of a target's credentials that p's
-// grants COVER (Phase 252), or an error naming why there is none. The exec
-// tools used to take the target's first credential after a target-level
-// check — which any grant on the target satisfies, including one scoped to a
-// different credential — so an agent granted only `deploy` executed as
-// whichever account happened to be listed first (the review of 250–262).
-func (s *Server) firstUsableCredential(ctx context.Context, p *auth.Principal, target *store.Target) (*store.Credential, error) {
+// agentAccount is the credential an agent's command runs with: the account the
+// call names in its username argument, or, when it names none, the only account
+// there the agent's grants COVER (Phase 252: a grant scoped to one credential
+// admits no other) and the tool logs in with (kinds).
+//
+// The account is what policy decided on (args.username) and what a person who
+// approved the call read, so it is never guessed: an account that is not there,
+// or that the agent's grants do not cover, is refused with one answer for both,
+// and so is a call that names none where there are several. Until then both exec
+// tools ran as the first account listed, whatever the call named. Two
+// credentials of one account (a password and a key) are one account: the first
+// is used.
+func (s *Server) agentAccount(ctx context.Context, p *auth.Principal, target *store.Target, tool string, args map[string]any, kinds ...string) (*store.Credential, error) {
+	username := ""
+	if v, given := args["username"]; given && v != nil {
+		name, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("username must be a string")
+		}
+		username = name
+	}
 	creds, err := s.store.ListCredentials(ctx, target.ID, 0, 0)
 	if err != nil {
 		return nil, err
@@ -132,16 +147,43 @@ func (s *Server) firstUsableCredential(ctx context.Context, p *auth.Principal, t
 	if len(creds) == 0 {
 		return nil, fmt.Errorf("target %q has no credential", target.Name)
 	}
+	covered := false
+	var chosen, unusable *store.Credential
 	for i := range creds {
-		ok, err := s.agentCanUseCredential(ctx, p, target, &creds[i].ID, auth.ActionUse)
+		c := &creds[i]
+		ok, err := s.agentCanUseCredential(ctx, p, target, &c.ID, auth.ActionUse)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			return &creds[i], nil
+		// A provisioner makes other sessions' accounts: never an agent's
+		// credential, and list_credentials names none.
+		if !ok || c.Provisioner {
+			continue
+		}
+		covered = true
+		switch {
+		case username != "" && c.Username != username:
+		case !slices.Contains(kinds, c.SecretType):
+			unusable = c
+		case chosen == nil:
+			chosen = c
+		case chosen.Username != c.Username:
+			return nil, fmt.Errorf("target has several credentials; name one with the username argument")
 		}
 	}
-	return nil, fmt.Errorf("agent not authorized for any credential on target %q", target.Name)
+	switch {
+	case chosen != nil:
+		return chosen, nil
+	case !covered:
+		return nil, fmt.Errorf("agent not authorized for any credential on target %q", target.Name)
+	case unusable != nil && unusable.IsZSP():
+		// Zero Standing Privilege credentials have no stored secret; the ephemeral
+		// certificate path is the interactive proxy, not a one-shot exec.
+		return nil, fmt.Errorf("%s does not support zero-standing-privilege (%s) credentials", tool, unusable.SecretType)
+	case unusable != nil:
+		return nil, fmt.Errorf("%s does not log in with a %s credential", tool, unusable.SecretType)
+	}
+	return nil, fmt.Errorf("no credential for username %q on this target", username)
 }
 
 // vendorGateAgent enforces the vendor-contract gate (Phase 29) on an agent
@@ -183,7 +225,7 @@ func (t *winrmExecTool) Execute(ctx context.Context, p *auth.Principal, args map
 	if err != nil {
 		return agentResult{}, err
 	}
-	cred, err := t.s.firstUsableCredential(ctx, p, target)
+	cred, err := t.s.agentAccount(ctx, p, target, "winrm_exec", args, store.SecretTypePassword)
 	if err != nil {
 		return agentResult{}, err
 	}
@@ -205,6 +247,7 @@ func (t *winrmExecTool) Execute(ctx context.Context, p *auth.Principal, args map
 	}
 	return agentResult{Data: map[string]any{
 		"target":    target.Name,
+		"username":  cred.Username,
 		"exit_code": res.ExitCode,
 		"stdout":    res.Stdout,
 		"stderr":    res.Stderr,
@@ -234,7 +277,7 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args map[s
 	if err := t.s.guardCommand(ctx, p.Name, target.Name, "ssh_exec", command); err != nil {
 		return agentResult{}, err
 	}
-	cred, err := t.s.firstUsableCredential(ctx, p, target)
+	cred, err := t.s.agentAccount(ctx, p, target, "ssh_exec", args, store.SecretTypePassword, store.SecretTypeSSHKey)
 	if err != nil {
 		return agentResult{}, err
 	}
@@ -242,11 +285,6 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args map[s
 	// credential — and with it the login account — is known.
 	if err := t.s.vendorGateAgent(ctx, p, target, cred.Username); err != nil {
 		return agentResult{}, err
-	}
-	if cred.IsZSP() {
-		// Zero Standing Privilege credentials have no stored secret; the ephemeral
-		// certificate path is the interactive proxy, not this one-shot exec.
-		return agentResult{}, fmt.Errorf("ssh_exec does not support zero-standing-privilege (ssh_ca) credentials")
 	}
 	// Supervise BEFORE the just-in-time decrypt, so a run refused by the
 	// concurrent-session cap never causes a secret to exist (Phase 40). The
@@ -306,6 +344,7 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args map[s
 	}
 	data := map[string]any{
 		"target":    target.Name,
+		"username":  cred.Username,
 		"exit_code": res.ExitCode,
 		"output":    res.Output,
 	}

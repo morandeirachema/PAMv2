@@ -3,7 +3,7 @@
 > 🟢 **Living document** — updated in the same change as the agent broker's code and the
 > server's agent door (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.2.
 
 ## The core stance
 
@@ -170,7 +170,7 @@ the server's own tools for an agent with every gate it applies to one:
 | An agent reaches a target nobody gave it | Only a grant reaches: one naming the agent (subject type `agent`) or the `agent` role; a person's grant never names an agent. A target with no grant at all is not reached, whatever `PAM_REQUIRE_TARGET_GRANT` says (`Reaches` decides with `auth.UngatedDeny`), and `Exec` asks again before it runs |
 | An agent learns what exists | A target it may not reach is not told apart from one that does not exist; `Targets` (for `list_targets`) lists only granted ones |
 | An agent skips an access request or a typed reason | Refused unless a person approved that very call in the agent broker, which arrives as the approval mark (`withApprovedByAPerson`) |
-| An agent uses a credential it was not scoped to | Credential-scoped grants hold: a grant to one credential never logs in as another |
+| An agent uses a credential it was not scoped to | Credential-scoped grants hold: a grant to one credential never logs in as another. The command runs as the account the call names in `username`, the one policy and an approver read, or is refused; with several accounts and none named it is refused too (FP) |
 | An agent runs a forbidden command | The command deny list (`cmdguard`) refuses it before anything is dialled, audited as `command.blocked`; with the server's allow-list (`PAM_COMMAND_ALLOW_FILE`) a command must also be on it, at the door and, since Phase 10, in the agent broker's own `db_query` (DL) |
 | A person stops a target while a call is on its way | The agent broker reads the stop before it asks the door, and since Phase 10 the door reads it again before it runs (DK): a stopped target answers as one the agent may not reach |
 | An agent's session goes unwatched | The session is supervised live and recorded, as an operator's |
@@ -278,6 +278,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | The server's agent door: the command runs as the account the call names, or not at all (finding FP). |
 | 2026-12-17 | PAMv2's Phase 31: people's exec sessions in pods; the row *Cluster escape through a Kubernetes tool* says no agent reaches them. |
 | 2026-12-15 | PAMv2's Phase 23: a provider's SCIM key can say who is in an approver group; the row *An approver made by a provisioning key*. |
 | 2026-12-13 | PAMv2's Phase 21: no tool opens a raw tunnel; the agents' inventory never holds a `tcp` target. |
