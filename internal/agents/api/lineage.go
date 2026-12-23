@@ -560,15 +560,26 @@ type targetUse struct {
 // usesOf reads the period's rows for the agent's calls that ran or failed, by
 // target: its own, and those of agents its authority was handed on to, whose
 // chain goes through it (each needs its grant too). A call that was denied,
-// withdrawn or stopped opened nothing. byServer says pam-server runs ssh_exec
-// and winrm_exec.
+// withdrawn or stopped opened nothing; one let through whose outcome is not on
+// record (it still runs, or a restart cut it) may have, and counts as one that
+// failed. byServer says pam-server runs ssh_exec and winrm_exec.
 func usesOf(rows []store.ChainEvent, agent string, byServer bool) map[string]*targetUse {
 	out := map[string]*targetUse{}
+	settled := map[string]bool{}
 	for _, ev := range rows {
-		if ev.Action != store.ActionToolCallExecuted && ev.Action != store.ActionToolCallFailed {
+		switch ev.Action {
+		case store.ActionToolCallExecuted, store.ActionToolCallFailed, store.ActionToolCallStopped, store.ActionToolCallDenied:
+			settled[broker.ParseFields(ev.Detail)["call"]] = true
+		}
+	}
+	for _, ev := range rows {
+		if ev.Action != store.ActionToolCallExecuted && ev.Action != store.ActionToolCallFailed && ev.Action != store.ActionToolCallRequested {
 			continue
 		}
 		f := broker.ParseFields(ev.Detail)
+		if ev.Action == store.ActionToolCallRequested && settled[f["call"]] {
+			continue
+		}
 		own := ev.Actor == agent
 		if !own && !slices.Contains(agentid.SplitChain(f["actor_chain"]), agent) {
 			continue
@@ -705,6 +716,10 @@ func (s *Server) lineageReach(ctx context.Context, l *Lineage, k *store.AgentKey
 	if err != nil {
 		return err
 	}
+	renamed, err := s.maybeRenamed(ctx, l, k, r, uses)
+	if err != nil {
+		return err
+	}
 	reached := map[int64]bool{}
 	for _, rc := range r.of[k.Name] {
 		reached[rc.Target.ID] = true
@@ -742,8 +757,12 @@ func (s *Server) lineageReach(ctx context.Context, l *Lineage, k *store.AgentKey
 			}
 			for i := range creds {
 				c := &creds[i]
+				use := credentialUse(c, t.Kind, creds, u)
+				if use == UseUnused && renamed[v.ID] {
+					use = UseNotSaid
+				}
 				v.Credentials = append(v.Credentials, LineageCredential{ID: c.ID, Account: accountOf(c), Kind: c.Kind, SharedAccountID: c.SharedAccountID,
-					ForUser: c.ForUser, CreatedAt: c.CreatedAt, RotatedAt: c.RotatedAt, Use: credentialUse(c, t.Kind, creds, u)})
+					ForUser: c.ForUser, CreatedAt: c.CreatedAt, RotatedAt: c.RotatedAt, Use: use})
 			}
 		}
 		l.Reach = append(l.Reach, v)
@@ -758,6 +777,7 @@ func (s *Server) lineageReach(ctx context.Context, l *Lineage, k *store.AgentKey
 			return "from " + from.Format(time.RFC3339) + " to " + l.Until.Format(time.RFC3339)
 		}
 		switch {
+		case renamed[v.ID]: // its calls may be there under the name it had
 		case v.Calls+v.Handed > 0:
 			for _, c := range v.Credentials {
 				if c.Use == UseUnused && c.ForUser == "" {
@@ -798,6 +818,53 @@ func (s *Server) lineageReach(ctx context.Context, l *Lineage, k *store.AgentKey
 		l.Refused = append(l.Refused, v)
 	}
 	return nil
+}
+
+// maybeRenamed is the targets the agent may reach that may have had another
+// name when it called them. The record names a target by the name it had, and
+// says of a change only the name it was given: a target changed since the
+// period began may be the one behind a name the agent called and none has now.
+// Nothing of such a target is said to be unused, and the lineage says why.
+func (s *Server) maybeRenamed(ctx context.Context, l *Lineage, k *store.AgentKey, r *reach, uses map[string]*targetUse) (map[int64]bool, error) {
+	named := map[string]bool{}
+	for _, t := range r.targets {
+		named[t.Name] = true
+	}
+	for _, rc := range r.of[k.Name] {
+		named[rc.Target.Name] = true
+	}
+	var gone []string
+	for name := range uses {
+		if !named[name] {
+			gone = append(gone, name)
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	// Up to now, not to the period's end: the names compared are today's.
+	rows, err := s.store.FindAudit(ctx, store.ChainQuery{Action: "target.update", Since: l.Since, Limit: lineageRows})
+	if err != nil {
+		return nil, err
+	}
+	changed := map[string]bool{}
+	for _, ev := range rows {
+		changed[broker.ParseFields(ev.Detail)["target"]] = true
+	}
+	out, now := map[int64]bool{}, []string{}
+	for _, rc := range r.of[k.Name] {
+		if changed[strconv.FormatInt(rc.Target.ID, 10)] || len(rows) == lineageRows {
+			out[rc.Target.ID] = true
+			now = append(now, rc.Target.Name)
+		}
+	}
+	if len(now) > 0 {
+		slices.Sort(gone)
+		slices.Sort(now)
+		l.NotOnFile = append(l.NotOnFile, fmt.Sprintf("what it left unused on %s: changed since the period began, and its calls name %s, which no target is called now",
+			strings.Join(now, ", "), strings.Join(gone, ", ")))
+	}
+	return out, nil
 }
 
 // because says what admits the agent to the target.

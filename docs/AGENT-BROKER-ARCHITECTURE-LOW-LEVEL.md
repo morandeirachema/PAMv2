@@ -2454,7 +2454,9 @@ function its own screen reads it with. `GET /api/agents/{id}/lineage` and `pam__
 - **What opened what.** The server's own rows of the calls it ran (`ssh.exec` `user:`,
   `credential.use` `credential:`) are read by `readServerUses`, and `credentialUse` says `used`,
   `unused` or `not_said`: `unused` only when every call that could have opened the credential is
-  accounted for by another. `api.TestWhatTheRecordSaysOfACredential` is the table.
+  accounted for by another. `api.TestWhatTheRecordSaysOfACredential` is the table. The record
+  names a target by the name it had, so `maybeRenamed` calls nothing unused on a target changed
+  (`target.update`) since the period began when the agent called a name no target has now.
 - **Bounds.** The activity map's (413 beyond), and `lineageRows` (2000) of any one kind; a part
   that reaches it is named in `not_on_record`. A part that cannot be read fails the whole read.
 

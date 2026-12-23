@@ -2173,8 +2173,9 @@ the period's. Four things to know when you read it:
   or the credential (§6.2) yourself.
 - **Unused is said only when it is certain.** A credential's `use` is `used`, `unused` or
   `not_said`: the last when the agent used the target and the record does not tell which
-  credential was opened. A grant that a delegated call needed is used, and so is one last used
-  since the period began.
+  credential was opened, or when the target was renamed since and its calls are on record under
+  another name (`not_on_record` says so). A call still running counts as a use. A grant that a
+  delegated call needed is used, and so is one last used since the period began.
 - **A delegation's state is what its bearer would get.** `live` is accepted now, `held` is
   refused because an agent of its chain is disabled, expired or retired, `revoked` and `expired`
   have ended, its own or one above it.
