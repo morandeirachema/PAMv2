@@ -555,6 +555,47 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]store.AuditEvent, e
 	})
 }
 
+// FindAudit returns the primary rows q finds, newest first (PAMv2's Phase
+// 36), narrowed as FindChain narrows the chain's: nothing in a fragment is a
+// pattern.
+func (s *Store) FindAudit(ctx context.Context, q store.ChainQuery) ([]store.AuditEvent, error) {
+	if q.SessionID != "" {
+		return []store.AuditEvent{}, nil
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = store.DefaultChainQueryLimit
+	}
+	where, args := `action = $1 AND ts >= $2`, []any{q.Action, q.Since.UTC()}
+	add := func(clause string, v any) {
+		args = append(args, v)
+		where += fmt.Sprintf(clause, len(args))
+	}
+	if q.Actor != "" {
+		add(` AND actor = $%d`, q.Actor)
+	}
+	if !q.Before.IsZero() {
+		add(` AND ts < $%d`, q.Before.UTC())
+	}
+	for _, part := range q.Contains {
+		add(` AND strpos(detail, $%d) > 0`, part)
+	}
+	args = append(args, limit)
+	rows, err := s.pool.Query(ctx, `SELECT id, ts, actor, action, detail FROM audit_events WHERE `+where+fmt.Sprintf(` ORDER BY id DESC LIMIT $%d`, len(args)), args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.AuditEvent, error) {
+		var e store.AuditEvent
+		err := r.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail)
+		return e, err
+	})
+	if out == nil {
+		out = []store.AuditEvent{}
+	}
+	return out, err
+}
+
 // --- chain ---
 
 const chainCols = "id, ts, actor, on_behalf_of, action, detail, scope, session_id, client, prev_hash, hmac"

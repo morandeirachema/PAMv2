@@ -539,6 +539,11 @@ type AuditStore interface {
 	// ListAudit returns the newest events first, at most limit (clamped to
 	// [1, MaxAuditPage]; non-positive means DefaultAuditPage).
 	ListAudit(ctx context.Context, limit int) ([]AuditEvent, error)
+	// FindAudit returns the primary rows q finds, newest first, as FindChain
+	// finds the chain's (PAMv2's Phase 36): of one action, since a moment, of
+	// an actor, whose detail holds every fragment. A primary row has no run,
+	// so q.SessionID finds nothing.
+	FindAudit(ctx context.Context, q ChainQuery) ([]AuditEvent, error)
 }
 
 // Audit paging bounds; part of the contract so every implementation agrees,
