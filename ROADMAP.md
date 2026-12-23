@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–35 are shipped. Phase 36 is planned.**
+**Phases 0–36 are shipped.** No phase is planned.
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -2045,7 +2045,7 @@ The four rules of [After Phase 22](#after-phase-22) hold: every door, people and
 unless set; proven on the real thing, in CI. A view that only reads changes nothing, so it
 needs no switch, as the ranking of Phase 13 and the activity map have none.
 
-## Phase 36 — An agent's lineage, read in one place ⬜
+## Phase 36 — An agent's lineage, read in one place ✅
 
 From Tier 17 (Clutch's Identity Lineage graph, which traces an agent from the person who
 deployed it through its tools and credentials to what it can reach). PAMv2 holds every piece of
@@ -2094,6 +2094,30 @@ screens and joins them by hand.
 - **Done when** one request answers who an agent is, who answers for it, for whom it acted, what
   it may reach and what it did, each part agreeing with the screen it comes from, and no secret
   is in it.
+- **Shipped (2026-12-23).** `internal/agents/api/lineage.go`: `GET /api/agents/{id}/lineage`,
+  `GET /api/users/{id}/agents` (`read_audit`) and `pam___lineage`; *Display Agent Lineage*,
+  option 10 on Work with Agents and on Display Agent Activity, and *Their agents*, option 10 on
+  the server console's Work with Users; `ServerDoor.Reach`, what many agents reach from one read
+  of the estate; `AuditStore.FindAudit`. No migration and no switch. Decided here:
+  - **What it may reach is the server's answer**, not the grants that name it: an agent is
+    admitted by a grant to its role, a safe or a label rule too, and the lineage says which. The
+    activity map's privilege class now reads the same, so an agent admitted that way is no
+    longer shown a class too low.
+  - **Unused is said only when it is certain.** The server's own rows say which account each call
+    opened; a credential no row settles is `not_said`, and a grant a delegated call needed is
+    used.
+  - **A delegation's state is what its bearer would get**, so one under a revoked delegation is
+    not live, and one whose chain holds an agent that cannot act is `held`.
+  - **Reading a lineage is on record** (`agent.lineage_read`), first: it is a map of what an
+    agent can touch.
+  - An auditor opens it from the activity screen, because Work with Agents is an administrator's.
+
+  For agents: none. Held by `TestAnAgentsLineage` (and `…Postgres`, in the `pgstore` job), which
+  compares each part with the screen it comes from; `TestLineageOfDelegationsThatEnded`,
+  `TestLineageSaysWhatIsNotOnRecord`, `TestWhatTheRecordSaysOfACredential`,
+  `TestTheDoorsReachIsItsAnswer`, `TestTheLineageIsTextOnThePage`, and in CI's `real-software`,
+  `agent-lineage.sh`: a workload the discovery registers on a kind cluster, signed in with the
+  token that cluster issued, on a real OpenSSH host.
 
 ---
 
@@ -2235,6 +2259,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-18 | Phase 35 shipped: a standing key removed on a finding. Every planned phase has shipped. |
 | 2026-12-18 | **Release v0.4.2**: Phases 30 to 35. |
 | 2026-12-18 | Phase 36 planned: an agent's lineage, read in one place (Tier 17 of the comparison, Palo Alto Networks buying Clutch Security). |
+| 2026-12-23 | Phase 36 shipped: an agent's lineage, read in one place. Every planned phase has shipped. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

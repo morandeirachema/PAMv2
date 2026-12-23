@@ -916,7 +916,7 @@ need systems and accounts PAMv2 does not run; they are in
 
 | Gap | Clutch Security (Idira, once it closes) | PAMv2 today |
 |---|---|---|
-| **One agent's lineage, read in one place** (planned as PAMv2's [Phase 36](../ROADMAP.md#phase-36--an-agents-lineage-read-in-one-place)) | The Identity Lineage graph: an agent traced from the person who deployed it through its tools and credentials to what it can reach | Every piece is held, none joins them: the owner on the agent, the people who delegated to it on the trail's rows, its grants and the credentials they admit, its reach in the ranking, what it actually opened in the chain. A lineage for each agent, from the estate alone and on every door that reads agents (the API, both consoles, the administration MCP), would answer what Clutch's graph answers for the identities PAMv2 holds |
+| ~~**One agent's lineage, read in one place**~~ **✅ shipped** (PAMv2's [Phase 36](../ROADMAP.md#phase-36--an-agents-lineage-read-in-one-place)) | The Identity Lineage graph: an agent traced from the person who deployed it through its tools and credentials to what it can reach | One request joins what PAMv2 holds: how the agent signs in, who answers for it and who did before, the people it acted for and the delegations between, each target it may reach and why, the credentials it was admitted to there, what it did, and what it was given and did not use. On every door that reads agents (`GET /api/agents/{id}/lineage`, both consoles, the administration MCP's `pam___lineage`); a list, not a graph, for the identities PAMv2 holds and no others |
 
 Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
 
@@ -942,8 +942,8 @@ self-hosted consoles (Tier 3's web session proxying, without SaaS), Phase 31 she
 Kubernetes pods with a token made for the session, Phase 32 the evidence in an S3 bucket
 with Object Lock, Phase 33 directory groups held just in time, Phase 34 MySQL and
 MariaDB accounts made per session, and Phase 35 removes a standing key a scan found (Tier 4),
-with a second administrator's approval. Tier 17's one row, an agent's lineage read in one
-place, is planned as Phase 36. Multi-tenancy stays a
+with a second administrator's approval. Phase 36 reads an agent's
+lineage in one place (Tier 17's one row). Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.
