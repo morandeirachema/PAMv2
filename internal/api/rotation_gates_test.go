@@ -266,6 +266,51 @@ func TestARotationOutOfReachSpendsNoApproval(t *testing.T) {
 	}
 }
 
+// TestARemediationAsksWhatARotationAsks: a reconcile that may reset a
+// password asks for every target the reset would change. A shared account is
+// reset at its home, so reaching one target that holds it is not enough
+// (finding FW).
+func TestARemediationAsksWhatARotationAsks(t *testing.T) {
+	g := newGated(t, "dc", "app-1")
+	_, creds := g.shared("old", "dc", "app-1")
+	g.set("app-1/svc", "changed there")
+	vic := seedProfileUser(t, g.srv, "vaulter", "vic", "manage_credentials", "read_inventory", "connect")
+	g.grant("vic", "app-1")
+	g.grant("somebody-else", "dc")
+
+	if code, body := g.post(vic, "/api/credentials/%d/rotate", creds["app-1"]); code != http.StatusForbidden {
+		t.Fatalf("a rotation at a home out of reach: %d %s", code, body)
+	}
+	code, body := g.post(vic, "/api/credentials/%d/reconcile?remediate=true", creds["app-1"])
+	if now := g.get("dc/svc"); now != "old" {
+		t.Fatalf("a remediation reset the password at a home out of reach: %d %s", code, body)
+	}
+	if code != http.StatusForbidden {
+		t.Fatalf("a remediation at a home out of reach: %d %s", code, body)
+	}
+	if rows := auditRows(t, g.st, "credential.reconcile_denied"); len(rows) != 1 || rows[0].Actor != "vic" {
+		t.Fatalf("credential.reconcile_denied rows = %+v", rows)
+	}
+	// Looking is still what the target named allows.
+	if code, body := g.post(vic, "/api/credentials/%d/reconcile", creds["app-1"]); code != http.StatusOK || !strings.Contains(body, "out_of_sync") {
+		t.Fatalf("a check alone: %d %s", code, body)
+	}
+
+	// A home that asks for an approval is asked for it, once.
+	g.grant("vic", "dc")
+	g.requireApproval("dc")
+	if code, body := g.post(vic, "/api/credentials/%d/reconcile?remediate=true", creds["app-1"]); code != http.StatusForbidden || g.get("dc/svc") != "old" {
+		t.Fatalf("with no approval at the home: %d %s", code, body)
+	}
+	g.approve(vic, "dc")
+	if code, body := g.post(vic, "/api/credentials/%d/reconcile?remediate=true", creds["app-1"]); code != http.StatusOK || !strings.Contains(body, `"remediated":true`) || g.get("dc/svc") == "old" {
+		t.Fatalf("approved at the home: %d %s", code, body)
+	}
+	if n := g.spent(); n != 1 {
+		t.Fatalf("%d approvals spent, want 1", n)
+	}
+}
+
 // TestAVendorsContractCoversEveryMember: a vendor whose contract covers one
 // member of a group does not change the others' password, and the approval it
 // holds is not spent on asking.

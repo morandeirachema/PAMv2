@@ -892,13 +892,22 @@ func (s *Server) reconcileCredentialHandler(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	// Same gate as rotation: with ?remediate=true this path resets the target's
-	// secret, so it must not be reachable for a target the caller is not
-	// authorized for.
-	if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.reconcile", auth.ActionReach) {
+	// Same gate as rotation: with ?remediate=true this path is one, so it asks
+	// for everything a rotation would change, which for a shared account is its
+	// home and not only the target named (finding FW). An account with nowhere
+	// to rotate is still checked, and the answer says why it was not reset.
+	remediate := r.URL.Query().Get("remediate") == "true"
+	changed := []heldAccount{{target, &cred.ID, cred.Username}}
+	if remediate {
+		var err error
+		if changed, err = s.changedByRotation(r.Context(), cred, target); err != nil && !errors.Is(err, ErrUnsupported) {
+			storeError(w, err)
+			return
+		}
+	}
+	if !s.gateEach(w, r, changed, "credential.reconcile") {
 		return
 	}
-	remediate := r.URL.Query().Get("remediate") == "true"
 	res := s.reconcileOne(r.Context(), cred, target, remediate)
 	writeJSON(w, http.StatusOK, res)
 }
