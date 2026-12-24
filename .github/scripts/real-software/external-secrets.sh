@@ -72,6 +72,7 @@ net "$NET"
 postgres "$NET" "$PG"
 # An OpenSSH server whose root signs in with a password and may change it:
 # what a rotation needs of a target.
+pull alpine:3.22
 docker build -q -t "$RUN_ID-rootsshd" - >/dev/null <<'EOF' || fail "the target's image did not build"
 FROM alpine:3.22
 RUN apk add --no-cache openssh && ssh-keygen -A && echo 'root:Root-Pa55-word-1' | chpasswd \

@@ -34,7 +34,7 @@ printf '^GET /admin\n' >"$WORK/certs/deny.txt"
 chmod 644 "$WORK"/certs/*
 
 say "Gitea over https ($GITEA_IMAGE)"
-docker pull -q "$GITEA_IMAGE" >/dev/null
+pull "$GITEA_IMAGE"
 net "$NET"
 run "$GITEA" --network "$NET" --network-alias gitea -p 127.0.0.1:13000:3000 -v "$WORK/certs:/certs:ro" \
 	-e USER_UID=1000 -e USER_GID=1000 -e GITEA__security__INSTALL_LOCK=true \

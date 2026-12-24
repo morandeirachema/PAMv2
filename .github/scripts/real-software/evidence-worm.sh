@@ -97,7 +97,7 @@ net "$NET"
 # quay.io's needs a login); pgsty/minio is MinIO built from its source, the
 # same server and the same "minio server", pinned by digest (amd64 and arm64).
 MINIO_IMAGE=pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
-docker pull -q "$MINIO_IMAGE" >/dev/null
+pull "$MINIO_IMAGE"
 run "$MINIO" --network "$NET" -p 127.0.0.1:19160:9000 -e MINIO_ROOT_USER="$S3_KEY" -e MINIO_ROOT_PASSWORD="$S3_SECRET" \
 	"$MINIO_IMAGE" server /data
 wait_http "$S3/minio/health/live"
@@ -122,6 +122,7 @@ grep -q "no Object Lock" <<<"$out" || fail "the refusal does not say why: $out"
 pass "refused: $(grep -o 'PAM_EVIDENCE_S3_BUCKET: [^"]*' <<<"$out" | head -1)"
 
 docker volume create "$REC" >/dev/null
+pull alpine:3.22
 docker run --rm -v "$REC:/rec" alpine:3.22 chown 65532:65532 /rec
 server() { # extra docker-run arguments
 	run "$SRV" --network "$NET" -p 127.0.0.1:18160:8080 -p 127.0.0.1:12262:2222 -v "$REC:/rec" \

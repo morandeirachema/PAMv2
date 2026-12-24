@@ -25,7 +25,7 @@ WORK=$(mktemp -d)
 on_exit rm -rf "$WORK"
 
 say "a Samba Active Directory domain controller"
-docker pull -q "$SAMBA_IMAGE" >/dev/null
+pull "$SAMBA_IMAGE"
 net "$NET"
 postgres "$NET" "$PG"
 run "$DC" --network "$NET" --privileged --hostname DC1 \
