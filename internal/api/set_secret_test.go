@@ -225,14 +225,14 @@ func (c *countedHost) Verify(ctx context.Context, t store.Target, u, s string) e
 func TestWhatCannotBeSetNeverReachesTheHost(t *testing.T) {
 	fs := &failAuditStore{Store: memstore.New()}
 	host := &countedHost{fleet: newFleet()}
-	srv, f, cred := oneAccount(t, fs, api.Options{Verifiers: map[string]rotate.Verifier{"ssh": host}, Rotators: map[string]rotate.Rotator{}})
+	srv, f, cred := oneAccount(t, fs, api.Options{CredentialFileMaxKB: 1, Verifiers: map[string]rotate.Verifier{"ssh": host}, Rotators: map[string]rotate.Rotator{}})
 	host.fleet = f
 	f.changedByHand("t-first-pw", "typed")
 	key, err := rotate.GenerateSSHKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	totp := seedTargetCred(t, srv, "ssh", "totp", "JBSWY3DPEHPK3PXP")
+	file := seedTargetCred(t, srv, "ssh", "file", "license-text")
 	first, err := fs.GetCredential(context.Background(), cred)
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestWhatCannotBeSetNeverReachesTheHost(t *testing.T) {
 	refused("no secret", 422, testAPIKey, cred, map[string]any{}, "secret is required")
 	refused("no such credential", 404, testAPIKey, 1<<40, map[string]any{"secret": "typed"}, "")
 	refused("a role that does not manage credentials", 403, auditor, cred, map[string]any{"secret": "typed"}, "")
-	refused("a one-time code's seed", 422, testAPIKey, totp, map[string]any{"secret": "typed"}, "this credential is a totp")
+	refused("a file", 422, testAPIKey, file, map[string]any{"secret": "typed"}, "this credential is a file")
 	refused("a key for a password", 422, testAPIKey, cred, map[string]any{"secret": key}, "is a private key")
 	refused("a password for a key", 422, testAPIKey, sshKey, map[string]any{"secret": "typed"}, "this credential is an ssh_key")
 	refused("a rotation with no rotator", 422, testAPIKey, cred, map[string]any{"secret": "typed", "rotate": true}, "nothing was changed")
