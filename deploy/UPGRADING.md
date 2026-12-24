@@ -832,6 +832,16 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.4: a password changed on the host
+
+- **Nothing to run or set.** Migration 0106 lets a kept secret version say it was replaced by
+  hand (`"reason":"set"`): whatever reads `GET /api/credentials/{id}/versions` should expect it.
+- **A receiver of rotation notices** may see a new `cause`, `set-by-hand`.
+- **A SIEM** receives `credential.set_secret_refused` as a finding: a password given for an account
+  was refused by its host, or was not vaulted.
+- **Credentials that `GET /api/reconcile` reports `out_of_sync`** can now be put right without
+  deleting them: the admin guide's *A password changed on the host*.
+
 ## After v0.4.3: a host that does not answer is not a wrong password
 
 - **A new reconcile status, `unverified`.** Whatever reads `POST /api/credentials/{id}/reconcile`,

@@ -12,6 +12,23 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Added: the vault is told the password a host has now (2026-12-24)
+
+- **A password changed on the host, and not through PAMv2, is put right in place** (finding FU).
+  No reset could do it, because every reset signs in with the old password. Give PAMv2 the one
+  the host has, `POST /api/credentials/{id}/secret` or option 13 on *Work with Vaulted
+  Credentials*: it is tried on the host and only then vaulted, on the same credential, so its
+  grants, dependents, versions and group stay. With `rotate` it is replaced at once by one only
+  PAMv2 knows.
+- **A secret the host refuses is never vaulted.** One that could not be checked is only when asked
+  (`accept_unverified`), and is recorded as untested.
+- **A credential group** stopped by one member's stale password is put right through that member,
+  and **a shared account with no home** can be told its new password, neither of which had a way.
+- Whoever subscribed to the account's rotations is told, with the cause `set-by-hand`.
+- Migration 0106. No new setting, and no route or tool for an agent.
+- **Open: finding FV.** Rotating a credential group through one of its members is refused where
+  approvals are single-use. Rotate the group itself.
+
 ## [0.4.4] - 2026-12-24
 
 PAMv2's tenth release: two fixes, found by looking here for the defects a competitor's release

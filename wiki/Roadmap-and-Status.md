@@ -35,7 +35,7 @@ yet in a release. Every planned phase has shipped.
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases PAMv2, signed and attested: v0.4.4, and its FIPS build | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
-| Two self-audits in December 2026, each fixed with tests; one finding open since 2026-12-24 (FU) | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
+| Two self-audits in December 2026, each fixed with tests; one finding open since 2026-12-24 (FV) | SCIM from a real provider and SQL Server's strict TLS not run anywhere (open items) |
 | CI upgrades a populated v0.1.1 and runs real clients against what it built (Phase 15), and a real SQL Server driver through the gateway, the browser extension in a real Chrome and External Secrets Operator on a real cluster (Phase 24) | |
 | Sessions over SSH, RDP, VNC, PostgreSQL, SQL Server, MySQL, web consoles, WinRM, Kubernetes operations and shells in pods; groups as grant subjects; one account for many targets; client certificates; an escrow export; raw TCP tunnels; a FIPS build; groups pushed by the identity provider over SCIM; the trail's signed head exported on a schedule; a signed notice when a secret rotates; the SSH authority's key in an HSM or in Vault; SSH keys found on targets; evidence in a bucket with Object Lock; directory groups held just in time; MySQL and MariaDB accounts made per session; a standing key removed on a finding, four eyes | No planned phase is left |
 | Each program does everything it did before the merge | |

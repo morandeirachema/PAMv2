@@ -179,8 +179,8 @@ Para que nadie lo dé por hecho:
   [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) dice qué cambia un despliegue que lo usaba.
 - Nadie ajeno al proyecto ha auditado PAMv2. Las [autoauditorías](docs/SECURITY-GAPS.md)
   recogen lo que el proyecto encontró en sí mismo, incluidos sus errores. Hay uno
-  abierto: una contraseña cambiada a espaldas de la bóveda se detecta, pero hay que corregirla a
-  mano (FU).
+  abierto: rotar un grupo de credenciales a través de uno de sus miembros se rechaza donde las
+  aprobaciones son de un solo uso; rotar el grupo mismo funciona (FV).
 - La CI actualiza una v0.1.1 con datos en cada push, y ejecuta un cliente
   OpenSSH real, un clúster de Kubernetes real y SQL Server con un certificado propio contra lo
   que construye (fase 15), y desde la fase 24 un controlador real de SQL Server a través de la
