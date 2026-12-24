@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-23 · Reflects: PAMv2 v0.4.3.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.3.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2644,9 +2644,9 @@ your parser to strip it).
 in the database (`siem.cursor`), and moves it only after the sink took the batch. A batch whose
 acknowledgement was lost, or one a replica was sending when it stopped, is sent again: deduplicate
 on `metadata.uid` (or on `X-PAMvMCP-Batch`). A replica that restarts resumes after the cursor.
-One reservation for syslog: TCP gives syslog no acknowledgement, so a batch written into a
-connection the receiver had already dropped can be lost; the next batch dials again. Use the
-HTTPS sink where every row must land.
+One reservation for syslog: it has no acknowledgement. A connection the receiver closed since the
+last batch is seen and dialled again before anything is sent, but a batch that is on its way when
+the connection ends can be lost. Use the HTTPS sink where every row must land.
 
 **One replica exports at a time.** The replicas share a lease in the database (`siem.lease`); the
 leader renews it every turn, the others wait and take over when it lapses (a crash) or at once
@@ -3945,6 +3945,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | §8.2: the syslog stream dials again when the receiver closed the connection between batches (finding FS). |
 | 2026-12-23 | PAMv2's Phase 36: §6.19, an agent's lineage read in one place, and a person's agents; `pam___lineage` (§9.1); option 10 on menus 2 and 16 (§4.1); the privilege class of §6.18 counts every way the server admits an agent. |
 | 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |
 | 2026-12-13 | PAMv2's Phase 20: the credentials the agents' door opens are in the server's escrow export; this program's own sealed state is not. |
