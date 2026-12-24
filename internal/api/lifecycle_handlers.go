@@ -86,7 +86,7 @@ func (s *Server) rotateAt(w http.ResponseWriter, r *http.Request, cred *store.Cr
 	if group != nil && !s.gateGroup(w, r, group) {
 		return
 	}
-	rotatedAt, err := s.rotateCredential(store.WithRotationCause(r.Context(), store.RotationCauseAdministrator), cred, target)
+	rotatedAt, err := s.rotateRecorded(r.Context(), cred, target)
 	if errors.Is(err, ErrUnsupported) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -104,18 +104,32 @@ func (s *Server) rotateAt(w http.ResponseWriter, r *http.Request, cred *store.Cr
 		return
 	}
 	if err != nil {
-		s.audit(r.Context(), "credential.rotate_failed",
-			fmt.Sprintf("credential:%d target:%s error:%v", cred.ID, target.Name, err))
-		s.log.Error("credential rotation failed", "credential", cred.ID, "target", target.Name, "err", err)
 		writeError(w, http.StatusBadGateway, "rotation failed: "+err.Error())
 		return
 	}
-	s.audit(r.Context(), "credential.rotate",
-		fmt.Sprintf("credential:%d target:%s user:%s", cred.ID, target.Name, cred.Username))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": cred.ID, "target": target.Name, "username": cred.Username,
 		"rotated": true, "rotated_at": rotatedAt,
 	})
+}
+
+// rotateRecorded is rotateCredential as an administrator asks for it, with the
+// row that says how it ended. A rotation that never began (no rotator, no
+// audit trail, a dependent that stopped it) has no such row: what stopped it
+// is recorded where it was found.
+func (s *Server) rotateRecorded(ctx context.Context, cred *store.Credential, target *store.Target) (time.Time, error) {
+	at, err := s.rotateCredential(store.WithRotationCause(ctx, store.RotationCauseAdministrator), cred, target)
+	switch {
+	case err == nil:
+		s.audit(ctx, "credential.rotate",
+			fmt.Sprintf("credential:%d target:%s user:%s", cred.ID, target.Name, cred.Username))
+	case errors.Is(err, ErrUnsupported), errors.Is(err, errAuditUnavailable), errors.Is(err, ErrPrevalidation):
+	default:
+		s.audit(ctx, "credential.rotate_failed",
+			fmt.Sprintf("credential:%d target:%s error:%v", cred.ID, target.Name, err))
+		s.log.Error("credential rotation failed", "credential", cred.ID, "target", target.Name, "err", err)
+	}
+	return at, err
 }
 
 // maxPasswordGenerationAttempts bounds generateUnusedPassword's retry loop.

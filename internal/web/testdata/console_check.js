@@ -337,6 +337,17 @@ const screens = [
     }),
   },
   {
+    // Finding FU: the secret a host already has, a key in a wider field.
+    name: "credsecret",
+    noRows: true,
+    src: /\n {6}credsecret\(\) \{\n[\s\S]*?\n {6}\},\n/,
+    state: (long) => ({
+      setSecretCred: long
+        ? { cred: { id: 9, username: LONGNAME, secret_type: "ssh_key" }, protocol: "ssh" }
+        : { cred: { id: 9, username: "svc-admin", secret_type: "password" }, protocol: "postgres" },
+    }),
+  },
+  {
     name: "doublelock",
     noRows: true,
     src: /\n {6}doublelock\(\) \{\n[\s\S]*?\n {6}\},\n/,

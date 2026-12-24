@@ -17,8 +17,8 @@ var errNotRecorded = fmt.Errorf("%w; nothing was done", errAuditUnavailable)
 // vaulted credential against a host, and for what, and reports whether it
 // could. Every path in this package that opens a credential in order to act on
 // a target itself calls it first: a brokered command, a Kubernetes operation, a
-// desktop, a rotation and the checks before it, a reconcile, an account scan,
-// a forensics pull. When the row cannot be written the caller stops, the
+// desktop, a rotation and the checks before it, a reconcile, a secret set by
+// hand, an account scan, a forensics pull. When the row cannot be written the caller stops, the
 // secret is never opened and the target is never reached.
 //
 // It is one function and one action name, credential.use, so that "every use
@@ -32,7 +32,7 @@ var errNotRecorded = fmt.Errorf("%w; nothing was done", errAuditUnavailable)
 // host for a credential used somewhere other than its own target (a management
 // credential reconfiguring a service on a dependent host; the caller quotes
 // that one, which an operator typed). op says what for: winrm, kubectl, rdp, vnc, rotate,
-// group-rotate, dependency, reconcile, discovery, forensics.
+// group-rotate, dependency, reconcile, set-secret, discovery, forensics.
 func (s *Server) recordUse(ctx context.Context, actor string, cred *store.Credential, where, op string) error {
 	if err := s.auditAs(ctx, actor, "credential.use",
 		fmt.Sprintf("credential:%d target:%s cred_user:%s op:%s", cred.ID, where, cred.Username, op)); err != nil {

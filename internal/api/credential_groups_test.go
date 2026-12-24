@@ -148,7 +148,7 @@ func TestAGroupRotationIsAllOrNothing(t *testing.T) {
 	delete(f.refuses, "t-node-b-pw")
 
 	f.pw["t-node-c-pw"] = "changed-by-hand"
-	if code, data := do2(http.MethodPost, fmt.Sprintf("/api/credential-groups/%d/rotate", gid), nil); code != http.StatusFailedDependency || !strings.Contains(string(data), "reconcile") {
+	if code, data := do2(http.MethodPost, fmt.Sprintf("/api/credential-groups/%d/rotate", gid), nil); code != http.StatusFailedDependency || !strings.Contains(string(data), "vault the one its target has") {
 		t.Fatalf("an out-of-sync member: %d %s, want 424", code, data)
 	}
 	if f.get("t-node-a-pw") != "node-a-pw" {

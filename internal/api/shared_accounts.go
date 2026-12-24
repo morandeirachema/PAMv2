@@ -155,7 +155,7 @@ func (s *Server) attachSharedAccount(w http.ResponseWriter, r *http.Request) {
 	// so the caller must reach it where it already is: every target that
 	// holds it, and its home. Otherwise manage_credentials on a target of
 	// one's own would carry another target's secret onto it.
-	if !s.gateSharedAccountReach(w, r, a) {
+	if !s.gateSharedAccountReach(w, r, a, "shared_account.attach") {
 		return
 	}
 	c, err := s.store.AttachSharedAccount(r.Context(), a.ID, target.ID)
@@ -169,8 +169,8 @@ func (s *Server) attachSharedAccount(w http.ResponseWriter, r *http.Request) {
 
 // gateSharedAccountReach writes a 403 and returns false unless the caller may
 // reach the account at every target holding it, and at its home, as a
-// rotation of any of them would ask.
-func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, a *store.SharedAccount) bool {
+// rotation of any of them would ask. action names the refusal's row.
+func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, a *store.SharedAccount, action string) bool {
 	creds, err := s.store.ListCredentials(r.Context(), 0, 0, 0)
 	if err != nil {
 		storeError(w, err)
@@ -188,7 +188,7 @@ func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, 
 			return false
 		}
 		homeHeld = homeHeld || (a.HomeTargetID != nil && *a.HomeTargetID == t.ID)
-		if !s.gateCredentialAccess(w, r, t, &c.ID, c.Username, "shared_account.attach", auth.ActionReach) {
+		if !s.gateCredentialAccess(w, r, t, &c.ID, c.Username, action, auth.ActionReach) {
 			return false
 		}
 	}
@@ -198,7 +198,7 @@ func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, 
 			storeError(w, err)
 			return false
 		}
-		if !s.gateCredentialAccess(w, r, t, nil, a.Username, "shared_account.attach", auth.ActionReach) {
+		if !s.gateCredentialAccess(w, r, t, nil, a.Username, action, auth.ActionReach) {
 			return false
 		}
 	}
