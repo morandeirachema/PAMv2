@@ -12,6 +12,25 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: two defects a competitor's release notes led to (2026-12-24)
+
+Tier 18 of the comparison put the defects Password Safe 26.4 fixed to this code. Two were here.
+
+- **A syslog collector that restarts misses nothing for it** (finding FS). The first batch after a
+  collector closed the connection was counted as delivered and never arrived, over TCP and TLS.
+  PAMv2 now sees the close and connects again before it sends. A batch on its way when the
+  connection ends can still be lost: syslog has no acknowledgement.
+- **A host that does not answer is not a wrong password** (finding FT). A reconcile reports it as
+  `unverified`, a status of its own, and `?remediate=true` resets nothing for it; one timed-out
+  check used to reset a password that was right. `GET /api/reconcile`, the scheduled pass and the
+  console count it apart, a credential group says its member did not answer, and a version restored
+  meanwhile is `untested`.
+- **A host that accepts an SSH connection and says nothing** ends the check at its time limit. It
+  used to hold the check, and the scheduled pass, for ever.
+- **Documented: what puts a wrong password right** (finding FU, open). `?remediate=true` was said to
+  heal a password changed behind the vault. It cannot, because a reset signs in with the password
+  the host refused; the admin guide says what to do instead.
+
 ## [0.4.3] - 2026-12-24
 
 PAMv2's ninth release: Phase 36, an agent's lineage read in one place, and three security fixes

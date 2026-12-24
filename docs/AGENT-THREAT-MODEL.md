@@ -245,8 +245,8 @@ copied credential of an agent bound to a key is refused.
 - **The SIEM gets what the trail holds, eventually.** The export is at-least-once and lags
   by its interval (seconds; more while the SIEM is down); rows written while it cannot deliver
   wait in the store, so an attacker who wipes the database before they leave takes those with
-  it. Syslog over TLS has no acknowledgement: a batch written into a connection the receiver
-  dropped can be lost; the HTTPS sink is the one to use where every row must land.
+  it. Syslog over TLS has no acknowledgement: a batch on its way when the connection ends can be
+  lost; the HTTPS sink is the one to use where every row must land.
 - **A decided outcome rests in the store** until collected: sealed by the vault under an AAD
   bound to the call, deleted on collection or expiry. A database dump alone does not yield it.
 - **A retained result is production data at rest** for `PAM_RESULT_RETENTION_DAYS` (off by
@@ -279,6 +279,7 @@ On the server's agent door:
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | The SIEM: what syslog can still lose is a batch on its way, no longer one sent after the receiver closed (finding FS). |
 | 2026-12-24 | The server's agent door: the password a host prints is removed by exact value (finding FQ), and a Windows command is read as Windows reads it (FR). |
 | 2026-12-23 | The server's agent door: the command runs as the account the call names, or not at all (finding FP). |
 | 2026-12-23 | PAMv2's Phase 36: MCP02 names the lineage, which says what an agent was given and did not use. |

@@ -970,7 +970,8 @@ read for every batch (16 KiB, one token, no spaces or control characters; its er
 the content); the response body is drained (64 KiB) and only a 2xx takes the batch; an error names
 the target (scheme, host, path; never the query) and the inner cause, never the URL error's full
 text. `NewSyslog(SyslogConfig{Addr, CA, Timeout, Hostname, Version})`: one TLS connection, dialled
-on the first batch and again after a failed write; the batch's frames (`<len> <msg>`, RFC 5425
+on the first batch and again after a failed write or once the receiver has closed it (`watch` reads
+each stream connection to its end; finding FS); the batch's frames (`<len> <msg>`, RFC 5425
 §4.3) in one write under a deadline; `Message(rec, host, version, pid)` = `<PRI>1 TIMESTAMP
 HOSTNAME pamvmcp PROCID ocsf-<class> [origin software="pamvmcp" swVersion="…"] BOM json` with PRI
 = authpriv (10)·8 + 4 (warning) for a Detection Finding or 6 (informational), TIMESTAMP the row's
@@ -3210,6 +3211,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | `NewSyslog`: a connection the receiver closed between batches is dialled again before the batch is written (`auditfwd.TestABatchAfterTheReceiverClosedArrives`, finding FS). |
 | 2026-12-24 | The plaintexts a call opens are noted by `vault.Decrypt` (`vault.Opened`), so the server's `ssh_exec` and `winrm_exec` are scrubbed by exact value too (finding FQ); in `pam-server` the Windows checks of `winrm_exec` are the server's `guardWinRM` (FR). Invariant 13. |
 | 2026-12-23 | Phase 36: §2.47, `api/lineage.go` (`GET /api/agents/{id}/lineage`, `GET /api/users/{id}/agents`, `pam___lineage`, `agent.lineage_read`); `ServerDoor.Reach`, which the privilege class of §2.38 reads too; `AuditStore.FindAudit` in every store; `RotatedAt` of a shared account's attachment. No migration. |
 | 2026-12-16 | Phase 29: `store.TargetKindMySQL`, `internal/agents/mysqlexec` (over the server's `internal/mysqlwire`), `Options.MySQL`, `db_query`'s third leg, the kind in `inventory.kindOf`, the handlers and both console screens. |

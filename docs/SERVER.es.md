@@ -592,9 +592,9 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   se dijo en una sesión como permiso aparte de saber que ocurrió; dar de alta un agente de
   endpoint con un código que caduca; saber quién es administrador en cada máquina; una sola
   lista ordenada por privilegio y por hallazgos; y probar de antemano aquello de lo que depende
-  un despliegue. Dos defectos que BeyondTrust corrigió también están aquí, y son hallazgos
-  abiertos de la [autoauditoría](SECURITY-GAPS.md#open-findings): un lote de eventos perdido
-  cuando el receptor de syslog cerró la conexión (FS), y un equipo que no responde tomado por
+  un despliegue. Dos defectos que BeyondTrust corrigió también estaban aquí, y se corrigieron el
+  mismo día ([autoauditoría](SECURITY-GAPS.md#fixed-findings)): un lote de eventos perdido
+  cuando el receptor de syslog cerraba la conexión (FS), y un equipo que no responde tomado por
   una contraseña equivocada (FT).
 
 ### No-objetivo deliberado

@@ -28,16 +28,12 @@
 
 ## Open findings
 
-Two, found on 2026-12-24 by putting the defects BeyondTrust fixed in Password Safe 26.4 to this
-code ([Tier 18](SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24)).
-Both were reproduced with a test. The four the review of 2026-12-16 left open (FK, FL, FM, FO)
-were closed on 2026-12-17; they are in the [index of fixed findings](#fixed-findings) below. FN
-is a choice, written up with the review.
+One, found on 2026-12-24 while FT was fixed. FN is a choice, written up with the review of
+2026-12-16.
 
 | # | Finding | What closing it takes |
 |---|---|---|
-| FS | The syslog stream loses a batch, silently, when the collector closes the connection (a restart, an idle timeout): TCP takes the first write after the close, so the batch (up to 500 rows) is counted as delivered and the cursor passes it. Over TCP and TLS, on the server's stream and the agent broker's, since v0.1.0. The rows stay in PAMv2's own trail; the HTTPS collector, which answers each batch, is not affected. The admin guide said there was no gap | Look for the receiver's close before each batch and dial again. A connection that dies while a batch is on its way stays a limit of syslog, which has no acknowledgement |
-| FT | A reconcile reports any failed check as `out_of_sync`, a host that is off or a check that timed out included, so drift is overstated; and with `?remediate=true`, which a person has to ask for (the scheduled pass never does), one timed-out check resets a password that was right | Tell a refused login from a host that did not answer, report the second as `unreachable`, and remediate only the first |
+| FU | `POST /api/credentials/{id}/reconcile?remediate=true` was documented as healing a password changed behind the vault, and cannot: every connector resets a password by signing in with the vaulted one, which is the one the target refused. It fails safely (`out_of_sync`, `remediation failed`, nothing changed), and rotating the credential, which the console advised, fails the same way. The exception is a shared account whose home still takes the password. Since v0.1.0 | A second, privileged credential named for a target, which resets an account whose own password no longer works; or a way to vault the password the target has now without deleting the credential |
 
 ## Accepted trade-offs
 
@@ -265,10 +261,20 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-204 findings, one line each, grouped by the review that found them. Each was closed with a
+206 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
+
+**Found by putting BeyondTrust's fixes to this code (2026-12-24)**
+
+From [Tier 18](SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24)
+of the comparison: defects Password Safe 26.4 fixed, looked for here.
+
+| # | Finding | Outcome |
+|---|---|---|
+| FS | The syslog stream lost a batch, silently, when the collector closed the connection (a restart, an idle timeout): TCP took the first write after the close, so the batch (up to 500 rows) counted as delivered and the cursor passed it. Over TCP and TLS, on the server's stream and the agent broker's, up to v0.4.3. The rows stay in PAMv2's own trail | fixed (each stream connection is watched for the collector's close and dialled again before a batch is written; `TestABatchAfterTheReceiverClosedArrives`). A batch on its way when the connection ends can still be lost: syslog has no acknowledgement |
+| FT | A reconcile reported any failed check as `out_of_sync`, a host that was off or a check that timed out included, and with `?remediate=true` one timed-out check reset a password that was right. A credential group and a restored version read a failed check the same way, and a host that accepted an SSH connection and said nothing held the check, and the scheduled pass with it, for ever. Up to v0.4.3 | fixed (`rotate.ErrLoginRefused`: only the target's own refusal is drift, anything else is `unverified` and never reset; a deadline on the SSH sign-in; `TestAHostThatDoesNotAnswerIsNotDrift`, `TestAnSSHCheckTellsARefusalFromNoAnswer`, `TestLoginRefused`, `TestASilentHostEndsTheSSHCheck`) |
 
 **Found while Phase 36 was written (2026-12-23)**
 
@@ -625,6 +631,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | FS and FT fixed. FU, found while FT was fixed: open. |
 | 2026-12-24 | FS and FT, found by putting BeyondTrust's fixes to this code (Tier 18 of the comparison): open. |
 | 2026-12-24 | FQ and FR, found while Phase 36 was written, fixed: a password a host prints never reaches the agent, and an agent's Windows command is held to the checks the manual promises. |
 | 2026-12-23 | FP, found while Phase 36 was written, fixed: an agent's command runs as the account it names. |

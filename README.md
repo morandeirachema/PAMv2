@@ -170,9 +170,8 @@ So nobody assumes it:
   agent broker in its own process instead, and [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) says what a
   deployment that used it changes.
 - No outside party has audited PAMv2. The [self-audits](docs/SECURITY-GAPS.md) record what the
-  project found in itself, including what it got wrong. Two are open: a batch of
-  events a syslog collector can miss (FS), and a host that does not answer taken for a wrong
-  password (FT).
+  project found in itself, including what it got wrong. One is open: a password
+  changed behind the vault is found, and has to be put right by hand (FU).
 - CI upgrades a populated v0.1.1 on every push, and runs a real OpenSSH
   client, a real Kubernetes cluster and SQL Server with a certificate of its own against what it
   built (Phase 15), and since Phase 24 a real SQL Server driver through the server's gateway,

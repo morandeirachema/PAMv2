@@ -1976,15 +1976,30 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
 
 # Reconcile one credential: does the vaulted secret still authenticate?
 curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/1/reconcile
-# → {"credential_id":1,...,"status":"in_sync"}   (or "out_of_sync" on drift)
+# → {"credential_id":1,...,"status":"in_sync"}
 
-# Reconcile + heal drift by rotating to a fresh PAM-managed secret
+# Reconcile and, if the target refused the password, try to reset it (see below)
 curl -H "X-API-Key: $PAM_API_KEY" -X POST "http://localhost:8080/api/credentials/1/reconcile?remediate=true"
 
 # Read-only drift scan across every credential (safe to run on a schedule)
 curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/reconcile
-# → {"checked":12,"out_of_sync":1,"results":[...]}
+# → {"checked":12,"out_of_sync":1,"unverified":2,"results":[...]}
 ```
+
+| `status` | What the check found |
+|---|---|
+| `in_sync` | The target took the vaulted secret |
+| `out_of_sync` | The target answered and refused it, or the vault could not open it |
+| `unverified` | The check could not be made: the target is off, did not answer in time, is not the host it should be, or does not take this kind of login. Its password may well be right, and `remediate=true` leaves it alone |
+| `unsupported` | There is nothing to check, or no way to check it |
+| `refused` | PAMv2 did not use the credential, because it could not record that first |
+
+**A password that is really wrong is put right by hand.** A reset signs in with the vaulted
+password, the one the target has just refused, so `remediate=true` answers `out_of_sync` with
+`remediation failed` (finding FU of [SECURITY-GAPS.md](SECURITY-GAPS.md#open-findings), open).
+The exception is a shared account, which is reset at its home target if the password still
+works there. Otherwise set the vaulted password on the target, restore a kept version (below),
+or delete the credential and vault it again with the password the target has.
 
 **Recorded first, or not done.** Whenever PAMv2 itself uses a vaulted credential
 against a host, it first writes a `credential.use` row that names the
@@ -2068,8 +2083,8 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   password, rotate again instead.
 - **`verified`** is PAMv2 trying the restored secret against the target:
   `yes` it logged in, `no` it did not (the restore is done all the same — you
-  may know something the check cannot see), `untested` there is no verifier
-  for that protocol.
+  may know something the check cannot see), `untested` the target did not
+  answer, or there is no verifier for that protocol.
 - **A restore can be undone.** What it displaces is kept as a version in turn
   (`"reason":"restore"`), even if the setting has since been turned off.
 - **A version is never shown.** Restore it, then reveal the credential in the
@@ -2588,10 +2603,10 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-g
 - **All or nothing.** Before anything changes: every member is a password
   credential PAMv2 can rotate, none is checked out, each passes
   `PAM_ROTATE_PREVALIDATE` if it is on, and each one's vaulted password still
-  logs in (a member out of sync answers `424` — reconcile it first). Then the
-  targets change in turn; if one refuses, the ones already changed are put
-  back (`502`, `credential.group_rotate_failed rolled_back:N`). Only when
-  every target has the new password is it vaulted for each.
+  logs in (`424` when a target refuses it, to put right first, or does not
+  answer). Then the targets change in turn; if one refuses, the ones already
+  changed are put back (`502`, `credential.group_rotate_failed rolled_back:N`).
+  Only when every target has the new password is it vaulted for each.
 - **Any path rotates the group.** Rotating one member — from its own screen,
   at check-in, on the max-age schedule, by reconcile — rotates every member,
   so you must be allowed to reach every member.
@@ -5429,11 +5444,11 @@ settings table), so a restart of PAMv2 resumes where it left off, and a collecto
 outage means the backlog is delivered once it comes back (the cursor only advances
 after a successful send). **Syslog has no acknowledgement, so a send can succeed and
 the records still not arrive.** Over `udp` nothing says whether they did. Over `tcp`
-and `tls`, the first batch after the collector closes the connection, as it does when
-it restarts, is lost without an error (finding FS of
-[SECURITY-GAPS.md](SECURITY-GAPS.md#open-findings), open). PAMv2's own trail keeps every
-row: compare against it, or send to an HTTPS collector (`PAM_SIEM_URL`, with the agent
-broker on), which answers each batch. In a multi-replica
+and `tls`, PAMv2 sees a collector that closed the connection, as it does when it
+restarts, and connects again before it sends; a batch that is on its way at that moment
+can still be lost. PAMv2's own trail keeps every row: compare against it, or send to an
+HTTPS collector (`PAM_SIEM_URL`, with the agent broker on), which answers each batch. In
+a multi-replica
 deployment one replica streams, under a **lease** in the settings table that the others
 take over when it lapses (the agent broker's engine since PAMv2's Phase 6), so you get one
 stream, not one per pod. Enabling it starts from the current head (it does not flood the
@@ -7546,6 +7561,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Reconciliation: `unverified`, a target that did not answer (finding FT), and what puts a wrong password right (FU, open). §9: a syslog stream connects again when the collector closed the connection (FS). |
 | 2026-12-24 | §9: what a syslog stream to a SIEM can lose, which the page said was nothing (finding FS). |
 | 2026-12-24 | *Command control*: an agent's Windows command is matched whatever its capitals and refused when it hides what runs, and an agent's refused command is an alert (finding FR). |
 | 2026-12-23 | PAMv2's Phase 36: *The agents a person answers for*, option 10 on *Work with Users*. |

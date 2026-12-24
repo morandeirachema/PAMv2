@@ -843,6 +843,18 @@ was in a release; a deployment that ran `main` in between should read this.
   history. It never went to a server that way, and it ends with the login
   (`PAM_LOGIN_TTL_HOURS`, 12 by default); on a shared computer, clear the history.
 
+## After v0.4.3: a host that does not answer is not a wrong password
+
+- **A new reconcile status, `unverified`.** Whatever reads `POST /api/credentials/{id}/reconcile`,
+  `GET /api/reconcile` or the `credential.reconcile` rows should expect it: a target that was off
+  or did not answer used to be `out_of_sync`. An alert on `out_of_sync` now fires only when the
+  target refused the password, or the vault could not open it. `credential.reconcile_scan` ends
+  with `unverified:N`.
+- **Compare your SIEM with the trail if it receives syslog over `tcp` or `tls`.** Until now the
+  first batch after the collector closed the connection (a restart, an idle timeout) was lost
+  without an error. The rows are in PAMv2's trail: `GET /api/audit`.
+- No migration and no new setting.
+
 ## After v0.4.2: what the server's agent tools left out
 
 - **Rotate a password an agent may have been shown.** Until now a host that printed the vaulted

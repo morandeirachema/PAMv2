@@ -211,7 +211,7 @@ What the server does, grouped by area. Every capability is exercised by tests an
 
 - **Hardened vault (envelope encryption)** — each secret is sealed with a per-secret [AES-256-GCM](https://pkg.go.dev/crypto/cipher) data key that is wrapped by a **pluggable Key Encryption Key (KEK)**: a `local` key for dev/test, or in production **[HashiCorp Vault Transit](https://developer.hashicorp.com/vault/docs/secrets/transit)**, **[AWS KMS](https://aws.amazon.com/kms/)**, or an on-prem **HSM via [PKCS#11](https://en.wikipedia.org/wiki/PKCS_11)** (`pkcs11`-tagged build) — the root key never leaves the KMS/HSM. Additional Authenticated Data binds each ciphertext to its owning target (a copied token fails to decrypt); versioned `v2:` tokens enable online KEK rotation.
 - **Target inventory & credentials API** — Linux/Windows machines with ssh/winrm/rdp endpoints; credentials are vaulted, listed (never returning secret material), revealed on demand (audited), and deleted. The JSON model *cannot* serialize the ciphertext (`json:"-"`).
-- **Credential lifecycle (rotation · reconciliation · checkout · discovery)** — `POST /api/credentials/{id}/rotate` generates a strong secret, sets it **on the target** (SSH `chpasswd` / WinRM `net user` / fresh `ssh_key`), and re-vaults it — the new password is never shown. `/reconcile` verifies the vaulted secret still authenticates and flags **out-of-sync drift** (`?remediate=true` heals it). **Checkout/check-in** grants an exclusive time-boxed lease and rotates the secret on return. **Discovery** (`/api/discovery/scan`) probes hosts for SSH/WinRM/RDP ports and can auto-onboard targets. A background worker rotates aged secrets and reconciles on a schedule; secrets can be rotated the moment a proxied session ends. **Dependent accounts** — declare a credential's consumers (Windows Services / Scheduled Tasks / IIS App Pools) and rotation updates each over WinRM, so rotating a service account doesn't break production.
+- **Credential lifecycle (rotation · reconciliation · checkout · discovery)** — `POST /api/credentials/{id}/rotate` generates a strong secret, sets it **on the target** (SSH `chpasswd` / WinRM `net user` / fresh `ssh_key`), and re-vaults it — the new password is never shown. `/reconcile` verifies the vaulted secret still authenticates and flags **out-of-sync drift**, told apart from a host that did not answer. **Checkout/check-in** grants an exclusive time-boxed lease and rotates the secret on return. **Discovery** (`/api/discovery/scan`) probes hosts for SSH/WinRM/RDP ports and can auto-onboard targets. A background worker rotates aged secrets and reconciles on a schedule; secrets can be rotated the moment a proxied session ends. **Dependent accounts** — declare a credential's consumers (Windows Services / Scheduled Tasks / IIS App Pools) and rotation updates each over WinRM, so rotating a service account doesn't break production.
 
 - **Zero Standing Privilege & operator certificates** — an `ssh_ca` credential stores **no secret at all**: the proxy mints a short-lived SSH certificate just-in-time per session. Operators can also prove possession of their own key and receive a short-lived certificate scoped to one principal and source address, revocable by serial through a published **KRL**. The host and CA keys are held in **shared custody** (vault-encrypted in the database, claimed atomically), so scaling past one replica no longer hands operators a different host key per pod.
 
@@ -938,14 +938,14 @@ one risk score and maps who is an administrator on each scanned machine. Pathfin
 role-based access, with a role of its own for reading what was said in an AI session.
 
 A defect one vendor fixed is a question to put to this code. Two had the wrong answer here, and
-are open findings of [the self-audit](SECURITY-GAPS.md#open-findings):
+were fixed the same day ([the self-audit](SECURITY-GAPS.md#fixed-findings), FS and FT):
 
 - **Events lost when the receiver had closed the connection.** Password Safe lost events sent
-  over TCP and TLS. PAMv2's syslog stream does too: the first batch after a collector closes
-  the connection is counted as delivered and never arrives (FS).
+  over TCP and TLS. So did PAMv2's syslog stream: the first batch after a collector closed the
+  connection counted as delivered and never arrived. It now connects again first.
 - **A password check that timed out, taken for a wrong password.** Password Safe queued a
-  needless reset. PAMv2 reports a host that did not answer as `out_of_sync`, and with
-  `?remediate=true` resets a password that was right (FT).
+  needless reset. PAMv2 reported a host that did not answer as `out_of_sync`, and with
+  `?remediate=true` reset a password that was right. It now says `unverified` and resets nothing.
 
 These it already answers:
 
