@@ -907,7 +907,9 @@ secret is one only PAMv2 knows and can prove is current.
   Reconciliation verifies the vaulted secret still authenticates. A password
   changed on the host cannot be rotated right, because a rotation signs in with
   the old one: `setCredentialSecret` (`set_secret.go`) tries the one the host has
-  and vaults it on the same credential.
+  and vaults it on the same credential. A rotation may change more than the
+  credential named (a group, a shared account's home): `changedByRotation` lists
+  it and `gateEach` asks each target once.
 - **Checkout/check-in** — an exclusive time-boxed lease (`PAM_CHECKOUT_TTL_MIN`)
   hands the secret to one holder; check-in **rotates** so the seen password dies.
   Enforced single-holder; an expired lease is invalidated (rotated) before re-issue.
@@ -1184,6 +1186,7 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Rotate/reconcile: `changedByRotation` and `gateEach` (findings FV and FW). |
 | 2026-12-24 | Rotate/reconcile: `setCredentialSecret`, for a password changed on the host (finding FU). |
 | 2026-12-24 | Command control: `guardWinRM`, for an agent's Windows command (finding FR). |
 | 2026-12-23 | §10: `agentAccount` chooses the account an agent's command runs as (finding FP). |

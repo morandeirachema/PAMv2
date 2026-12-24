@@ -816,10 +816,18 @@ endpoints arrive with the OT/approval phase).
     `ErrLoginRefused` always stops it; no answer, or no verifier, stops it
     unless `accept_unverified`. `displaceSecret` keeps the old envelope as a
     version (`set`), then `store.SwapCredentialSecret` from the envelope read,
-    so a rotation that landed meanwhile wins. `gateSetSecret` asks each target's
-    gate once, because each may spend a single-use approval: the shared
-    account's every target (`gateSharedAccountReach`), the group's members when
-    `rotate` will change them (`gateGroup`), or the credential's own.
+    so a rotation that landed meanwhile wins. `gateSetSecret` asks where the
+    secret is used: the shared account's every target (`gateSharedAccountReach`),
+    the group's members when `rotate` will change them (`gateGroup`), or the
+    credential's own.
+  - **An action on several accounts is gated by `gateEach`** (findings FV and FW),
+    never by one `gateCredentialAccess` after another: every account's grants and
+    vendor contract first, then each target's approval once, because an approval
+    may be good for one use. `changedByRotation` lists what a rotation changes (the
+    group's members; the target named and the shared account's home; or the
+    credential), for a rotation and for a reconcile with `remediate=true`. A
+    restore, like a secret set by hand, asks wherever the secret is injected
+    (`gateVaultedSecret`, finding FX).
   - `GET /api/reconcile`: read-only drift scan over every credential (safe to
     schedule). All three audit `credential.rotate` / `credential.reconcile` /
     `credential.remediate`.
@@ -1659,6 +1667,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | `gateEach`, `gateReach`, `gateApproval`, `changedByRotation`, `gateVaultedSecret`: what an action on several accounts asks, each target once (findings FV, FW, FX). |
 | 2026-12-24 | `POST /api/credentials/{id}/secret` (finding FU): `setCredentialSecret`, `gateSetSecret`, `displaceSecret`; `rotateRecorded`, an administrator's rotation with the row that says how it ended; `store.RotationCauseSet`; a version's reason `set` (migration 0106). |
 | 2026-12-24 | `rotate.ErrLoginRefused` and the reconcile status `unverified` (finding FT); `winrm.LoginRefused`; a deadline on the SSH connector's sign-in. `auditfwd`: a stream the collector closed is dialled again before a batch is written (FS). |
 | 2026-12-24 | `vault.Opened`: what a brokered call opens is noted by `Decrypt` (finding FQ). `guardWinRM` (`api/credentials.go`): an agent's Windows command meets `cmdguard.WindowsEvasion` and `BlockedFold` before the deny list, and an agent's refused command is an alert, `command.blocked` (FR). |

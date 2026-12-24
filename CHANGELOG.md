@@ -26,8 +26,19 @@ kept as it was written:
   and **a shared account with no home** can be told its new password, neither of which had a way.
 - Whoever subscribed to the account's rotations is told, with the cause `set-by-hand`.
 - Migration 0106. No new setting, and no route or tool for an agent.
-- **Open: finding FV.** Rotating a credential group through one of its members is refused where
-  approvals are single-use. Rotate the group itself.
+
+### Fixed: what a rotation asks of whoever starts it (2026-12-24)
+
+- **A remediation asks for a shared account's home** (finding FW). `reconcile?remediate=true` resets
+  a shared account at its home, and asked only for the target named: who reached one target holding
+  the account could have its password replaced at a home they may not reach.
+- **Restoring a shared account's version asks at every target holding it** (finding FX), because
+  every one of them injects what is restored.
+- **One approval per target** (finding FV). Rotating a credential group through a member, or a
+  shared account through its home, asked one target for two approvals: where they are single-use, it
+  spent them and was refused.
+- **A rotation that is refused spends no approval** when a grant or a vendor contract is what
+  refused it: all of those are checked first.
 
 ## [0.4.4] - 2026-12-24
 

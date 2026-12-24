@@ -2123,6 +2123,8 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   (`"reason":"restore"`), even if the setting has since been turned off.
 - **A version is never shown.** Restore it, then reveal the credential in the
   ordinary way, with the grants, approval and audit that carries.
+- **A shared account's version** is what every target holding the account injects
+  next, so you must be allowed to reach them all.
 - Needs `manage_credentials` and everything a rotation of that credential
   needs (its target's grants, an approved request where required). Audited as
   `credential.version_restore … verified:yes|no|untested`.
@@ -2643,7 +2645,10 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-g
   Only when every target has the new password is it vaulted for each.
 - **Any path rotates the group.** Rotating one member — from its own screen,
   at check-in, on the max-age schedule, by reconcile — rotates every member,
-  so you must be allowed to reach every member.
+  so you must be allowed to reach every member. Each target that requires
+  approval is asked for one, once, whichever way you start it and however many
+  of the group's accounts it holds, and only after your grants on all of them
+  have passed.
 - **What stays per member**: each keeps its replaced secret as a version, its
   own reuse history (the new password is outside every member's), and its
   consumers, updated as usual.
@@ -2681,7 +2686,8 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/shared-accou
 - **Rotated once, where it lives.** Rotating an attachment, by any path (its
   own screen, check-in, the max-age schedule, reconcile), runs at the
   account's home and changes the one vaulted password every attachment reads;
-  you must be allowed to reach the target you named and the home. An account
+  you must be allowed to reach the target you named and the home, and
+  `reconcile` asks for the home only with `remediate=true`. An account
   with no home is not rotated by PAMv2 (`422`). The agent broker's own
   rotation refuses an attachment and names this route.
 - **What an attachment cannot take**: a DoubleLock of its own (`409`: the
@@ -7596,6 +7602,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | What a rotation asks: one approval per target (FV), a shared account's home when a remediation may reset it (FW), and every target holding it when a version is restored (FX). |
 | 2026-12-24 | A password changed on the host: vault the one it has now (`POST /api/credentials/{id}/secret`, option 13; finding FU, fixed). The notice cause `set-by-hand`. |
 | 2026-12-24 | Reconciliation: `unverified`, a target that did not answer (finding FT), and what puts a wrong password right (FU, open). §9: a syslog stream connects again when the collector closed the connection (FS). |
 | 2026-12-24 | §9: what a syslog stream to a SIEM can lose, which the page said was nothing (finding FS). |
