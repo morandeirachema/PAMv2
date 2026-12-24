@@ -179,6 +179,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/shared-accounts/{id}/targets", s.authz(auth.CapManageCredentials, s.attachSharedAccount))
 	s.mux.Handle("POST /api/shared-accounts/{id}/rotate", s.authz(auth.CapManageCredentials, s.rotateSharedAccount))
 	s.mux.Handle("POST /api/credentials/{id}/versions/{vid}/restore", s.authz(auth.CapManageCredentials, s.restoreSecretVersion))
+	s.mux.Handle("POST /api/credentials/{id}/secret", s.authz(auth.CapManageCredentials, s.setCredentialSecret))
 	s.mux.Handle("POST /api/credentials/{id}/reconcile", s.authz(auth.CapManageCredentials, s.reconcileCredentialHandler))
 	s.mux.Handle("GET /api/reconcile", s.authz(auth.CapManageCredentials, s.reconcileAllHandler))
 	s.mux.Handle("POST /api/credentials/{id}/checkout", s.authz(auth.CapRevealSecret, s.checkoutCredential))

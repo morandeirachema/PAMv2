@@ -477,6 +477,7 @@
   let restrictions = []; // Phase 275: per-subject restriction rules (command patterns, transfer sizes)
   let banners = { login: "", session: "" }; // Phase 276: the login banner (sign-on) and the session notice (desktop consent)
   let dlockCred = null;  // Phase 187: the credential DoubleLock is being set on
+  let setSecretCred = null;  // finding FU: {cred, protocol} whose secret is being set
   let dlockAsk = null;   // Phase 309: {cred, op} waiting for a DoubleLock password
   let scimKeys = [];     // Phase 187: SCIM client keys (menu 29)
   let newScimKey = null; // shown once, like an agent key
@@ -2423,7 +2424,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         const credTarget = (c) => ({ id: c.target_id, name: tn[c.target_id] || String(c.target_id) });
         const canManage = can("manage_credentials"), canReveal = can("reveal_secret");
         const optsHelp = [canReveal && "5=Display secret   6=Check-out   11=One-time code (totp)", canManage && "7=Rotate   8=Reconcile", canManage && "4=Delete", "9=Dependents",
-          canReveal && "10=DoubleLock on/off", canManage && "12=Previous secrets"].filter(Boolean).join("   ");
+          canReveal && "10=DoubleLock on/off", canManage && "12=Previous secrets   13=Set secret"].filter(Boolean).join("   ");
         // DoubleLock (Phase 135) shipped with routes and no screen, so the only
         // way to put a second password on a credential — or take it off — was
         // curl. Phase 187 found it by diffing the route table against the
@@ -2462,9 +2463,10 @@ ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add credential" : ""}   F12=Ca
               }
               else if (o === "6") { const r = await withSessionMFA(credTarget(c), "POST", `/api/credentials/${c.id}/checkout`, {}); viewCred = { id: r.credential_id, target_id: r.target, username: r.username, secret_type: "check-out", secret: r.secret, expires_at: r.expires_at }; return go("credview"); }
               else if (o === "7") { await api("POST", `/api/credentials/${c.id}/rotate`, {}); say(`CREDENTIAL ${c.id} ROTATED.`); }
-              else if (o === "8") { const r = await api("POST", `/api/credentials/${c.id}/reconcile`, {}); say(`CREDENTIAL ${c.id}: ${String(r.status || "checked").toUpperCase()}${r.detail ? " — " + r.detail : ""}.`); }
+              else if (o === "8") { const r = await api("POST", `/api/credentials/${c.id}/reconcile`, {}); say(`CREDENTIAL ${c.id}: ${String(r.status || "checked").toUpperCase()}${r.detail ? " — " + r.detail : ""}.${r.status === "out_of_sync" ? " IF IT WAS CHANGED ON THE HOST, 13=SET SECRET VAULTS THE ONE IT HAS NOW." : ""}`); }
               else if (o === "9") { return openDeps(c.id); }
               else if (o === "12") { return openSecretVersions(c); }
+              else if (o === "13") { setSecretCred = { cred: c, protocol: (targets.find((t) => t.id === c.target_id) || {}).protocol || "" }; return go("credsecret"); }
               else if (o === "10") {
                 // On needs a holder and a password, so it goes to a form. Off
                 // needs the password too (a lock anyone could lift would be
@@ -3673,6 +3675,43 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
 
 
 
+
+      // Credentials → 13 — the vault is told the secret the host already has
+      // (finding FU): for a password somebody changed on the host, which no
+      // rotation can put right because it signs in with the old one.
+      credsecret() {
+        back = "creds";
+        const { cred: c, protocol } = setSecretCred || { cred: {}, protocol: "" };
+        const isKey = c.secret_type === "ssh_key";
+        const rotates = ["ssh", "winrm", "mysql"].includes(protocol);
+        term.innerHTML = `${head("PAMSETSEC", "Set Secret")}
+Vaults the ${isKey ? "private key" : "password"} the host has now, when it was changed there and not by PAMv2. It is
+tried on the host first: one the host refuses is never vaulted. The one it replaces is kept.
+
+<div class="indent">Credential  . . . . :  <span class="white">${esc(c.id)}</span> (${esc(c.username || "")})</div>
+
+<form id="f-add" class="indent">
+<label>${isKey
+  ? `Private key . . . . :  <textarea name="secret" rows="8" cols="66" required autofocus spellcheck="false" autocomplete="off"></textarea>`
+  : `Password  . . . . . :  <input name="secret" type="password" size="28" required autofocus autocomplete="new-password">`}</label>
+<label>Rotate it at once . :  <input name="rotate" type="checkbox"${rotates ? " checked" : ""}>   <span class="cyan">replaces what you typed with one only PAMv2 knows, on the host too</span></label>
+<label>Vault if untested . :  <input name="accept_unverified" type="checkbox">   <span class="cyan">only if the host does not answer, or PAMv2 cannot check its logins</span></label>
+<input type="submit" hidden>
+</form>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-add").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          try {
+            const r = await api("POST", `/api/credentials/${c.id}/secret`,
+              { secret: String(f.secret || ""), rotate: !!f.rotate, accept_unverified: !!f.accept_unverified });
+            const left = r.dependents_not_updated ? ` ${r.dependents_not_updated} DEPENDENT(S) NOT UPDATED: 9=DEPENDENTS.` : "";
+            const turned = r.rotated === true ? " AND ROTATED" : "";
+            say(`CREDENTIAL ${c.id} VAULTED${turned}. LOGIN CHECK AGAINST THE TARGET: ${String(r.verified).toUpperCase()}.${left}${r.rotated === false ? " NOT ROTATED: " + r.rotate_error : ""}`, r.rotated === false);
+            await openCreds();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
 
       doublelock() {
         back = "creds";
@@ -4948,7 +4987,7 @@ Read-only drift scan: does each vaulted secret still authenticate to its target?
 ${rep ? `<div class="white">Checked: ${esc(rep.checked)}   Out of sync: <span class="${rep.out_of_sync ? "red" : "green"}">${esc(rep.out_of_sync)}</span>   Could not be checked: <span class="${rep.unverified ? "amber" : "green"}">${esc(rep.unverified || 0)}</span></div>
 <table><tr><th>Cred</th><th>Target</th><th>User</th><th>Status</th><th>Detail</th></tr>
 ${(rep.results || []).map((r) => `<tr><td>${esc(r.credential_id)}</td><td>${pad(r.target, 14)}</td><td>${pad(r.username, 12)}</td><td class="${r.status === "out_of_sync" ? "red" : r.status === "in_sync" ? "green" : "amber"}">${esc(r.status)}</td><td class="detail">${esc(r.detail || "")}</td></tr>`).join("")}</table>` : `<div class="cyan">Loading…</div>`}
-<div class="cyan">out_of_sync: the host refused the vaulted password. A rotation signs in with it too, so set it right on the host first.</div>
+<div class="cyan">out_of_sync: the host refused the vaulted password. If it was changed there, vault the one it has now: Work with Credentials, 13.</div>
 <div class="cyan">unverified: the host did not answer, or not as expected. Its password may well be right.</div>
 ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
       },
