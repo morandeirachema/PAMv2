@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -68,7 +69,9 @@ type SyslogConfig struct {
 // between batches: on TLS framed by octet counting (RFC 5425 §4.3) for RFC
 // 5424 and OCSF, on TCP (and for CEF and LEEF on TLS) one message per line,
 // on UDP one datagram each. A write that fails closes the connection; the
-// next batch dials again.
+// next batch dials again. So does a batch that finds the receiver has closed
+// the connection since the last one (finding FS): TCP would take the write,
+// and the batch would count as delivered.
 type SyslogSink struct {
 	cfg  SyslogConfig
 	host string
@@ -76,6 +79,9 @@ type SyslogSink struct {
 
 	mu   sync.Mutex
 	conn net.Conn
+	// gone is closed once the receiver has closed conn; nil on UDP, which has
+	// no close to see.
+	gone chan struct{}
 }
 
 // Facility and severities (RFC 5424 §6.2.1): authpriv, warning for a
@@ -140,13 +146,39 @@ func (s *SyslogSink) Close() error {
 	if s.conn == nil {
 		return nil
 	}
+	return s.drop()
+}
+
+// drop closes the connection and forgets it. The caller holds mu.
+func (s *SyslogSink) drop() error {
 	err := s.conn.Close()
-	s.conn = nil
+	s.conn, s.gone = nil, nil
 	return err
 }
 
+// watch reads conn until it ends and then closes gone. A syslog receiver sends
+// nothing back, so the read returns when the receiver closes (on TLS, its
+// close_notify) or when drop does; anything it does send is discarded.
+func watch(conn net.Conn, gone chan<- struct{}) {
+	_, _ = io.Copy(io.Discard, conn)
+	close(gone)
+}
+
+// receiverClosed reports whether the receiver has closed the connection. The
+// caller holds mu.
+func (s *SyslogSink) receiverClosed() bool {
+	select {
+	case <-s.gone: // nil on UDP, and so never ready
+		return true
+	default:
+		return false
+	}
+}
+
 // Send implements Sink: on a stream every frame of the batch in one write, on
-// UDP a datagram per record.
+// UDP a datagram per record. A connection the receiver closed between batches
+// is dialled again before anything is written. One it closes while the batch
+// is on its way can still lose it: syslog has no acknowledgement.
 func (s *SyslogSink) Send(ctx context.Context, recs []Record) error {
 	msgs := make([][]byte, 0, len(recs))
 	for _, r := range recs {
@@ -158,12 +190,19 @@ func (s *SyslogSink) Send(ctx context.Context, recs []Record) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.conn != nil && s.receiverClosed() {
+		_ = s.drop()
+	}
 	if s.conn == nil {
 		c, err := s.dial(ctx)
 		if err != nil {
 			return fmt.Errorf("auditfwd: syslog receiver %s: %v", s.Target(), err)
 		}
 		s.conn = c
+		if s.cfg.Network != "udp" {
+			s.gone = make(chan struct{})
+			go watch(c, s.gone)
+		}
 	}
 	deadline := time.Now().Add(s.cfg.Timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
@@ -185,8 +224,7 @@ func (s *SyslogSink) Send(ctx context.Context, recs []Record) error {
 		_, err = s.conn.Write(buf.Bytes())
 	}
 	if err != nil {
-		_ = s.conn.Close()
-		s.conn = nil
+		_ = s.drop()
 		return fmt.Errorf("auditfwd: writing to syslog receiver %s: %v", s.Target(), err)
 	}
 	return nil

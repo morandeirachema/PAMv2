@@ -179,11 +179,13 @@ func TestSyslogOverTLS(t *testing.T) {
 	}
 }
 
-// A receiver that drops the connection costs the sink one failed write: it
-// dials again for the next batch, and the export carries on to the head.
-// (A batch written into a connection the receiver had already closed can be
-// lost: TCP gives syslog no acknowledgement. MANUAL says so and recommends
-// the HTTPS sink where every batch must land.)
+// A receiver that drops the connection costs the sink at most one failed
+// write: it dials again for the next batch, and the export carries on to the
+// head. That a batch is not written into a connection the receiver has closed
+// is auditfwd's TestABatchAfterTheReceiverClosedArrives; one that is on its
+// way when the receiver closes can still be lost, since TCP gives syslog no
+// acknowledgement. The manual says so and recommends the HTTPS sink where
+// every batch must land.
 func TestSyslogReconnects(t *testing.T) {
 	ctx := context.Background()
 	r := newReceiver(t)
