@@ -21,11 +21,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/rotate"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -177,9 +179,10 @@ func (s *Server) restoreSecretVersion(w http.ResponseWriter, r *http.Request) {
 	}
 	verified := "untested"
 	if verifier, ok := s.verifiers[target.Protocol]; ok {
+		// A host that did not answer has not said no.
 		if verr := verifier.Verify(pctx, *target, cred.Username, secret); verr == nil {
 			verified = "yes"
-		} else {
+		} else if errors.Is(verr, rotate.ErrLoginRefused) {
 			verified = "no"
 		}
 	}

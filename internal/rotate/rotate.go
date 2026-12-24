@@ -21,7 +21,10 @@ import (
 	"github.com/morandeirachema/pamv2/internal/fips"
 	"io"
 	"math/big"
+	"net"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +42,26 @@ type Rotator interface {
 }
 
 // Verifier reports whether secret still authenticates username to target
-// (nil = in sync). A non-nil error is drift or an unreachable target.
+// (nil = in sync). An error that is ErrLoginRefused is drift: the target
+// answered, and refused this secret. Any other error says nothing about the
+// secret, only that the check could not be made: the target is off, did not
+// answer in time, is not the host it should be, or does not take this kind of
+// login. A caller must not call that drift, nor reset a secret for it
+// (finding FT).
 type Verifier interface {
 	Verify(ctx context.Context, target store.Target, username, secret string) error
+}
+
+// ErrLoginRefused is what a Verifier returns when the target answered and
+// refused the secret.
+var ErrLoginRefused = errors.New("the target refused the login")
+
+// verdict is a failed check as a Verifier returns it: drift only when refused.
+func verdict(err error, refused bool) error {
+	if refused {
+		return fmt.Errorf("%w: %w", ErrLoginRefused, err)
+	}
+	return fmt.Errorf("the login could not be checked: %w", err)
 }
 
 // --- password generation ---
@@ -214,7 +234,38 @@ func (c SSHConnector) dialAuth(target store.Target, username string, auth ssh.Au
 		Timeout:         c.timeout(),
 	}
 	fips.SSH(&cfg.Config) // approved algorithms in the FIPS build (PAMv2's Phase 22)
-	return ssh.Dial("tcp", fmt.Sprintf("%s:%d", target.Host, target.Port), cfg)
+	// cfg.Timeout bounds the TCP connection alone, so the handshake has a
+	// deadline of its own: a host that accepts and then says nothing would
+	// otherwise hold the caller, and the scheduled pass with it, for ever.
+	addr := net.JoinHostPort(strings.Trim(target.Host, "[]"), strconv.Itoa(target.Port))
+	conn, err := net.DialTimeout("tcp", addr, c.timeout())
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(c.timeout()))
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return ssh.NewClient(cc, chans, reqs), nil
+}
+
+// sshRefused reports whether err is the server's refusal of a secret offered by
+// method ("password" or "publickey"). The library has no type for it, only
+// this sentence, which it writes once the server has answered every method it
+// tried; TestAnSSHCheckTellsARefusalFromNoAnswer holds the wording. A method
+// missing from the list was never offered (the server takes no passwords), so
+// nothing was refused.
+func sshRefused(err error, method string) bool {
+	const said = "ssh: handshake failed: ssh: unable to authenticate, attempted methods ["
+	tried, ok := strings.CutPrefix(err.Error(), said)
+	if !ok {
+		return false
+	}
+	tried, _, _ = strings.Cut(tried, "]")
+	return slices.Contains(strings.Fields(tried), method)
 }
 
 // dial opens an SSH client to the target as username using password auth.
@@ -280,11 +331,15 @@ func (c SSHConnector) execGuard(ctx context.Context, sess io.Closer) func() {
 func (c SSHConnector) Verify(_ context.Context, target store.Target, username, secret string) error {
 	auth, err := authMethod(secret)
 	if err != nil {
-		return err
+		return verdict(err, false)
+	}
+	method := "password"
+	if strings.Contains(secret, "PRIVATE KEY") {
+		method = "publickey"
 	}
 	client, err := c.dialAuth(target, username, auth)
 	if err != nil {
-		return fmt.Errorf("ssh auth failed: %w", err)
+		return verdict(err, sshRefused(err, method))
 	}
 	_ = client.Close()
 	return nil
@@ -519,14 +574,15 @@ type WinRMConnector struct {
 	Runner winrm.Runner
 }
 
-// Verify runs a trivial command; a clean exit means the credential authenticates.
+// Verify runs a trivial command; a clean exit means the credential
+// authenticates. Another exit is not a refused login: the host ran the command.
 func (c WinRMConnector) Verify(ctx context.Context, target store.Target, username, secret string) error {
 	res, err := c.Runner.Run(ctx, target.Host, target.Port, username, secret, "cmd /c ver")
 	if err != nil {
-		return fmt.Errorf("winrm auth failed: %w", err)
+		return verdict(err, winrm.LoginRefused(err))
 	}
 	if res.ExitCode != 0 {
-		return fmt.Errorf("winrm verify exit %d", res.ExitCode)
+		return verdict(fmt.Errorf("winrm verify exit %d", res.ExitCode), false)
 	}
 	return nil
 }

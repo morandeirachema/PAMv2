@@ -39,7 +39,7 @@ func (f *fakeConnector) Verify(_ context.Context, _ store.Target, _, secret stri
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.actual != "" && secret != f.actual {
-		return fmt.Errorf("authentication failed")
+		return fmt.Errorf("%w: authentication failed", rotate.ErrLoginRefused)
 	}
 	return nil
 }

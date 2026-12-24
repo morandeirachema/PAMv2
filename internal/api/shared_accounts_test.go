@@ -46,7 +46,7 @@ func (d *domain) Verify(_ context.Context, _ store.Target, _, secret string) err
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if secret != d.pw {
-		return fmt.Errorf("authentication failed")
+		return fmt.Errorf("%w: authentication failed", rotate.ErrLoginRefused)
 	}
 	return nil
 }
