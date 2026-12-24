@@ -2261,6 +2261,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-18 | Phase 36 planned: an agent's lineage, read in one place (Tier 17 of the comparison, Palo Alto Networks buying Clutch Security). |
 | 2026-12-23 | Phase 36 shipped: an agent's lineage, read in one place. Every planned phase has shipped. |
 | 2026-12-24 | **Release v0.4.3**: Phase 36, and the fixes of findings FP, FQ and FR and of single sign-on. |
+| 2026-12-24 | **Release v0.4.4**: the fixes of findings FS and FT. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

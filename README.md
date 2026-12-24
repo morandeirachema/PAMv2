@@ -58,8 +58,8 @@ target and never the requester, and every action leaves a record the requester c
   MySQL accounts made per session (and MariaDB), a standing key removed on a finding, with a
   second administrator's approval, and an agent's lineage, read in one place. Every planned phase
   has shipped. The
-  latest release is v0.4.3, signed and attested ([changelog](CHANGELOG.md)): Phase 36, and security
-  fixes in what the server runs for an agent. `pam-server` is the one binary, and it runs the agent broker in its process
+  latest release is v0.4.4, signed and attested ([changelog](CHANGELOG.md)): fixes to the syslog
+  stream and to reconciliation. `pam-server` is the one binary, and it runs the agent broker in its process
   when the agent broker's policy file is set.
 - **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
@@ -162,7 +162,7 @@ Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 So nobody assumes it:
 
-- v0.4.3 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
+- v0.4.4 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
   maintainer's decision. v0.1.0 was the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.

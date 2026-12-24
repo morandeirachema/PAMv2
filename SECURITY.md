@@ -133,14 +133,15 @@ an older release is a new release on top of the newest, not a backport. `main`
 between releases is pre-release: it holds every fix, but pin a tag or digest
 for anything you run.
 
-The newest release is **v0.4.3**, Phase 36 and the fixes of findings FP, FQ and FR
-([docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md)), which v0.1.1 to v0.4.2 have, with its FIPS
-build; v0.1.0 also published the agent broker's own image, its last:
+The newest release is **v0.4.4**, the fixes of findings FS and FT
+([docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md)), which releases up to v0.4.3 have, on top of
+v0.4.3's fixes of FP, FQ and FR, which v0.1.1 to v0.4.2 have, with its FIPS build; v0.1.0 also
+published the agent broker's own image, its last:
 
 | Program | Image | Where |
 |---|---|---|
-| PAMv2, `pam-server` with the agent broker in it | `ghcr.io/morandeirachema/pamv2:0.4.3` | signed and attested; tag `v0.4.3`; its digest is in the [changelog](CHANGELOG.md) and on the [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.3) |
-| Its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `ghcr.io/morandeirachema/pamv2:0.4.3-fips` | the same tag, signed and attested the same way; its digest beside the other |
+| PAMv2, `pam-server` with the agent broker in it | `ghcr.io/morandeirachema/pamv2:0.4.4` | signed and attested; tag `v0.4.4`; its digest is in the [changelog](CHANGELOG.md) and on the [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.4) |
+| Its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `ghcr.io/morandeirachema/pamv2:0.4.4-fips` | the same tag, signed and attested the same way; its digest beside the other |
 | The agent broker, alone (v0.1.0) | `ghcr.io/morandeirachema/pamv2-broker:0.1.0` | its last release, not supported: the agent broker runs in `pam-server` |
 
 The predecessors' releases (`pamv1/v…`, `pamvmcp/v…`) are not supported: their fixes ship in

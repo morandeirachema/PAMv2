@@ -12,6 +12,26 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-24
+
+PAMv2's tenth release: two fixes, found by looking here for the defects a competitor's release
+fixed. **Upgrade if a SIEM receives syslog over `tcp` or `tls`, or if you reconcile with
+`?remediate=true`**: up to v0.4.3 a batch of audit rows could be lost when the collector closed the
+connection, and one timed-out check could reset a password that was right (findings FS and FT of
+[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md), where FU is open: a password changed behind the
+vault is put right by hand). A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.4`, `pam-server` with the agent broker in it | `sha256:c9fa5afa6eea012bc7f714a68bd79feed8d9e81331a64859bc078173c0f04511` |
+| `ghcr.io/morandeirachema/pamv2:0.4.4-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:e12c1179b8b11149b8c242c00707aca4d2659c9400544357b70afc6b39e74e05` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.4) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.3 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, in its section *After v0.4.3*: no migration and
+no new setting, a new reconcile status to expect, and a SIEM to compare with the trail.
+
 ### Fixed: two defects a competitor's release notes led to (2026-12-24)
 
 Tier 18 of the comparison put the defects Password Safe 26.4 fixed to this code. Two were here.
