@@ -311,6 +311,36 @@ func TestARemediationAsksWhatARotationAsks(t *testing.T) {
 	}
 }
 
+// TestARestoreAsksWhereTheSecretIsUsed: a shared account's kept version, put
+// back through one target, is what every target holding it injects next.
+func TestARestoreAsksWhereTheSecretIsUsed(t *testing.T) {
+	g := newGated(t, "app-1", "app-2")
+	a := g.make("/api/shared-accounts", map[string]any{"name": "svc", "username": "svc", "secret": "old"})
+	creds := map[string]int64{}
+	for _, n := range []string{"app-1", "app-2"} {
+		g.set(n+"/svc", "typed")
+		creds[n] = g.make(fmt.Sprintf("/api/shared-accounts/%d/targets", a), map[string]any{"target_id": g.target[n]})
+	}
+	if code, m := setSecret(t, g.srv, testAPIKey, creds["app-1"], map[string]any{"secret": "typed"}); code != http.StatusOK {
+		t.Fatalf("set: %d %v", code, m)
+	}
+	vs, err := g.st.ListCredentialSecretVersions(context.Background(), creds["app-1"])
+	if err != nil || len(vs) != 1 {
+		t.Fatalf("versions = %+v, %v", vs, err)
+	}
+	vic := seedProfileUser(t, g.srv, "vaulter", "vic", "manage_credentials", "read_inventory", "connect")
+	g.grant("vic", "app-1")
+	g.grant("somebody-else", "app-2")
+	restore := fmt.Sprintf("/api/credentials/%d/versions/%%d/restore", creds["app-1"])
+	if code, body := g.post(vic, restore, vs[0].ID); code != http.StatusForbidden || reveal(t, g.srv, creds["app-2"]) != "typed" {
+		t.Fatalf("restored for a target out of reach: %d %s; app-2 injects %q", code, body, reveal(t, g.srv, creds["app-2"]))
+	}
+	g.grant("vic", "app-2")
+	if code, body := g.post(vic, restore, vs[0].ID); code != http.StatusOK || reveal(t, g.srv, creds["app-2"]) != "old" {
+		t.Fatalf("restored by who reaches both: %d %s", code, body)
+	}
+}
+
 // TestAVendorsContractCoversEveryMember: a vendor whose contract covers one
 // member of a group does not change the others' password, and the approval it
 // holds is not spent on asking.

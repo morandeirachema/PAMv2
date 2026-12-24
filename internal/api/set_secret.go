@@ -183,15 +183,7 @@ func (s *Server) gateSetSecret(w http.ResponseWriter, r *http.Request, cred *sto
 	if !s.guardPersonalTargetWrite(w, r, target) {
 		return false
 	}
-	if cred.SharedAccountID != nil {
-		a, err := s.store.GetSharedAccount(r.Context(), *cred.SharedAccountID)
-		if err != nil {
-			storeError(w, err)
-			return false
-		}
-		return s.gateSharedAccountReach(w, r, a, action)
-	}
-	if rotates {
+	if rotates && cred.SharedAccountID == nil {
 		g, err := s.groupOf(r.Context(), cred.ID)
 		if err != nil {
 			storeError(w, err)
@@ -201,7 +193,23 @@ func (s *Server) gateSetSecret(w http.ResponseWriter, r *http.Request, cred *sto
 			return s.gateGroup(w, r, g) // cred is one of its members
 		}
 	}
-	return s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, action, auth.ActionReach)
+	return s.gateVaultedSecret(w, r, cred, target, action)
+}
+
+// gateVaultedSecret gates a person's choice of the secret the vault holds for
+// cred, which is asked for wherever that secret is injected: a shared
+// account's at every target holding it (finding FX), a credential's own at
+// its target.
+func (s *Server) gateVaultedSecret(w http.ResponseWriter, r *http.Request, cred *store.Credential, target *store.Target, action string) bool {
+	if cred.SharedAccountID == nil {
+		return s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, action, auth.ActionReach)
+	}
+	a, err := s.store.GetSharedAccount(r.Context(), *cred.SharedAccountID)
+	if err != nil {
+		storeError(w, err)
+		return false
+	}
+	return s.gateSharedAccountReach(w, r, a, action)
 }
 
 // settableSecret reports why secret cannot be the secret of a credential of

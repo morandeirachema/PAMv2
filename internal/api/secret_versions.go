@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/rotate"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
@@ -91,8 +90,8 @@ func (s *Server) listSecretVersions(w http.ResponseWriter, r *http.Request) {
 // version in turn, so a restore can itself be undone.
 //
 // It is gated as rotation is — `manage_credentials`, then the credential's
-// own grants, approval window and vendor contract — because it decides what
-// secret the proxy will inject next. It is refused on a DoubleLocked
+// own grants, approval window and vendor contract, at every target a shared
+// account is on — because it decides what secret the proxy will inject next. It is refused on a DoubleLocked
 // credential, whose second ciphertext it could not keep in step.
 //
 // Where a verifier exists for the target's protocol the restored secret is
@@ -112,7 +111,7 @@ func (s *Server) restoreSecretVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.version_restore", auth.ActionReach) {
+	if !s.gateVaultedSecret(w, r, cred, target, "credential.version_restore") {
 		return
 	}
 	if cred.DoubleLockHolder != "" {
