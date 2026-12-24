@@ -176,6 +176,7 @@ func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, 
 		storeError(w, err)
 		return false
 	}
+	var held []heldAccount
 	homeHeld := false
 	for i := range creds {
 		c := &creds[i]
@@ -188,9 +189,7 @@ func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, 
 			return false
 		}
 		homeHeld = homeHeld || (a.HomeTargetID != nil && *a.HomeTargetID == t.ID)
-		if !s.gateCredentialAccess(w, r, t, &c.ID, c.Username, action, auth.ActionReach) {
-			return false
-		}
+		held = append(held, heldAccount{t, &c.ID, c.Username})
 	}
 	if a.HomeTargetID != nil && !homeHeld {
 		t, err := s.store.GetTarget(r.Context(), *a.HomeTargetID)
@@ -198,11 +197,9 @@ func (s *Server) gateSharedAccountReach(w http.ResponseWriter, r *http.Request, 
 			storeError(w, err)
 			return false
 		}
-		if !s.gateCredentialAccess(w, r, t, nil, a.Username, action, auth.ActionReach) {
-			return false
-		}
+		held = append(held, heldAccount{t, nil, a.Username})
 	}
-	return true
+	return s.gateEach(w, r, held, action)
 }
 
 // homeAttachment is the attachment of an account at its home, where every

@@ -690,12 +690,7 @@ func (s *Server) gateOperatorCert(w http.ResponseWriter, r *http.Request, target
 // when not nil, is one more gate run between the second factor and the
 // approval gate; it writes its own refusal.
 func (s *Server) gateTargetAccess(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, account, action string, act auth.Action, sessionMFA bool, beforeApproval func() bool) bool {
-	if ok, err := s.authorizedForCredential(r.Context(), target, credID, act); err != nil {
-		storeError(w, err)
-		return false
-	} else if !ok {
-		s.audit(r.Context(), action+"_denied", "target:"+target.Name+" reason:target-policy")
-		writeError(w, http.StatusForbidden, "not authorized for this target")
+	if !s.gateReach(w, r, target, credID, action, act) {
 		return false
 	}
 	if sessionMFA && !s.sessionMFAGate(w, r, target, action+"_denied", action) {
@@ -704,16 +699,72 @@ func (s *Server) gateTargetAccess(w http.ResponseWriter, r *http.Request, target
 	if beforeApproval != nil && !beforeApproval() {
 		return false
 	}
-	if ok, err := s.enforceApproval(r.Context(), target); err != nil {
-		storeError(w, err)
-		return false
-	} else if !ok {
-		s.audit(r.Context(), "access.denied", "target:"+target.Name+" reason:approval-required")
-		writeError(w, http.StatusForbidden, "access requires an approved access request")
+	if !s.gateApproval(w, r, target) {
 		return false
 	}
 	// Vendor contract gate (Phase 29): a vendor reaches the target only in-contract.
 	return s.vendorGate(w, r, target, account, action+"_denied")
+}
+
+// gateReach is the grants' half of gateTargetAccess.
+func (s *Server) gateReach(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, action string, act auth.Action) bool {
+	ok, err := s.authorizedForCredential(r.Context(), target, credID, act)
+	if err != nil {
+		storeError(w, err)
+		return false
+	}
+	if !ok {
+		s.audit(r.Context(), action+"_denied", "target:"+target.Name+" reason:target-policy")
+		writeError(w, http.StatusForbidden, "not authorized for this target")
+	}
+	return ok
+}
+
+// gateApproval is the approval's half of gateTargetAccess. It may spend a
+// single-use approval, so a request asks it once for each target.
+func (s *Server) gateApproval(w http.ResponseWriter, r *http.Request, target *store.Target) bool {
+	ok, err := s.enforceApproval(r.Context(), target)
+	if err != nil {
+		storeError(w, err)
+		return false
+	}
+	if !ok {
+		s.audit(r.Context(), "access.denied", "target:"+target.Name+" reason:approval-required")
+		writeError(w, http.StatusForbidden, "access requires an approved access request")
+	}
+	return ok
+}
+
+// heldAccount is an account at a target that an action would change: a
+// credential's, or, with no credID, one no credential holds there.
+type heldAccount struct {
+	target  *store.Target
+	credID  *int64
+	account string
+}
+
+// gateEach is gateCredentialAccess for one action on several accounts. Each
+// is asked for its own grants and vendor contract, and only when all of them
+// pass is each target asked, once, for its approval: an approval may be good
+// for one use, so asking twice would refuse who holds one (finding FV), and
+// asking early would spend it on a request that is refused.
+func (s *Server) gateEach(w http.ResponseWriter, r *http.Request, held []heldAccount, action string) bool {
+	for _, h := range held {
+		if !s.gateReach(w, r, h.target, h.credID, action, auth.ActionReach) || !s.vendorGate(w, r, h.target, h.account, action+"_denied") {
+			return false
+		}
+	}
+	asked := map[int64]bool{}
+	for _, h := range held {
+		if asked[h.target.ID] {
+			continue
+		}
+		asked[h.target.ID] = true
+		if !s.gateApproval(w, r, h.target) {
+			return false
+		}
+	}
+	return true
 }
 
 // --- credentials ---

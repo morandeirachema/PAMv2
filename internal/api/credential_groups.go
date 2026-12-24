@@ -243,22 +243,28 @@ func (s *Server) groupOf(ctx context.Context, credID int64) (*store.CredentialGr
 // gateGroup runs the credential gates for every member of g: a rotation
 // changes them all, so whoever starts one must be allowed to reach each.
 func (s *Server) gateGroup(w http.ResponseWriter, r *http.Request, g *store.CredentialGroup) bool {
-	for _, id := range g.Members {
-		c, err := s.store.GetCredential(r.Context(), id)
-		if err != nil {
-			storeError(w, err)
-			return false
-		}
-		t, err := s.store.GetTarget(r.Context(), c.TargetID)
-		if err != nil {
-			storeError(w, err)
-			return false
-		}
-		if !s.gateCredentialAccess(w, r, t, &c.ID, c.Username, "credential.rotate", auth.ActionReach) {
-			return false
-		}
+	held, err := s.heldByGroup(r.Context(), g)
+	if err != nil {
+		storeError(w, err)
+		return false
 	}
-	return true
+	return s.gateEach(w, r, held, "credential.rotate")
+}
+
+func (s *Server) heldByGroup(ctx context.Context, g *store.CredentialGroup) ([]heldAccount, error) {
+	held := make([]heldAccount, 0, len(g.Members))
+	for _, id := range g.Members {
+		c, err := s.store.GetCredential(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		t, err := s.store.GetTarget(ctx, c.TargetID)
+		if err != nil {
+			return nil, err
+		}
+		held = append(held, heldAccount{t, &c.ID, c.Username})
+	}
+	return held, nil
 }
 
 // --- routes ---
