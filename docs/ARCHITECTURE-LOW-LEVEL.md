@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.3.
 
 **On this page**
 

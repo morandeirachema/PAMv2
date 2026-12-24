@@ -12,6 +12,28 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-24
+
+PAMv2's ninth release: Phase 36, an agent's lineage read in one place, and three security fixes
+in what `pam-server` runs for an agent. **Upgrade if agents use `ssh_exec` or `winrm_exec`**:
+from v0.1.1 to v0.4.2 a command could run as another account than the one named and approved, a
+password a host printed could reach the agent, and the Windows checks the manual promises were
+not made (findings FP, FQ and FR of [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md), where none is
+open). It also brings single sign-on back to the server's console, blank after an OIDC or SAML
+sign-in since v0.3.0. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.3`, `pam-server` with the agent broker in it | `sha256:fb0d270ae11bc105cfb4189ad7f74f555dfc2eacab8f970c583b5600938dee12` |
+| `ghcr.io/morandeirachema/pamv2:0.4.3-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:8d02bf76d2c882ed2bf4b29c3ab1fac4f44976840a155e1e0876568b3b61248b` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.3) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.2 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, in its three sections *After v0.4.2*: no
+migration and no new setting, a password to rotate if an agent may have been shown it, and some
+calls of agents that are now refused.
+
 ### Phase 36: an agent's lineage, read in one place (2026-12-23)
 
 - **One request says what an agent is**: how it signs in, who answers for it and who did before,

@@ -4,7 +4,7 @@
 > half each: `ARCHITECTURE-*` the server, `AGENT-BROKER-ARCHITECTURE-*` the agent broker.
 > This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-18 · Reflects: PAMv2 v0.4.2.
+> Last updated: 2026-12-18 · Reflects: PAMv2 v0.4.3.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
