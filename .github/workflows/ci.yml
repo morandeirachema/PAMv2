@@ -538,7 +538,7 @@ jobs:
         run: |
           export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
           mysql --version
-          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/rotate ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
+          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/rotate ./internal/api ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
       - name: the same, in the FIPS build's enforcing mode
         env:
           PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-84@127.0.0.1:3306
@@ -546,7 +546,7 @@ jobs:
           GODEBUG: fips140=only
         run: |
           export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
-          go test -count=1 -p 1 -v ./internal/proxy ./internal/rotate ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
+          go test -count=1 -p 1 -v ./internal/proxy ./internal/rotate ./internal/api ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
       - name: a MariaDB LTS, with a certificate of its own
         # PAMv2's Phase 34. The certificate is made here and given to the
         # server, rather than trusting an image's defaults: the gateway, the
@@ -576,7 +576,7 @@ jobs:
           PAM_TEST_MYSQL_URL: root:Pam-Test-Pa55-114@127.0.0.1:3307
         run: |
           export PAM_TEST_MYSQL_CLIENT="$(command -v mysql)"
-          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/rotate ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
+          go test -race -count=1 -p 1 -v ./internal/proxy ./internal/rotate ./internal/api ./internal/agents/mysqlexec ./internal/agents/api -run 'TestMySQLGatewayLive|TestMySQLLive'
       - name: MariaDB's logs
         if: failure()
         run: docker logs mariadb || true
