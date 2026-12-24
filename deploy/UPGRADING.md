@@ -832,6 +832,17 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.2: Phase 36 and single sign-on
+
+- **Nothing to run or set for Phase 36**: no migration and no new setting. An agent's lineage is
+  for whoever holds `read_audit`, and each read of one is on the trail (`agent.lineage_read`).
+- **The activity map may class an agent's privilege higher than before**: it now counts a grant to
+  the agent's role, a safe and a label rule, not only the grants that name it.
+- **Single sign-on reaches the server's console again.** From v0.3.0 to v0.4.2 an OIDC or SAML
+  sign-in ended on a blank page with the session's token left in that browser's address bar and
+  history. It never went to a server that way, and it ends with the login
+  (`PAM_LOGIN_TTL_HOURS`, 12 by default); on a shared computer, clear the history.
+
 ## After v0.4.2: what the server's agent tools left out
 
 - **Rotate a password an agent may have been shown.** Until now a host that printed the vaulted
