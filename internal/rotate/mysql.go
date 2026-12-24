@@ -32,11 +32,21 @@ func (c MySQLConnector) dial(ctx context.Context, target store.Target, username,
 		Password: secret, TLS: c.TLS, Timeout: c.Timeout})
 }
 
+// The server's errors that refuse a sign-in for its account or password:
+// ER_ACCESS_DENIED_ERROR, and ER_ACCESS_DENIED_NO_PASSWORD_ERROR. A locked
+// account, an expired password, a host not allowed and a full server have
+// codes of their own, and none of them says the password is wrong.
+const (
+	mysqlAccessDenied           = 1045
+	mysqlAccessDeniedNoPassword = 1698
+)
+
 // Verify signs in with secret.
 func (c MySQLConnector) Verify(ctx context.Context, target store.Target, username, secret string) error {
 	cl, err := c.dial(ctx, target, username, secret)
 	if err != nil {
-		return err
+		var se *mysqlwire.ServerError
+		return verdict(err, errors.As(err, &se) && (se.Code == mysqlAccessDenied || se.Code == mysqlAccessDeniedNoPassword))
 	}
 	return cl.Close()
 }

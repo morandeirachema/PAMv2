@@ -847,14 +847,18 @@ type reconcileResult struct {
 	TargetID     int64  `json:"target_id"`
 	Target       string `json:"target"`
 	Username     string `json:"username"`
-	Status       string `json:"status"` // in_sync | out_of_sync | unsupported | refused
-	Detail       string `json:"detail,omitempty"`
-	Remediated   bool   `json:"remediated,omitempty"`
+	// Status is in_sync, out_of_sync (the target refused the vaulted secret),
+	// unverified (the check could not be made, which says nothing about the
+	// secret), unsupported, or refused (PAMv2 did not use the credential).
+	Status     string `json:"status"`
+	Detail     string `json:"detail,omitempty"`
+	Remediated bool   `json:"remediated,omitempty"`
 }
 
 // reconcileCredentialHandler checks whether one credential's vaulted secret still
 // authenticates to its target. With ?remediate=true, an out-of-sync password
-// credential is reset to a fresh PAM-managed secret (rotation).
+// credential is reset to a fresh PAM-managed secret (rotation); one that could
+// not be checked is not.
 func (s *Server) reconcileCredentialHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
@@ -884,7 +888,7 @@ func (s *Server) reconcileAllHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	results := make([]reconcileResult, 0, len(creds))
-	var drift int
+	var drift, unverified int
 	for i := range creds {
 		cred := &creds[i]
 		target, terr := s.store.GetTarget(r.Context(), cred.TargetID)
@@ -892,19 +896,25 @@ func (s *Server) reconcileAllHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		res := s.reconcileOne(r.Context(), cred, target, false)
-		if res.Status == "out_of_sync" {
+		switch res.Status {
+		case "out_of_sync":
 			drift++
+		case "unverified":
+			unverified++
 		}
 		results = append(results, res)
 	}
-	s.audit(r.Context(), "credential.reconcile_scan", fmt.Sprintf("checked:%d out_of_sync:%d", len(results), drift))
+	s.audit(r.Context(), "credential.reconcile_scan", fmt.Sprintf("checked:%d out_of_sync:%d unverified:%d", len(results), drift, unverified))
 	writeJSON(w, http.StatusOK, map[string]any{
-		"checked": len(results), "out_of_sync": drift, "results": results,
+		"checked": len(results), "out_of_sync": drift, "unverified": unverified, "results": results,
 	})
 }
 
 // reconcileOne verifies a single credential and, when asked and drifted,
-// remediates by rotating to a PAM-managed secret. Every check is audited.
+// remediates by rotating to a PAM-managed secret. Every check is audited. Only
+// a login the target refused is drift: a host that is off or a check that
+// timed out is "unverified", and never a reason to reset a password that may
+// be right (finding FT).
 func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, target *store.Target, remediate bool) reconcileResult {
 	res := reconcileResult{
 		CredentialID: cred.ID, TargetID: target.ID, Target: target.Name, Username: cred.Username,
@@ -939,9 +949,14 @@ func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, targe
 	}
 	if verr := verifier.Verify(ctx, *target, cred.Username, secret); verr != nil {
 		res.Status = "out_of_sync"
+		if !errors.Is(verr, rotate.ErrLoginRefused) {
+			res.Status = "unverified"
+		}
 		res.Detail = verr.Error()
-		s.audit(ctx, "credential.reconcile", fmt.Sprintf("credential:%d target:%s status:out_of_sync", cred.ID, target.Name))
-		if remediate {
+		s.audit(ctx, "credential.reconcile", fmt.Sprintf("credential:%d target:%s status:%s", cred.ID, target.Name, res.Status))
+		if remediate && res.Status == "unverified" {
+			res.Detail += "; not remediated: nothing shows the password is wrong"
+		} else if remediate {
 			if _, rerr := s.rotateCredential(store.WithRotationCause(ctx, store.RotationCauseReconcile), cred, target); rerr != nil {
 				res.Detail += "; remediation failed: " + rerr.Error()
 			} else {

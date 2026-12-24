@@ -167,7 +167,10 @@ func (s *Server) rotateGroup(ctx context.Context, g *store.CredentialGroup, reco
 			}
 		}
 		if v, ok := s.verifiers[m.target.Protocol]; ok {
-			if err := v.Verify(ctx, *m.target, m.cred.Username, m.old); err != nil {
+			if err := v.Verify(ctx, *m.target, m.cred.Username, m.old); err != nil && !errors.Is(err, rotate.ErrLoginRefused) {
+				s.audit(ctx, "credential.group_rotate_refused", fmt.Sprintf("group:%s member:%s reason:unverified", auditField(g.Name, 128), m.memberName()))
+				return time.Time{}, fmt.Errorf("%w: %s: %v; nothing was changed", ErrPrevalidation, m.memberName(), err)
+			} else if err != nil {
 				s.audit(ctx, "credential.group_rotate_refused", fmt.Sprintf("group:%s member:%s reason:out-of-sync", auditField(g.Name, 128), m.memberName()))
 				return time.Time{}, fmt.Errorf("%w: %s does not log in with the vaulted password; reconcile it first", ErrPrevalidation, m.memberName())
 			}

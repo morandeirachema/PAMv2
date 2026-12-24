@@ -6,7 +6,9 @@ package winrm
 import (
 	"bytes"
 	"context"
+	"errors"
 	"github.com/morandeirachema/pamv2/internal/fips"
+	"strings"
 	"time"
 
 	mw "github.com/masterzen/winrm"
@@ -63,9 +65,37 @@ func (c Client) Run(ctx context.Context, host string, port int, user, password, 
 	// transport/auth failures.
 	code, err := client.RunWithContext(ctx, command, stdout, stderr)
 	if err != nil {
-		return Result{}, err
+		return Result{}, c.signInError(err)
 	}
 	return resultFrom(stdout, stderr, code), nil
+}
+
+// refusedError marks an error of Run as the host's refusal of the account and
+// password. Its text is the library's.
+type refusedError struct{ error }
+
+func (e refusedError) Unwrap() error { return e.error }
+
+// LoginRefused reports whether Run's error says that the host answered and
+// refused the account and password, rather than that it was not reached or
+// failed some other way.
+func LoginRefused(err error) bool {
+	var r refusedError
+	return errors.As(err, &r)
+}
+
+// signInError marks a refusal. The library has no type for one, only its
+// sentence, which TestLoginRefused holds: over Basic, a 401 without a SOAP
+// body, which is how Windows sends it; over NTLM, the 401 that answers the
+// response to the host's challenge. A 401 at any other point of an NTLM
+// exchange is a host that offers no NTLM or a connection that lost its state.
+func (c Client) signInError(err error) error {
+	s := err.Error()
+	if c.NTLM && strings.HasSuffix(s, ": ntlm: negotiation returned HTTP 401") ||
+		!c.NTLM && strings.HasPrefix(s, "http response error: 401 ") {
+		return refusedError{err}
+	}
+	return err
 }
 
 // resultFrom builds a run's Result from its two capped buffers. Truncated comes

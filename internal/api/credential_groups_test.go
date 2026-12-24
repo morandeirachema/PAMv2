@@ -43,7 +43,7 @@ func (f *fleet) Verify(_ context.Context, t store.Target, _, secret string) erro
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.pw[t.Name] != secret {
-		return fmt.Errorf("%s: authentication failed", t.Name)
+		return fmt.Errorf("%w: %s", rotate.ErrLoginRefused, t.Name)
 	}
 	return nil
 }

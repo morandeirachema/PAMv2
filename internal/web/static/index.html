@@ -4945,10 +4945,11 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         const rep = reconcileReport;
         term.innerHTML = `${head("PAMRECON", "Credential Reconciliation")}
 Read-only drift scan: does each vaulted secret still authenticate to its target?
-${rep ? `<div class="white">Checked: ${esc(rep.checked)}   Out of sync: <span class="${rep.out_of_sync ? "red" : "green"}">${esc(rep.out_of_sync)}</span></div>
+${rep ? `<div class="white">Checked: ${esc(rep.checked)}   Out of sync: <span class="${rep.out_of_sync ? "red" : "green"}">${esc(rep.out_of_sync)}</span>   Could not be checked: <span class="${rep.unverified ? "amber" : "green"}">${esc(rep.unverified || 0)}</span></div>
 <table><tr><th>Cred</th><th>Target</th><th>User</th><th>Status</th><th>Detail</th></tr>
 ${(rep.results || []).map((r) => `<tr><td>${esc(r.credential_id)}</td><td>${pad(r.target, 14)}</td><td>${pad(r.username, 12)}</td><td class="${r.status === "out_of_sync" ? "red" : r.status === "in_sync" ? "green" : "amber"}">${esc(r.status)}</td><td class="detail">${esc(r.detail || "")}</td></tr>`).join("")}</table>` : `<div class="cyan">Loading…</div>`}
-<div class="cyan">Remediate drift by rotating the credential (menu 2, option 7).</div>
+<div class="cyan">out_of_sync: the host refused the vaulted password. A rotation signs in with it too, so set it right on the host first.</div>
+<div class="cyan">unverified: the host did not answer, or not as expected. Its password may well be right.</div>
 ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
       },
 

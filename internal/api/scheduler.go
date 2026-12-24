@@ -25,9 +25,10 @@ type RotationPolicy struct {
 
 // lifecycleReport summarizes one worker pass.
 type lifecycleReport struct {
-	Checked   int
-	OutOfSync int
-	Rotated   int
+	Checked    int
+	OutOfSync  int
+	Unverified int // the check could not be made: the target is off, say
+	Rotated    int
 }
 
 // systemContext is the actor context the scheduler audits under.
@@ -209,7 +210,7 @@ func (s *Server) RunLifecycleWorker(ctx context.Context, pol RotationPolicy) {
 			ran, err := s.store.WithLeaderLock(systemContext(ctx), lifecycleLockKey, func(c context.Context) error {
 				rep := s.runLifecycleOnce(c, pol.MaxAge, time.Now())
 				s.log.Info("credential-lifecycle pass",
-					"checked", rep.Checked, "out_of_sync", rep.OutOfSync, "rotated", rep.Rotated)
+					"checked", rep.Checked, "out_of_sync", rep.OutOfSync, "unverified", rep.Unverified, "rotated", rep.Rotated)
 				return nil
 			})
 			if err != nil {
@@ -586,8 +587,11 @@ func (s *Server) runLifecycleOnce(ctx context.Context, maxAge time.Duration, now
 			}
 			res := s.reconcileOne(ctx, cred, target, false)
 			rep.Checked++
-			if res.Status == "out_of_sync" {
+			switch res.Status {
+			case "out_of_sync":
 				rep.OutOfSync++
+			case "unverified":
+				rep.Unverified++
 			}
 			if maxAge > 0 && cred.SecretType == "password" && credentialAge(cred, now) > maxAge {
 				if _, ok := s.rotators[target.Protocol]; ok {

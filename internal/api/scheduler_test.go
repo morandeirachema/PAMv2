@@ -39,14 +39,14 @@ func (f *schedFake) setDown(down bool) {
 	f.down = down
 }
 
-// Verify returns a non-nil error (drift) when secret does not match the
-// on-target password.
+// Verify refuses the login (drift) when secret does not match the on-target
+// password.
 func (f *schedFake) Verify(_ context.Context, _ store.Target, _, secret string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.verifyCalls++
 	if f.actual != "" && secret != f.actual {
-		return context.DeadlineExceeded // any non-nil error = drift
+		return rotate.ErrLoginRefused
 	}
 	return nil
 }
