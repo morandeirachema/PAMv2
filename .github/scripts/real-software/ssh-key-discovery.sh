@@ -24,6 +24,7 @@ WORK=$(mktemp -d)
 on_exit rm -rf "$WORK"
 
 say "two OpenSSH targets, and pam-server with an SSH certificate authority"
+pull alpine:3.22
 docker build -q -t "$RUN_ID-rootsshd" - >/dev/null <<'DOCKERFILE' || fail "the target's image did not build"
 FROM alpine:3.22
 RUN apk add --no-cache openssh && ssh-keygen -A && echo 'root:Root-Pa55-word-1' | chpasswd \

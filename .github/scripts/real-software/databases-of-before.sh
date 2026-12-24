@@ -57,7 +57,7 @@ oneshot() { # KEY DATABASE ARGS…
 }
 
 say "a database v0.1.0's pam-broker wrote ($OLD_BROKER)"
-docker pull -q --platform linux/amd64 "$OLD_BROKER" >/dev/null
+pull --platform linux/amd64 "$OLD_BROKER"
 net "$NET"
 postgres "$NET" "$PG"
 sshd "$NET" "$SSHD"

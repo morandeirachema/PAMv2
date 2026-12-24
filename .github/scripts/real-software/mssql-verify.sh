@@ -30,7 +30,7 @@ say "a CA and a certificate for the server"
 pass "issued for mssql-test and 127.0.0.1"
 
 say "SQL Server 2022 with it"
-docker pull -q --platform linux/amd64 mcr.microsoft.com/mssql/server:2022-latest >/dev/null
+pull --platform linux/amd64 mcr.microsoft.com/mssql/server:2022-latest
 run "$NAME" --hostname mssql-test --platform linux/amd64 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Pam-Test-Pa55-2022' \
 	-p 127.0.0.1:11433:1433 -v "$WORK:/etc/pamtls:ro" -v "$WORK/mssql.conf:/var/opt/mssql/mssql.conf:ro" \
 	mcr.microsoft.com/mssql/server:2022-latest

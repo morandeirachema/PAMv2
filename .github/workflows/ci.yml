@@ -557,6 +557,7 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" \
             -keyout "$d/key.pem" -out "$d/cert.pem"
           chmod 0644 "$d/key.pem" "$d/cert.pem"
+          (. .github/scripts/real-software/lib.sh && pull mariadb:11.4)
           docker run -d --name mariadb -p 3307:3306 -e MARIADB_ROOT_PASSWORD=Pam-Test-Pa55-114 \
             -v "$d:/etc/mysql/pam-tls:ro" \
             --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 30 \

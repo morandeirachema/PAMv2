@@ -60,7 +60,7 @@ api() { # KEY METHOD PATH [JSON]
 }
 
 say "the release ($OLD_IMAGE), populated"
-docker pull -q --platform linux/amd64 "$OLD_IMAGE" >/dev/null
+pull --platform linux/amd64 "$OLD_IMAGE"
 net "$NET"
 postgres "$NET" "$PG"
 sshd "$NET" "$SSHD"

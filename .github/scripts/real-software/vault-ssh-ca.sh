@@ -17,7 +17,7 @@ SSHD=${PAM_TEST_SSHD:-$(PATH="$PATH:/usr/sbin:/sbin" type -P sshd || echo /usr/s
 [ -x "$SSHD" ] || fail "no sshd: install openssh-server, or set PAM_TEST_SSHD"
 
 say "a Vault dev server ($VAULT_IMAGE)"
-docker pull -q "$VAULT_IMAGE" >/dev/null
+pull "$VAULT_IMAGE"
 run "$VAULT" -p 127.0.0.1:18200:8200 --cap-add=IPC_LOCK -e VAULT_DEV_ROOT_TOKEN_ID="$TOKEN" "$VAULT_IMAGE"
 wait_http "http://127.0.0.1:18200/v1/sys/health"
 pass "Vault answers"

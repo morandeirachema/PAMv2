@@ -52,9 +52,24 @@ run() {
 # forget NAME stops and removes a container now.
 forget() { docker rm -f -v "$1" >/dev/null 2>&1 || true; }
 
+# pull [--platform P] IMAGE downloads an image, and asks again when the registry
+# refuses or drops the request: five times in all, over 75 seconds. Every image
+# a script needs from a registry comes through here first; docker run and
+# docker build would fetch a missing one with a single try. (kind asks again
+# for its node image by itself.)
+pull() {
+	local pause err
+	for pause in 5 10 20 40 0; do
+		err=$(docker pull -q "$@" 2>&1 >/dev/null) && return 0
+		printf 'docker pull %s: %s\n' "$*" "${err:-no reason given}" >&2
+		[ "$pause" = 0 ] || sleep "$pause"
+	done
+	fail "docker pull $*: refused five times"
+}
+
 # postgres NETWORK NAME starts PostgreSQL 19 with password (SCRAM) sign-in.
 postgres() {
-	docker pull -q postgres:19 >/dev/null
+	pull postgres:19
 	run "$2" --network "$1" -e POSTGRES_USER=pam -e POSTGRES_PASSWORD=pam -e POSTGRES_DB=pam \
 		-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 postgres:19
 	for _ in $(seq 1 90); do
@@ -70,7 +85,7 @@ psql_in() { docker exec "$1" psql -U pam -d "$2" -tA -c "$3"; }
 # sshd NETWORK NAME starts an OpenSSH server for user deploy, password
 # Target-Pa55-word, on port 2222.
 sshd() {
-	docker pull -q lscr.io/linuxserver/openssh-server:latest >/dev/null
+	pull lscr.io/linuxserver/openssh-server:latest
 	run "$2" --network "$1" -e PUID=1000 -e PGID=1000 -e USER_NAME=deploy -e USER_PASSWORD='Target-Pa55-word' \
 		-e PASSWORD_ACCESS=true lscr.io/linuxserver/openssh-server:latest
 	for _ in $(seq 1 90); do
