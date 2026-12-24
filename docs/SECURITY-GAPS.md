@@ -28,12 +28,12 @@
 
 ## Open findings
 
-One, found on 2026-12-24 while FT was fixed. FN is a choice, written up with the review of
+One, found on 2026-12-24 while FU was fixed. FN is a choice, written up with the review of
 2026-12-16.
 
 | # | Finding | What closing it takes |
 |---|---|---|
-| FU | `POST /api/credentials/{id}/reconcile?remediate=true` was documented as healing a password changed behind the vault, and cannot: every connector resets a password by signing in with the vaulted one, which is the one the target refused. It fails safely (`out_of_sync`, `remediation failed`, nothing changed), and rotating the credential, which the console advised, fails the same way. The exception is a shared account whose home still takes the password. Since v0.1.0 | A second, privileged credential named for a target, which resets an account whose own password no longer works; or a way to vault the password the target has now without deleting the credential |
+| FV | Rotating a credential group through one of its members (`POST /api/credentials/{id}/rotate`), where a target takes single-use approvals, spends them and is refused: the member's target is asked for its approval twice, once for the credential and again as part of the group. It fails closed, no password changes, and `POST /api/credential-groups/{id}/rotate` works. Since v0.1.0 | One gate per target in `rotateAt`, the group's when there is a group, as `gateSetSecret` asks it, and a test with one single-use approval per target |
 
 ## Accepted trade-offs
 
@@ -261,7 +261,7 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-206 findings, one line each, grouped by the review that found them. Each was closed with a
+207 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
@@ -275,6 +275,12 @@ of the comparison: defects Password Safe 26.4 fixed, looked for here.
 |---|---|---|
 | FS | The syslog stream lost a batch, silently, when the collector closed the connection (a restart, an idle timeout): TCP took the first write after the close, so the batch (up to 500 rows) counted as delivered and the cursor passed it. Over TCP and TLS, on the server's stream and the agent broker's, up to v0.4.3. The rows stay in PAMv2's own trail | fixed (each stream connection is watched for the collector's close and dialled again before a batch is written; `TestABatchAfterTheReceiverClosedArrives`). A batch on its way when the connection ends can still be lost: syslog has no acknowledgement |
 | FT | A reconcile reported any failed check as `out_of_sync`, a host that was off or a check that timed out included, and with `?remediate=true` one timed-out check reset a password that was right. A credential group and a restored version read a failed check the same way, and a host that accepted an SSH connection and said nothing held the check, and the scheduled pass with it, for ever. Up to v0.4.3 | fixed (`rotate.ErrLoginRefused`: only the target's own refusal is drift, anything else is `unverified` and never reset; a deadline on the SSH sign-in; `TestAHostThatDoesNotAnswerIsNotDrift`, `TestAnSSHCheckTellsARefusalFromNoAnswer`, `TestLoginRefused`, `TestASilentHostEndsTheSSHCheck`) |
+
+**Found while FT was fixed (2026-12-24)**
+
+| # | Finding | Outcome |
+|---|---|---|
+| FU | `POST /api/credentials/{id}/reconcile?remediate=true` was documented as healing a password changed behind the vault, and could not: every connector resets a password by signing in with the vaulted one, which is the one the target refused. Rotating the credential, or the group it is in, failed the same way, and a shared account with no home could not be told its new password at all. What was left was to delete the credential, and its grants, dependents and versions with it. v0.1.0 to v0.4.4 | fixed (`POST /api/credentials/{id}/secret`, option 13 of *Work with Vaulted Credentials*: the password the target has now is tried there, and only then vaulted on the same credential; `TestAPasswordChangedOnTheHostIsPutRight` through the whole program, `TestMySQLLiveSecretChangedOnTheServer` on real MySQL and MariaDB). Somebody has to know that password: an account nobody can sign in to is reset on its host first |
 
 **Found while Phase 36 was written (2026-12-23)**
 
@@ -631,6 +637,7 @@ of the comparison: defects Password Safe 26.4 fixed, looked for here.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | FU fixed: a target's own password can be vaulted in place. FV, found while it was: open. |
 | 2026-12-24 | FS and FT fixed. FU, found while FT was fixed: open. |
 | 2026-12-24 | FS and FT, found by putting BeyondTrust's fixes to this code (Tier 18 of the comparison): open. |
 | 2026-12-24 | FQ and FR, found while Phase 36 was written, fixed: a password a host prints never reaches the agent, and an agent's Windows command is held to the checks the manual promises. |

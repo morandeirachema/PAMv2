@@ -1994,12 +1994,46 @@ curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/reconcile
 | `unsupported` | There is nothing to check, or no way to check it |
 | `refused` | PAMv2 did not use the credential, because it could not record that first |
 
-**A password that is really wrong is put right by hand.** A reset signs in with the vaulted
+<a id="a-password-changed-on-the-host"></a>
+**A password changed on the host: vault the one it has now.** When somebody changed the
+password there and not through PAMv2, a reset cannot help. It signs in with the vaulted
 password, the one the target has just refused, so `remediate=true` answers `out_of_sync` with
-`remediation failed` (finding FU of [SECURITY-GAPS.md](SECURITY-GAPS.md#open-findings), open).
-The exception is a shared account, which is reset at its home target if the password still
-works there. Otherwise set the vaulted password on the target, restore a kept version (below),
-or delete the credential and vault it again with the password the target has.
+`remediation failed`, and so does a rotation. (The exception is a shared account, which is
+reset at its home target if the password still works there.) Give PAMv2 the password the
+target has:
+
+```bash
+# Try it on the target, vault it, and replace it at once with one only PAMv2 knows
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/1/secret \
+  -d '{"secret":"the password the host has now","rotate":true}'
+# → {"id":1,"target":"web-01","username":"root","verified":"yes","rotated":true,"rotated_at":"..."}
+```
+
+The credential stays the same one, with its grants, dependents, versions and group. Console:
+*Work with Vaulted Credentials* → **13=Set secret**, where the rotation is already chosen for
+a target PAMv2 can rotate.
+
+| The target | What happens |
+|---|---|
+| takes it | It is vaulted: `verified:yes` |
+| refuses it | `422`, nothing changes. Nothing overrides this |
+| does not answer (`502`), or is one whose logins PAMv2 cannot check: PostgreSQL, SQL Server, RDP, VNC, web (`422`) | Nothing changes, unless you send `"accept_unverified":true`: then it is vaulted as `verified:untested` |
+
+- **Somebody has to know the password.** If nobody does, reset it on the host first.
+- **For a `password` or an `ssh_key`**, and not while the credential is DoubleLocked (`409`).
+- **Needs `manage_credentials` and everything a rotation needs.** A shared account's password is
+  used at every target that holds it, so you must be allowed to reach them all; it is checked at
+  its home, or, if it has none, at the target you name.
+- **Without `rotate`, a person knows the password** until its next rotation. If the rotation
+  fails, what you gave stays vaulted and the answer says why (`rotate_error`).
+- **Dependent services** (9=Dependents) get the new password only from a rotation; otherwise the
+  answer counts them, `dependents_not_updated`.
+- **It can be undone**: the secret it replaced is kept as a version (`"reason":"set"`), even with
+  `PAM_SECRET_VERSIONS` off. A rotation that ends meanwhile is not overwritten (`409`).
+- **Audited**: `credential.use … op:set-secret` before the target sees a login, then
+  `credential.set_secret … verified:yes|untested`, or `credential.set_secret_refused` with the
+  reason, which goes to the SIEM as a finding: repeated, it is somebody guessing. The secret is
+  in none of them, nor in the answer.
 
 **Recorded first, or not done.** Whenever PAMv2 itself uses a vaulted credential
 against a host, it first writes a `credential.use` row that names the
@@ -2846,6 +2880,7 @@ account and that a subscription covers.
 | `check-in` | a checkout returned, or its lease expired |
 | `session-end` | the end of a session, with `PAM_ROTATE_AFTER_SESSION` |
 | `administrator` | `POST /api/credentials/{id}/rotate`, or a shared account's rotation |
+| `set-by-hand` | nobody through PAMv2: the password had been changed on the target, and [the one it has was vaulted](#a-password-changed-on-the-host) |
 | `reconcile` | a reconciliation that found the target out of step and put it right |
 | `credential-group` | its [credential group](#accounts-that-share-a-secret-credential-groups) rotating, whoever asked: every member tells |
 | `agent-broker` | the agent broker (its own `POST /agents/api/credentials/{id}/rotate`) |
@@ -7561,6 +7596,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | A password changed on the host: vault the one it has now (`POST /api/credentials/{id}/secret`, option 13; finding FU, fixed). The notice cause `set-by-hand`. |
 | 2026-12-24 | Reconciliation: `unverified`, a target that did not answer (finding FT), and what puts a wrong password right (FU, open). §9: a syslog stream connects again when the collector closed the connection (FS). |
 | 2026-12-24 | §9: what a syslog stream to a SIEM can lose, which the page said was nothing (finding FS). |
 | 2026-12-24 | *Command control*: an agent's Windows command is matched whatever its capitals and refused when it hides what runs, and an agent's refused command is an alert (finding FR). |

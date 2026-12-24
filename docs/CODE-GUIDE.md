@@ -904,8 +904,10 @@ secret is one only PAMv2 knows and can prove is current.
   `rotate_started` *before* the external change, applies the new secret, then
   re-encrypts + persists on a cancel-detached context; a persist failure after the
   target changed is a **loud, actionable orphan** audit, never a silent lockout.
-  Reconciliation verifies the vaulted secret still authenticates and can remediate
-  drift by rotating.
+  Reconciliation verifies the vaulted secret still authenticates. A password
+  changed on the host cannot be rotated right, because a rotation signs in with
+  the old one: `setCredentialSecret` (`set_secret.go`) tries the one the host has
+  and vaults it on the same credential.
 - **Checkout/check-in** — an exclusive time-boxed lease (`PAM_CHECKOUT_TTL_MIN`)
   hands the secret to one holder; check-in **rotates** so the seen password dies.
   Enforced single-holder; an expired lease is invalidated (rotated) before re-issue.
@@ -1182,6 +1184,7 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Rotate/reconcile: `setCredentialSecret`, for a password changed on the host (finding FU). |
 | 2026-12-24 | Command control: `guardWinRM`, for an agent's Windows command (finding FR). |
 | 2026-12-23 | §10: `agentAccount` chooses the account an agent's command runs as (finding FP). |
 | 2026-12-07 | Phase 5, step 5b: `AgentDoor.Admit`. |
