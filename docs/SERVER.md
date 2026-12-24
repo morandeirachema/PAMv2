@@ -920,6 +920,71 @@ need systems and accounts PAMv2 does not run; they are in
 
 Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
 
+### Tier 18 — Password Safe 26.4 and BeyondTrust's December updates (2026-12-24)
+
+A thirteenth pass, opened by the watch (issue #123) for three pages no pass had read, each read
+in full:
+[BeyondInsight and Password Safe 26.4](https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-4-release-notes),
+[Identity Security Insights 26.12.1](https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-12-1)
+and [Pathfinder 26.12.1](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-26-12-1-release-notes).
+Each page's data gives 17 December 2026. The other indexes the watch follows list nothing new:
+Delinea's Winter 2027 page does not exist yet, and Idira has published no *Platform Updates*
+since September and October 2026. Its other December posts were not read: they are opinion and
+event pages by their titles.
+
+Password Safe 26.4 is a full release: rotation on a calendar, deleted secrets kept for 30
+days, install keys that live 15 minutes, and 53 fixes. Insights gives each account
+one risk score and maps who is an administrator on each scanned machine. Pathfinder starts
+role-based access, with a role of its own for reading what was said in an AI session.
+
+A defect one vendor fixed is a question to put to this code. Two had the wrong answer here, and
+are open findings of [the self-audit](SECURITY-GAPS.md#open-findings):
+
+- **Events lost when the receiver had closed the connection.** Password Safe lost events sent
+  over TCP and TLS. PAMv2's syslog stream does too: the first batch after a collector closes
+  the connection is counted as delivered and never arrives (FS).
+- **A password check that timed out, taken for a wrong password.** Password Safe queued a
+  needless reset. PAMv2 reports a host that did not answer as `out_of_sync`, and with
+  `?remediate=true` resets a password that was right (FT).
+
+These it already answers:
+
+- **The directory's certificate must name the directory.** `ldaps://` checks the name against
+  the address in `PAM_LDAP_URL`, unless `PAM_LDAP_INSECURE_SKIP_VERIFY` is on.
+- **A ticket in an excluded state.** PAMv2 lists the states that allow access, not those that
+  refuse it, so a state nobody thought of is refused (`internal/ticket`).
+- **Events written a few seconds late.** On PostgreSQL the stream waits on a gap in the row
+  ids until the row above it is ten seconds old.
+- **Two SCIM updates to one group, and a name that matches two directory entries.** Both were
+  read in Tier 16.
+- **Scripts in the console.** The agents' console runs only scripts that carry the page's nonce;
+  the server's runs those and the files it serves itself. No setting relaxes either.
+
+Some of the new features are here too: secrets imported from a CSV file
+(`POST /api/inventory/credentials.csv`), several roles held at once giving all of their rights,
+and somebody who manages who is in one safe and no other (`can_manage`). Pathfinder warns that
+its *All sites* role covers only the sites there are when it is saved; a label rule here covers
+a target added later. Some are not rows. Passwords kept in a browser belong to a password
+manager for a workforce, which PAMv2 is not. Privilege levels for Entra ID and Azure, and SAP's
+encrypted connections, need accounts and systems PAMv2 does not run
+([EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)). Smart Rules, faster reports and new menus
+are that product's own. BeyondTrust is also retiring its on-premises multi-tenant feature,
+which stays a scope decision here.
+
+Each row below was checked against the code. None is planned.
+
+| Gap | BeyondTrust | PAMv2 today |
+|---|---|---|
+| **A rotation at the hour its owner chose** | Password Safe 26.4: each account's password changes daily, weekly or monthly (the second Tuesday, or the same date), with a time, a start date and a time zone | One age for every password (`PAM_ROTATE_MAX_AGE_HOURS`), looked at every `PAM_ROTATE_INTERVAL_MIN`. No account or target has a schedule of its own, so a password can change in the middle of its working day |
+| **A deleted credential that can come back** | Password Safe 26.4: deleted secrets, folders and safes are kept for 30 days, restored or purged by hand, on by default | `DELETE /api/credentials/{id}` and `DELETE /api/targets/{id}` remove the sealed secret at once, and the versions `PAM_SECRET_VERSIONS` kept with it. Only a database backup or an escrow export still has it |
+| **Reading what a session said, apart from knowing it happened** | Pathfinder 26.12.1: only a session auditor or a product administrator reads prompts, replies and transcripts; everyone else sees the same events with the text removed | `read_audit` opens both: the trail, every recording, and an agent's arguments and results. Auditors and approvers hold it, and no custom profile can give one without the other |
+| **An endpoint agent enrolled by a code that expires** | Password Safe 26.4: a Resource Broker installs with a code good for 15 minutes or 25 requests, revoked when the installation ends | `POST /api/endpoint-agents` answers with the key `pam-agent` uses from then on: whoever installs it handles the lasting key, which has no expiry and changes only by revoking the agent and making another |
+| **Who is an administrator on a machine** | Insights 26.12.1: the members of each machine's privileged groups (on Linux `sudo` and those equal to root, such as `docker`), and the account each Windows service and scheduled task runs as | The account scan marks only uid 0 as privileged on Linux, and members of `Administrators` on Windows. Its answer is shown and not kept, and what runs as an account is declared by hand (`POST /api/credentials/{id}/dependencies`) |
+| **One list ordered by privilege and by what is wrong** | Insights 26.12.1: a score from 0 to 100 for each account, half its privilege and half its open findings, to say which to fix first | Two lists: `GET /api/access/ranking` by privilege, and the risk findings by behaviour. An agent's lineage shows both for one agent; nothing orders everyone by the two together |
+| **What a deployment depends on, tried before it is needed** | Insights 26.12.1: a validator tries each domain's DNS, ports, sign-in and permissions, and names the likely cause and the step that fixes it | Some are tried at the start (an evidence bucket that does not lock refuses it). Nothing tries the directory, the mail server or the alert webhook on request, or says what to fix: a wrong setting shows when something first uses it |
+
+Each row that gets built becomes a phase of [ROADMAP.md](../ROADMAP.md), planned there first.
+
 ### Deliberate non-goal
 
 [Endpoint Privilege Management](https://www.beyondtrust.com/privilege-management) —
@@ -943,7 +1008,8 @@ Kubernetes pods with a token made for the session, Phase 32 the evidence in an S
 with Object Lock, Phase 33 directory groups held just in time, Phase 34 MySQL and
 MariaDB accounts made per session, and Phase 35 removes a standing key a scan found (Tier 4),
 with a second administrator's approval. Phase 36 reads an agent's
-lineage in one place (Tier 17's one row). Multi-tenancy stays a
+lineage in one place (Tier 17's one row). Tier 18 leaves seven rows, none planned yet.
+Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is
 catalogued in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.

@@ -1,6 +1,6 @@
 {
   "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages no research pass has read: either they did not exist when the last pass was recorded (they answered 404, or 200 with only their vendor's coming-soon banner — `placeholder`, a phrase that page carries until the notes are real), or they belong to a product line a pass has not covered yet. The check reports each one that is published. `reminders` fire on or after a date. After a pass: record it in docs/SERVER.md (the next Tier), remove the pages you read, add the next expected ones, and set last_pass. `indexes` (Phase 311) are changelog index pages: every entry slug matching `pattern` that is not in `known` is reported, however the vendor chose to name it. After a pass, add each entry you read to `known`.",
-  "last_pass": "2026-12-15",
+  "last_pass": "2026-12-24",
   "remind_after_days": 90,
   "sources": [
     {
@@ -12,12 +12,6 @@
       "vendor": "Delinea",
       "name": "Platform release notes, Spring (Q2) 2027",
       "url": "https://docs.delinea.com/online-help/delinea-platform/release-notes/spring-2027.htm"
-    },
-    {
-      "vendor": "BeyondTrust",
-      "name": "BeyondInsight and Password Safe 26.4 release notes",
-      "url": "https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-4-release-notes",
-      "placeholder": "is coming later"
     },
     {
       "vendor": "BeyondTrust",
@@ -41,12 +35,6 @@
       "vendor": "BeyondTrust",
       "name": "Privileged Remote Access 27.1.1 release notes",
       "url": "https://docs.beyondtrust.com/pra/changelog/privileged-remote-access-27-1-1-release-notes",
-      "placeholder": "is coming later"
-    },
-    {
-      "vendor": "BeyondTrust",
-      "name": "Identity Security Insights 26.12.1 changelog",
-      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-12-1",
       "placeholder": "is coming later"
     },
     {
@@ -78,6 +66,7 @@
         "/insights/changelog/identity-security-insights-26-10-1",
         "/insights/changelog/identity-security-insights-26-11",
         "/insights/changelog/identity-security-insights-26-12",
+        "/insights/changelog/identity-security-insights-26-12-1",
         "/insights/changelog/identity-security-insights-2608",
         "/insights/changelog/identity-security-insights-2609"
       ]
@@ -120,6 +109,7 @@
         "/bt-docs/changelog/pathfinder-25-06",
         "/bt-docs/changelog/pathfinder-25-08",
         "/bt-docs/changelog/pathfinder-26-1",
+        "/bt-docs/changelog/pathfinder-26-12-1-release-notes",
         "/bt-docs/changelog/pathfinder-26-2",
         "/bt-docs/changelog/pathfinder-2609",
         "/bt-docs/changelog/pathfinder-mcp-and-pathfinderai-26-12",

@@ -28,9 +28,16 @@
 
 ## Open findings
 
-None. The four the review of 2026-12-16 left open (FK, FL, FM, FO) were closed on 2026-12-17,
-each with a test that fails without its fix; they are in the
-[index of fixed findings](#fixed-findings) below. FN is a choice, written up with the review.
+Two, found on 2026-12-24 by putting the defects BeyondTrust fixed in Password Safe 26.4 to this
+code ([Tier 18](SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24)).
+Both were reproduced with a test. The four the review of 2026-12-16 left open (FK, FL, FM, FO)
+were closed on 2026-12-17; they are in the [index of fixed findings](#fixed-findings) below. FN
+is a choice, written up with the review.
+
+| # | Finding | What closing it takes |
+|---|---|---|
+| FS | The syslog stream loses a batch, silently, when the collector closes the connection (a restart, an idle timeout): TCP takes the first write after the close, so the batch (up to 500 rows) is counted as delivered and the cursor passes it. Over TCP and TLS, on the server's stream and the agent broker's, since v0.1.0. The rows stay in PAMv2's own trail; the HTTPS collector, which answers each batch, is not affected. The admin guide said there was no gap | Look for the receiver's close before each batch and dial again. A connection that dies while a batch is on its way stays a limit of syslog, which has no acknowledgement |
+| FT | A reconcile reports any failed check as `out_of_sync`, a host that is off or a check that timed out included, so drift is overstated; and with `?remediate=true`, which a person has to ask for (the scheduled pass never does), one timed-out check resets a password that was right | Tell a refused login from a host that did not answer, report the second as `unreachable`, and remediate only the first |
 
 ## Accepted trade-offs
 
@@ -618,6 +625,7 @@ how it was fixed and proven) is in this file's git history, and the predecessor'
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | FS and FT, found by putting BeyondTrust's fixes to this code (Tier 18 of the comparison): open. |
 | 2026-12-24 | FQ and FR, found while Phase 36 was written, fixed: a password a host prints never reaches the agent, and an agent's Windows command is held to the checks the manual promises. |
 | 2026-12-23 | FP, found while Phase 36 was written, fixed: an agent's command runs as the account it names. |
 | 2026-12-17 | The four findings the review left open, fixed: FK, FL, FM, FO. No finding is open. |

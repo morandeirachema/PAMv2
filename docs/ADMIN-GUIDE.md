@@ -5425,9 +5425,15 @@ syslog format uses the octet-counted framing RFC 5425 requires (rsyslog's
 stay newline-delimited on every transport, which is what ArcSight and QRadar
 collectors expect. The forwarder
 tracks a **durable cursor** (the last event it delivered, persisted in the
-settings table), so a restart resumes exactly where it left off — no gap, no
-replay — and a collector outage just means the backlog is delivered once it comes
-back (the cursor only advances after a successful send). In a multi-replica
+settings table), so a restart of PAMv2 resumes where it left off, and a collector
+outage means the backlog is delivered once it comes back (the cursor only advances
+after a successful send). **Syslog has no acknowledgement, so a send can succeed and
+the records still not arrive.** Over `udp` nothing says whether they did. Over `tcp`
+and `tls`, the first batch after the collector closes the connection, as it does when
+it restarts, is lost without an error (finding FS of
+[SECURITY-GAPS.md](SECURITY-GAPS.md#open-findings), open). PAMv2's own trail keeps every
+row: compare against it, or send to an HTTPS collector (`PAM_SIEM_URL`, with the agent
+broker on), which answers each batch. In a multi-replica
 deployment one replica streams, under a **lease** in the settings table that the others
 take over when it lapses (the agent broker's engine since PAMv2's Phase 6), so you get one
 stream, not one per pod. Enabling it starts from the current head (it does not flood the
@@ -7540,6 +7546,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | §9: what a syslog stream to a SIEM can lose, which the page said was nothing (finding FS). |
 | 2026-12-24 | *Command control*: an agent's Windows command is matched whatever its capitals and refused when it hides what runs, and an agent's refused command is an alert (finding FR). |
 | 2026-12-23 | PAMv2's Phase 36: *The agents a person answers for*, option 10 on *Work with Users*. |
 | 2026-12-17 | PAMv2's Phase 35: *Removing a standing key (four eyes)*, under *Standing SSH keys*: with `PAM_SSH_KEY_REMOVAL`, one administrator asks, a second approves, and PAMv2 removes exactly that key's lines from the file the scan read, on record first; a key PAMv2 manages is rotated, not removed; console menu 52. |
