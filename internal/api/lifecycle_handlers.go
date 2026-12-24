@@ -41,30 +41,38 @@ func (s *Server) rotateCredentialHandler(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	// A shared account's attachment rotates at the account's home, once for
-	// every target holding it (PAMv2's Phase 18): the caller must reach the
-	// target they named and the home the change is made at.
-	if cred.SharedAccountID != nil {
-		if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.rotate", auth.ActionReach) {
-			return
-		}
-		home, homeTarget, err := s.rotationAtHome(r.Context(), cred, target)
-		if errors.Is(err, ErrUnsupported) {
-			writeError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		cred, target = home, homeTarget
-	}
 	s.rotateAt(w, r, cred, target)
 }
 
-// rotateAt is the rotation of one credential at its target, gated and
-// answered: the credential's own endpoint and a shared account's
-// (rotateSharedAccount) both end here.
+// changedByRotation lists what a rotation of cred changes, and so what whoever
+// asks for one must be allowed on: every member of its group (Phase 315); for
+// a shared account's attachment, the target named and the home the change is
+// made at, once for every target holding it (PAMv2's Phase 18); else the
+// credential alone. When it fails it still lists the credential named, which
+// is gated before the caller is told why.
+func (s *Server) changedByRotation(ctx context.Context, cred *store.Credential, target *store.Target) ([]heldAccount, error) {
+	named := []heldAccount{{target, &cred.ID, cred.Username}}
+	if cred.SharedAccountID != nil {
+		home, homeTarget, err := s.rotationAtHome(ctx, cred, target)
+		if err != nil || home.ID == cred.ID {
+			return named, err
+		}
+		return append(named, heldAccount{homeTarget, &home.ID, home.Username}), nil
+	}
+	g, err := s.groupOf(ctx, cred.ID)
+	if err != nil || g == nil {
+		return named, err
+	}
+	members, err := s.heldByGroup(ctx, g)
+	if err != nil {
+		return named, err
+	}
+	return members, nil
+}
+
+// rotateAt is the rotation of one credential, gated and answered: the
+// credential's own endpoint and a shared account's (rotateSharedAccount) both
+// end here.
 func (s *Server) rotateAt(w http.ResponseWriter, r *http.Request, cred *store.Credential, target *store.Target) {
 	// Rotation is a credential-touching path, so it obeys the same per-target
 	// grants, approval window and vendor-contract gate as reveal, checkout and
@@ -73,17 +81,19 @@ func (s *Server) rotateAt(w http.ResponseWriter, r *http.Request, cred *store.Cr
 	// outside any approval window, and for a vendor account after its contract
 	// closed. The agent-facing rotate_credential tool was gated for exactly this
 	// in Phase 52c (SECURITY-GAPS finding M); the human endpoint was not.
-	if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.rotate", auth.ActionReach) {
+	changed, err := s.changedByRotation(r.Context(), cred, target)
+	if !s.gateEach(w, r, changed, "credential.rotate") {
 		return
 	}
-	// In a group (Phase 315), the rotation changes every member, so the
-	// caller must be allowed to reach every member.
-	group, gerr := s.groupOf(r.Context(), cred.ID)
-	if gerr != nil {
-		storeError(w, gerr)
+	if err == nil {
+		cred, target, err = s.rotationAtHome(r.Context(), cred, target)
+	}
+	if errors.Is(err, ErrUnsupported) {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	if group != nil && !s.gateGroup(w, r, group) {
+	if err != nil {
+		storeError(w, err)
 		return
 	}
 	rotatedAt, err := s.rotateRecorded(r.Context(), cred, target)
