@@ -2162,8 +2162,9 @@ type CredentialSecretVersion struct {
 	SecretEnc    string `json:"-"`
 	// ReplacedAt is when this secret stopped being the current one, and
 	// ReplacedBy who or what replaced it. Reason says how: "rotate" (a
-	// rotation set a new one) or "restore" (an older version was put back,
-	// and this is what it displaced).
+	// rotation set a new one), "restore" (an older version was put back,
+	// and this is what it displaced) or "set" (the secret the target already
+	// had was vaulted in its place).
 	ReplacedAt time.Time `json:"replaced_at"`
 	ReplacedBy string    `json:"replaced_by"`
 	Reason     string    `json:"reason"`

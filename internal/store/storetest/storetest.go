@@ -2044,6 +2044,17 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if vs, err := st.ListCredentialSecretVersions(ctx, cred.ID); err != nil || len(vs) != 0 {
 		t.Fatalf("after a keep of zero: %+v err %v, want none", vs, err)
 	}
+	// Each way a secret is displaced is kept as what it was (0106 added "set").
+	for _, reason := range []string{"rotate", "restore", "set"} {
+		v := &store.CredentialSecretVersion{CredentialID: cred.ID, TargetID: cred.TargetID, SecretEnc: "v2:" + reason, Reason: reason}
+		if err := st.AddCredentialSecretVersion(ctx, v, 1); err != nil {
+			t.Fatalf("AddCredentialSecretVersion(reason %q): %v", reason, err)
+		}
+		took, err := st.TakeCredentialSecretVersion(ctx, v.ID)
+		if err != nil || took.Reason != reason {
+			t.Fatalf("the version displaced by %q: %+v err %v", reason, took, err)
+		}
+	}
 
 	// --- audit + export ---
 	if err := st.AppendAudit(ctx, &store.AuditEvent{Actor: "tester", Action: "unit.test", Detail: "hello"}); err != nil {

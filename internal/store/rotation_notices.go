@@ -75,6 +75,9 @@ const (
 	RotationCauseSessionEnd    = "session-end"
 	RotationCauseAgentBroker   = "agent-broker"
 	RotationCauseReconcile     = "reconcile"
+	// RotationCauseSet: the secret had been changed on the target by hand, and
+	// an administrator vaulted the one the target has.
+	RotationCauseSet = "set-by-hand"
 	// RotationCauseUnsaid is the cause of a rotation whose caller named none.
 	RotationCauseUnsaid = "rotation"
 )
