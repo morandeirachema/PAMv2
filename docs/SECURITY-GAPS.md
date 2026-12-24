@@ -28,12 +28,9 @@
 
 ## Open findings
 
-One, found on 2026-12-24 while FU was fixed. FN is a choice, written up with the review of
-2026-12-16.
-
-| # | Finding | What closing it takes |
-|---|---|---|
-| FV | Rotating a credential group through one of its members (`POST /api/credentials/{id}/rotate`), where a target takes single-use approvals, spends them and is refused: the member's target is asked for its approval twice, once for the credential and again as part of the group. It fails closed, no password changes, and `POST /api/credential-groups/{id}/rotate` works. Since v0.1.0 | One gate per target in `rotateAt`, the group's when there is a group, as `gateSetSecret` asks it, and a test with one single-use approval per target |
+None. FU, FV, FW and FX, found on 2026-12-24, were closed the same day, each with a test that
+fails without its fix; they are in the [index of fixed findings](#fixed-findings) below. FN is a
+choice, written up with the review of 2026-12-16.
 
 ## Accepted trade-offs
 
@@ -261,7 +258,7 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-207 findings, one line each, grouped by the review that found them. Each was closed with a
+210 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
@@ -275,6 +272,17 @@ of the comparison: defects Password Safe 26.4 fixed, looked for here.
 |---|---|---|
 | FS | The syslog stream lost a batch, silently, when the collector closed the connection (a restart, an idle timeout): TCP took the first write after the close, so the batch (up to 500 rows) counted as delivered and the cursor passed it. Over TCP and TLS, on the server's stream and the agent broker's, up to v0.4.3. The rows stay in PAMv2's own trail | fixed (each stream connection is watched for the collector's close and dialled again before a batch is written; `TestABatchAfterTheReceiverClosedArrives`). A batch on its way when the connection ends can still be lost: syslog has no acknowledgement |
 | FT | A reconcile reported any failed check as `out_of_sync`, a host that was off or a check that timed out included, and with `?remediate=true` one timed-out check reset a password that was right. A credential group and a restored version read a failed check the same way, and a host that accepted an SSH connection and said nothing held the check, and the scheduled pass with it, for ever. Up to v0.4.3 | fixed (`rotate.ErrLoginRefused`: only the target's own refusal is drift, anything else is `unverified` and never reset; a deadline on the SSH sign-in; `TestAHostThatDoesNotAnswerIsNotDrift`, `TestAnSSHCheckTellsARefusalFromNoAnswer`, `TestLoginRefused`, `TestASilentHostEndsTheSSHCheck`) |
+
+**Found while FU and FV were fixed (2026-12-24)**
+
+What a rotation, a remediation and a restore ask of whoever starts one, where the change reaches
+more than the target named.
+
+| # | Finding | Outcome |
+|---|---|---|
+| FV | Where approvals are single-use, a rotation asked one target twice, spent its approvals and was refused: a credential group rotated through a member, a shared account rotated through its home, and a target holding two of a group's accounts. It failed closed, no password changed. v0.1.0 to v0.4.4 | fixed (`changedByRotation` lists what changes, once; `gateEach` checks every grant and vendor contract, then asks each target once for its approval, so a refused rotation spends none; `TestAGroupRotatesOnOneApprovalPerTarget`, `TestASharedAccountRotatesOnOneApprovalPerTarget`, `TestARotationOutOfReachSpendsNoApproval`) |
+| FW | `POST /api/credentials/{id}/reconcile?remediate=true` on a shared account's credential asked only for the target named, and the reset runs at the account's home: who held `manage_credentials` and reached one target holding the account could have its password replaced at a home they may not reach, with no approval there, if the target they reach refuses the vaulted one. They never learned the password, and every target got the new one. v0.3.0 to v0.4.4 | fixed (it asks what a rotation asks; `TestARemediationAsksWhatARotationAsks`) |
+| FX | Restoring a kept version of a shared account asked only for the target named, and every target holding the account injects what is restored: an older password could be put back for targets out of reach, whose sessions then fail. It discloses nothing. v0.3.0 to v0.4.4 | fixed (it asks at every target holding the account, as setting its secret does; `TestARestoreAsksWhereTheSecretIsUsed`) |
 
 **Found while FT was fixed (2026-12-24)**
 
@@ -637,6 +645,7 @@ of the comparison: defects Password Safe 26.4 fixed, looked for here.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | FV fixed, and FW and FX, found while it was: what a rotation, a remediation and a restore ask. No finding is open. |
 | 2026-12-24 | FU fixed: a target's own password can be vaulted in place. FV, found while it was: open. |
 | 2026-12-24 | FS and FT fixed. FU, found while FT was fixed: open. |
 | 2026-12-24 | FS and FT, found by putting BeyondTrust's fixes to this code (Tier 18 of the comparison): open. |

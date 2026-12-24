@@ -841,6 +841,9 @@ was in a release; a deployment that ran `main` in between should read this.
   was refused by its host, or was not vaulted.
 - **Credentials that `GET /api/reconcile` reports `out_of_sync`** can now be put right without
   deleting them: the admin guide's *A password changed on the host*.
+- **Whoever remediates or restores a shared account may need more grants.** A reconcile with
+  `remediate=true` now also asks for the account's home, and restoring a kept version for every
+  target holding the account (`403` otherwise). A plain reconcile asks what it did.
 
 ## After v0.4.3: a host that does not answer is not a wrong password
 
