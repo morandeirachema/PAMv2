@@ -15,6 +15,6 @@ spec:
     # `main` deploys whatever lands there, which is the supply-chain problem the
     # signed releases exist to avoid.
     #
-    # PAMv2's releases are tagged v…; this one is the tree that release 0.4.2,
-    # Phases 30 to 35, was built from.
-    tag: v0.4.2
+    # PAMv2's releases are tagged v…; this one is the tree that release 0.4.3,
+    # Phase 36 and the fixes of what the server's agent tools left out, was built from.
+    tag: v0.4.3
