@@ -97,7 +97,7 @@ func TestVendorCreateRefusesPrivilegeEscalation(t *testing.T) {
 	// A profile that can manage users and nothing else — deliberately WITHOUT
 	// the connect/read capabilities the built-in `user` role carries.
 	code, data := do(t, srv, http.MethodPost, "/api/profiles", testAPIKey, map[string]any{
-		"name": "user-admin-only", "caps": []string{"manage_users"},
+		"name": "user-admin-only", "capabilities": []string{"manage_users"},
 	})
 	if code != http.StatusCreated {
 		t.Skipf("custom profiles unavailable in this build: %d %s", code, data)
