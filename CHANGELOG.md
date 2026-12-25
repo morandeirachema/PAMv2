@@ -12,6 +12,16 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Changed: dependencies, and CI's schema downloads (2026-12-25)
+
+- **Dependencies.** The AWS SDK for Go 1.51.1, `coder/websocket` 1.8.17, `golang.org/x/crypto`
+  0.62.0, rebuilt base images for the same Go 1.27.5, and `softprops/action-gh-release` 3.1.0,
+  which checks each uploaded file before a release goes live. With the new `x/crypto`, the
+  standard build asks an SSH target that has no post-quantum key exchange for P-384 before X25519.
+  The hybrid still comes first, and the FIPS build is unchanged.
+- **CI asks again for a schema it could not download.** The `manifests` job failed twice on
+  2026-12-25 with no manifest wrong. A manifest that is wrong still fails at once.
+
 ## [0.4.5] - 2026-12-25
 
 PAMv2's eleventh release: a password changed on the host is put right in place, and three fixes
