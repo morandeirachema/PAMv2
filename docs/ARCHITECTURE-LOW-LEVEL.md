@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-25 · Reflects: PAMv2 v0.4.5.
 
 **On this page**
 
@@ -1667,6 +1667,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | `fips.SSHServer`: the SSH gateway's algorithms and host key, without SHA-1 in either build (finding FY). |
 | 2026-12-24 | `gateEach`, `gateReach`, `gateApproval`, `changedByRotation`, `gateVaultedSecret`: what an action on several accounts asks, each target once (findings FV, FW, FX). |
 | 2026-12-24 | `POST /api/credentials/{id}/secret` (finding FU): `setCredentialSecret`, `gateSetSecret`, `displaceSecret`; `rotateRecorded`, an administrator's rotation with the row that says how it ended; `store.RotationCauseSet`; a version's reason `set` (migration 0106). |
 | 2026-12-24 | `rotate.ErrLoginRefused` and the reconcile status `unverified` (finding FT); `winrm.LoginRefused`; a deadline on the SSH connector's sign-in. `auditfwd`: a stream the collector closed is dialled again before a batch is written (FS). |

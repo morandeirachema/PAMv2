@@ -3,7 +3,7 @@
 > **Living document.** Update it with any change to an algorithm PAMv2 uses, to the build, or to
 > the cipher profile. See the [change log](#change-log).
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-25 · Reflects: PAMv2 v0.4.5.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: nobody outside the project has audited
 > it, and it is not production-ready.
@@ -100,12 +100,16 @@ exchanges CNSA 2.0 points to. It lives in `internal/fips`, held by `TestTheTLSPr
   - Go chooses among them, and a hybrid whenever the client offers one.
   - The FIPS build offers no X25519.
 - **SSH:**
-  - The standard build keeps x/crypto/ssh's defaults. They lead with the hybrid post-quantum
-    `mlkem768x25519-sha256` and carry no SHA-1 key exchange, CBC or RC4.
+  - The gateway in the standard build takes x/crypto/ssh's defaults without SHA-1. They lead with
+    the hybrid post-quantum `mlkem768x25519-sha256` and carry no CBC or RC4. The library's own
+    lists end with `diffie-hellman-group14-sha1`, `hmac-sha1` and `hmac-sha1-96`, which the gateway
+    took until v0.4.5.
   - The FIPS build uses the CNSA order above.
-  - Both refuse `ssh-rsa` (RSA over SHA-1) for a person's key.
+  - Both refuse `ssh-rsa` (RSA over SHA-1) for a person's key, and an RSA host key
+    (`PAM_SSH_HOST_KEY`) signs with `rsa-sha2-256` or `rsa-sha2-512` alone.
 - **What PAMv2 dials** (a target's TLS, its SSH server) is held to TLS 1.2 or later and otherwise
-  to Go's defaults, so an older target still connects. The FIPS build connects only by approved
+  to the libraries' defaults, so an older target still connects. For SSH that includes SHA-1, last
+  in the list, for a target that has nothing newer. The FIPS build connects only by approved
   algorithms.
 
 ## How it is held
@@ -130,6 +134,7 @@ exchanges CNSA 2.0 points to. It lives in `internal/fips`, held by `TestTheTLSPr
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | The SSH gateway takes no SHA-1 in the standard build, as this page already said (finding FY). |
 | 2026-12-17 | PAMv2's Phase 31: the WebSocket row names a pod's exec, where PAMv2 is the client. |
 | 2026-12-16 | PAMv2's Phase 29: the MySQL row. |
 | 2026-12-16 | PAMv2's Phase 27: the row of the SSH authority's key in a provider (a PKCS#11 token, Vault Transit). |

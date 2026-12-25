@@ -832,6 +832,15 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.5: the SSH gateway takes no SHA-1
+
+- **A very old SSH client is refused**, with `no matching key exchange method found`, `no matching
+  MAC found` or `no matching host key type found`. The gateway needs SHA-2 for each, which OpenSSH
+  has had since 5.9 (2011). `ssh -Q kex` and `ssh -Q mac` list what a client has. Scripts and
+  appliances that open sessions through the gateway are the ones to check.
+- **Targets are not affected**: PAMv2 still reaches one that speaks only SHA-1.
+- No migration and no new setting.
+
 ## After v0.4.4: a password changed on the host
 
 - **Nothing to run or set.** Migration 0106 lets a kept secret version say it was replaced by

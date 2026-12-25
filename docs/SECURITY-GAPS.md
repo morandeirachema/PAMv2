@@ -8,7 +8,7 @@
 > educational, and this document is part of that: it shows the reasoning, not just the result.
 > The agent broker keeps [its own](AGENT-BROKER-SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-25 · Reflects: PAMv2 v0.4.5.
 
 **On this page**
 
@@ -28,8 +28,8 @@
 
 ## Open findings
 
-None. FU, FV, FW and FX, found on 2026-12-24, were closed the same day, each with a test that
-fails without its fix; they are in the [index of fixed findings](#fixed-findings) below. FN is a
+None. FY, found on 2026-12-25 while a dependency update was read, was closed the same day, with a
+test that fails without its fix; it is in the [index of fixed findings](#fixed-findings) below. FN is a
 choice, written up with the review of 2026-12-16.
 
 ## Accepted trade-offs
@@ -258,10 +258,16 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-210 findings, one line each, grouped by the review that found them. Each was closed with a
+211 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
+
+**Found while a dependency update was read (2026-12-25)**
+
+| # | Finding | Outcome |
+|---|---|---|
+| FY | The SSH gateway of the standard build took SHA-1 from a client that offered nothing better: the key exchange `diffie-hellman-group14-sha1`, the MACs `hmac-sha1` and `hmac-sha1-96`, and an `ssh-rsa` signature from an RSA host key (`PAM_SSH_HOST_KEY`; the key PAMv2 makes is Ed25519). They are the library's defaults, last in its lists, and [FIPS.md](FIPS.md#the-cipher-profile) said the standard build carried none. Low: a current client negotiates the post-quantum hybrid and SHA-2, so only one with nothing better used them. The FIPS build never took them. v0.1.0 to v0.4.5 | fixed (`fips.SSHServer`; `TestTheGatewayTakesNoSHA1`). PAMv2 still speaks SHA-1 to a target that has nothing newer, on purpose (`TestATargetWithOnlySHA1IsStillReached`) |
 
 **Found by putting BeyondTrust's fixes to this code (2026-12-24)**
 
@@ -645,6 +651,7 @@ more than the target named.
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | FY found and fixed: the SSH gateway took SHA-1 from a client with nothing better. No finding is open. |
 | 2026-12-24 | FV fixed, and FW and FX, found while it was: what a rotation, a remediation and a restore ask. No finding is open. |
 | 2026-12-24 | FU fixed: a target's own password can be vaulted in place. FV, found while it was: open. |
 | 2026-12-24 | FS and FT fixed. FU, found while FT was fixed: open. |
