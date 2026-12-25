@@ -48,7 +48,7 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 36 de 36 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 36 de 37 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría, un programa, un paquete para cada trabajo, un nombre por persona, una
   revisión del conjunto, claves que dicen lo que son, inicio de sesión a fondo, una sola vista
@@ -65,7 +65,7 @@ español.
   almacenamiento de una sola escritura, grupos del directorio justo a tiempo, cuentas de MySQL
   creadas por sesión (y MariaDB), una clave permanente retirada a partir de un hallazgo, con
   la aprobación de un segundo administrador, y el linaje de un agente, leído en un solo sitio.
-  Todas las fases planificadas están publicadas. La última
+  La fase 37 está planificada: una credencial borrada que puede volver. La última
   versión es la v0.4.6, firmada y atestiguada ([changelog](CHANGELOG.md)): un objetivo
   ya no se abre solo cuando desaparece su último permiso, y la pasarela SSH no acepta SHA-1. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
@@ -316,6 +316,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 34 | **Cuentas de MySQL creadas por sesión.** Una cuenta por sesión, eliminada después; MariaDB probada | ✅ |
 | 35 | **Una clave permanente retirada a partir de un hallazgo.** La retirada aprobada de una clave que el escaneo encontró | ✅ |
 | 36 | **El linaje de un agente, leído en un solo sitio.** Quién es un agente, quién responde por él, por quién actuó, qué puede alcanzar y qué hizo | ✅ |
+| 37 | **Una credencial borrada que puede volver.** Lo borrado se guarda sellado un tiempo, fuera del alcance de todas las puertas, y se recupera sin sus accesos de antes | Planificada |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.
 

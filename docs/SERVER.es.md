@@ -587,7 +587,8 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 - **[Nivel 18](SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24)**
   (tres páginas de BeyondTrust de diciembre de 2026: Password Safe 26.4, Identity Security
-  Insights 26.12.1 y Pathfinder 26.12.1): siete filas, ninguna planificada todavía. Rotar cada
+  Insights 26.12.1 y Pathfinder 26.12.1): siete filas, una de ellas planificada
+  (recuperar una credencial borrada, la Fase 37 de PAMv2). Rotar cada
   contraseña a la hora que elija su responsable; recuperar una credencial borrada; leer lo que
   se dijo en una sesión como permiso aparte de saber que ocurrió; dar de alta un agente de
   endpoint con un código que caduca; saber quién es administrador en cada máquina; una sola
@@ -622,8 +623,9 @@ shells en pods de Kubernetes con un token hecho para la sesión, la Fase 32 las 
 bucket de S3 con Object Lock, la Fase 33 grupos del directorio justo a tiempo, la Fase 34
 cuentas de MySQL y MariaDB creadas por sesión, y la Fase 35 retira una clave permanente que
 el escaneo encontró (Nivel 4), con la aprobación de un segundo administrador. La fila del Nivel 17, el linaje de un agente
-leído en un solo sitio, está publicada como la Fase 36. El Nivel 18 deja siete filas, sin
-planificar todavía. La multitenencia sigue siendo una
+leído en un solo sitio, está publicada como la Fase 36. El Nivel 18 deja siete filas:
+recuperar una credencial borrada está planificado como la Fase 37, y seis siguen sin
+planificar. La multitenencia sigue siendo una
 decisión de alcance. Un inicio de sesión de carga de trabajo sigue sin ejercitarse contra un
 tenant real de Entra ID ([asuntos pendientes](../ROADMAP.md#open-items-carried-over)). Lo que necesita infraestructura
 externa o una cuenta de pago está catalogado en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)

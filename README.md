@@ -43,7 +43,7 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 36 of 36 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 36 of 37 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
@@ -56,8 +56,8 @@ target and never the requester, and every action leaves a record the requester c
   SSH keys standing on targets found, MySQL sessions, web sessions to self-hosted consoles,
   shells in Kubernetes pods, evidence on write-once storage, directory groups held just in time,
   MySQL accounts made per session (and MariaDB), a standing key removed on a finding, with a
-  second administrator's approval, and an agent's lineage, read in one place. Every planned phase
-  has shipped. The
+  second administrator's approval, and an agent's lineage, read in one place. Phase 37
+  is planned: a deleted credential that can come back. The
   latest release is v0.4.6, signed and attested ([changelog](CHANGELOG.md)): a target
   no longer opens by itself when its last grant goes, and the SSH gateway takes no SHA-1.
   `pam-server` is the one binary, and it runs the agent broker in its process when
@@ -321,6 +321,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 34 | **MySQL accounts made per session.** An account per session, dropped after; MariaDB proven | ✅ |
 | 35 | **A standing key removed on a finding.** An approved removal of one key the scan found | ✅ |
 | 36 | **An agent's lineage, read in one place.** Who an agent is, who answers for it, for whom it acted, what it may reach and what it did | ✅ |
+| 37 | **A deleted credential that can come back.** What is deleted is kept sealed for a time, out of reach of every door, and restored without its old access | Planned |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–36 are shipped.** No phase is planned.
+**Phases 0–36 are shipped. Phase 37 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -2119,6 +2119,76 @@ screens and joins them by hand.
   `agent-lineage.sh`: a workload the discovery registers on a kind cluster, signed in with the
   token that cluster issued, on a real OpenSSH host.
 
+## After Phase 36
+
+Every planned phase has shipped, and v0.4.6 is the latest release. Tier 18 of the comparison
+([docs/SERVER.md](docs/SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24))
+left seven rows. Phase 37 takes the one where a single mistake loses something for good; the
+other six stay unplanned.
+
+The four rules of [After Phase 22](#after-phase-22) hold: every door, people and agents; off
+unless set; proven on the real thing, in CI.
+
+## Phase 37 — A deleted credential that can come back ⬜
+
+From Tier 18 (Password Safe 26.4 keeps what is deleted for 30 days). Deleting a credential or a
+target here destroys its sealed secret and every version kept of it at once. If PAMv2 rotated
+that password, nobody else ever knew it: one wrong delete locks everybody out of the machine, and
+only a database backup or an escrow export still has it. The same delete is what somebody who
+wants to do harm would use.
+
+- **Kept for a time, then gone.** `PAM_DELETED_KEEP_DAYS` (0, off, by default: a delete is final,
+  as today). With it set, a deleted credential, target or shared account is kept until a date
+  fixed when it was deleted, and then removed with its envelopes, on record. Changing the setting
+  moves no date already given.
+- **What is deleted is out of reach of every door, by construction.** Its rows leave `targets`,
+  `credentials` and `shared_accounts` for a table of their own, in the same transaction. They are
+  not marked deleted where they are: each query that forgot the mark would be a way in. No
+  session, reveal, checkout, rotation, application or agent's tool finds it, and nothing opens
+  its secret while it is there.
+- **The secret stays sealed as it was.** The envelope is bound to the row's ids
+  (`store.SecretAAD`), so what comes back has the same ids, and they are never given to another
+  row. `-rotate-kek` re-encrypts what is kept too, in its walk and in its check after: otherwise
+  what came back after a rotation could not be opened.
+- **What describes it comes back; what lets somebody in does not.**
+  - *Comes back*: the target's settings, labels and pinned host key; its credentials, their
+    versions, their dependents and their double lock; its safe, if there still is one; a shared
+    account's attachment, if the account still exists.
+  - *Does not*: grants, access requests, checkouts, an application's or a vendor's grants, an
+    endpoint agent's key, an upstream MCP server's pinned tools. The restore lists the grants
+    there were, and an administrator gives again those still wanted, each one a new grant on
+    record. A name on an old grant may be another person by now.
+  - **A restored target requires a grant** (`require_grant`, finding FZ) whatever the
+    deployment's setting, so that it does not come back open to everyone.
+- **A restored password may be an old one.** The credential is shown as not checked since it came
+  back until a verification says otherwise, and the restore says whether somebody had it checked
+  out when it was deleted, which is a reason to rotate it. `POST /api/credentials/{id}/secret`
+  puts right one that was changed on the host.
+- **Who.** Whoever may delete a thing may restore it, under the same guards, and a target whose
+  name was taken meanwhile comes back under another. Removing one for good before its date takes
+  two administrators, as removing a standing key does (Phase 35): if one could do both, keeping
+  it would protect against a mistake and not against a person.
+- **What is never kept**: a credential that was never finished (a create rolled back, a login
+  nobody completed), and an OAuth login, which ends at its authorization server when it is
+  deleted, so that there is nothing left to bring back.
+- **Doors**: the API, a screen on the server's console, and the agent broker's own deletes of the
+  targets and credentials it manages, its access review's included, which go through the same
+  store. What is on the list: the name, the kind, who deleted it, when, and until when; never a
+  secret. Every restore and removal is on record first.
+- For agents: none. No agent deletes, restores or reads the list; to an agent a deleted target
+  answers as one it was never granted, and so does a restored one until it is granted again.
+- **What it does not do**: keep safes, users, grants or policies (none of them holds a secret that
+  would be lost), change what is in a backup, or put what is deleted in the escrow export.
+- **Proven on real software**: in CI's `real-software` job, a real OpenSSH host whose password only
+  PAMv2 knows, because it rotated it. The credential is deleted and the gateway refuses it; the
+  key-encryption key is rotated; the credential is restored, still nobody but an administrator gets
+  in, a grant is given, and a real `ssh` client opens a session. A second one passes its date and is
+  gone from the database. In the `pgstore` job, both stores held to one contract, and a delete
+  that fails half way leaves everything where it was.
+- **Done when** a deleted credential comes back with a secret that signs in, nothing could use it
+  in between, nobody has access through it who was not granted it again, and what passes its date
+  leaves no envelope in the database.
+
 ---
 
 ## Open items carried over
@@ -2264,6 +2334,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-24 | **Release v0.4.4**: the fixes of findings FS and FT. |
 | 2026-12-25 | **Release v0.4.5**: the fixes of findings FU, FV, FW and FX. |
 | 2026-12-25 | **Release v0.4.6**: the fixes of findings FY and FZ. |
+| 2026-12-26 | Phase 37 planned: a deleted credential that can come back (Tier 18 of the comparison, Password Safe 26.4). |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

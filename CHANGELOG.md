@@ -12,6 +12,12 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Planned: Phase 37 (2026-12-26)
+
+`ROADMAP.md` plans a deleted credential that can come back: what is deleted is kept sealed for a
+time, where no door finds it, and is restored without the access it gave. From Tier 18 of the
+comparison (Password Safe 26.4), off unless set, to be proven in CI on a real OpenSSH host.
+
 ## [0.4.6] - 2026-12-25
 
 PAMv2's twelfth release: a target no longer opens by itself, and the SSH gateway takes no SHA-1.
