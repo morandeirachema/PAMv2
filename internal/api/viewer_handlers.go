@@ -284,7 +284,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 		storeError(w, err)
 		return
 	}
-	if !auth.CanConnectTarget(principal, grants, target.SafeID != nil, personal, s.rt().ungated) {
+	if !auth.CanConnectTarget(principal, grants, target.NeedsGrant(), personal, s.rt().ungated) {
 		writeError(w, http.StatusForbidden, "not authorized for this target")
 		return
 	}
@@ -309,7 +309,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 	// 250–262): a caller who may not use the credential used to lose their
 	// single-use ticket and one-time approval to a session that was never
 	// going to open.
-	if !auth.CanConnectCredentialAt(principal, grants, cred.ID, target.SafeID != nil, personal, s.rt().ungated, time.Now()) {
+	if !auth.CanConnectCredentialAt(principal, grants, cred.ID, target.NeedsGrant(), personal, s.rt().ungated, time.Now()) {
 		s.audit(r.Context(), proto.name+".denied", "target:"+target.Name+" cred_user:"+cred.Username+" reason:credential-scope")
 		writeError(w, http.StatusForbidden, "not authorized for this credential")
 		return

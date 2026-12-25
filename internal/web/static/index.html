@@ -2203,8 +2203,8 @@ Type options, press Enter.
   <span class="cyan">${[canManage ? "2=Change" : "", canManage ? "4=Delete" : "", canManage ? "5=Work with grants" : "", canConnect ? "6=Run kubectl (kubernetes)" : "", canConnect ? "7=Open viewer (rdp/vnc/web targets)" : "", canManage ? "8=Assign to safe" : "", canManage ? "9=Discover accounts (ssh/winrm)" : "", canConnect ? "10=Session MFA ticket (ssh/db clients)" : "", canConnect ? "11=Open terminal (ssh targets, kubernetes pods)" : "", "12=Host key (pinned on first contact)", !canManage && !canConnect ? "(read-only role)" : ""].filter(Boolean).join("   ")}</span>
 
 <form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>Name</th><th>Host</th><th>Port</th><th>OS</th><th>Proto</th><th>Approval</th><th>MFA</th><th>Crit</th><th>Clip</th><th>Safe</th><th>Labels</th></tr>
-${targets.map((t) => `<tr><td>${opt(t.id)}</td><td>${esc(t.id)}</td><td>${pad(t.name, 16)}</td><td>${pad(t.host, 20)}</td><td>${esc(t.port)}</td><td>${pad(t.os_type, 8)}</td><td>${pad(t.protocol, 6)}</td><td>${t.require_approval ? '<span class="amber">required</span>' : "-"}</td><td>${t.require_session_mfa ? '<span class="amber">each</span>' : "-"}</td><td>${t.critical ? '<span class="red">yes</span>' : "-"}</td><td>${t.rdp_clipboard ? `<span class="amber">${esc(t.rdp_clipboard)}</span>` : "-"}</td><td class="cyan">${esc(safeName(t.safe_id))}</td><td class="cyan">${cell(t.labels || "-", 22)}</td></tr>`).join("")}
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Host</th><th>Port</th><th>OS</th><th>Proto</th><th>Approval</th><th>MFA</th><th>Crit</th><th>Clip</th><th>Grant</th><th>Safe</th><th>Labels</th></tr>
+${targets.map((t) => `<tr><td>${opt(t.id)}</td><td>${esc(t.id)}</td><td>${pad(t.name, 16)}</td><td>${pad(t.host, 20)}</td><td>${esc(t.port)}</td><td>${pad(t.os_type, 8)}</td><td>${pad(t.protocol, 6)}</td><td>${t.require_approval ? '<span class="amber">required</span>' : "-"}</td><td>${t.require_session_mfa ? '<span class="amber">each</span>' : "-"}</td><td>${t.critical ? '<span class="red">yes</span>' : "-"}</td><td>${t.rdp_clipboard ? `<span class="amber">${esc(t.rdp_clipboard)}</span>` : "-"}</td><td>${t.require_grant ? '<span class="amber">required</span>' : "-"}</td><td class="cyan">${esc(safeName(t.safe_id))}</td><td class="cyan">${cell(t.labels || "-", 22)}</td></tr>`).join("")}
 </table>${targets.length ? "" : `<div class="cyan indent">(No targets defined.${canManage ? " Press F6 to add." : ""})</div>`}
 <input type="submit" hidden></form>
 ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add target" : ""}   F12=Cancel`)}`;
@@ -2245,6 +2245,7 @@ Type choices, press Enter.
 <label>Session MFA . . . . :  <input name="require_session_mfa" type="checkbox">   <span class="cyan">every session and every secret handed out needs a fresh second factor</span></label>
 <label>Critical  . . . . . :  <input name="critical" type="checkbox">   <span class="cyan">every connection is alerted and audited (target.critical_connect)</span></label>
 <label>Require reason  . . :  <input name="require_reason" type="checkbox">   <span class="cyan">every session must begin with a typed justification, recorded with it (not for database targets)</span></label>
+<label>Require grant . . . :  <input name="require_grant" type="checkbox">   <span class="cyan">closed to everyone no grant names, whatever PAM_REQUIRE_TARGET_GRANT says</span></label>
 <label>Approval tiers  . . :  <input name="approval_tiers" size="36" placeholder="manager; approver:2; admin">   <span class="cyan">ordered chain (Phase 256); blank = the safe's, else N-of-M</span></label>
 <label>RDP clipboard . . . :  <select name="rdp_clipboard"><option value="">(global)</option><option>allow</option><option>readonly</option><option>deny</option></select>   <span class="cyan">tighten the global policy for this target (strictest wins)</span></label>
 <label>RDP clip. audit . . :  <select name="rdp_clipboard_audit"><option value="">(global)</option><option>off</option><option>meta</option><option>full</option></select>   <span class="cyan">full records clipboard CONTENT — often a password</span></label>
@@ -2260,6 +2261,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           const body = { name: f.name, host: f.host, port: Number(f.port), os_type: f.os_type, protocol: f.protocol, require_approval: ev.target.require_approval.checked,
             require_session_mfa: ev.target.require_session_mfa.checked, critical: ev.target.critical.checked, require_reason: ev.target.require_reason.checked,
             rdp_clipboard: f.rdp_clipboard, rdp_clipboard_audit: f.rdp_clipboard_audit, web_login: (f.web_login || "").trim(), labels: parseLabels(f.labels), approval_tiers: f.approval_tiers || "", rights: (f.rights || "").trim(), scenario: f.scenario || "" };
+          body.require_grant = ev.target.require_grant.checked;
           try { await api("POST", "/api/targets", body); say(`TARGET ${String(f.name).toUpperCase()} ADDED.`); await openTargets(); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
         };
@@ -2285,6 +2287,7 @@ Editing target <span class="white">${esc(t.name)}</span> (id ${esc(t.id)}). Type
 <label>Session MFA . . . . :  <input name="require_session_mfa" type="checkbox"${t.require_session_mfa ? " checked" : ""}>   <span class="cyan">every session and every secret handed out needs a fresh second factor</span></label>
 <label>Critical  . . . . . :  <input name="critical" type="checkbox"${t.critical ? " checked" : ""}>   <span class="cyan">every connection is alerted and audited (target.critical_connect)</span></label>
 <label>Require reason  . . :  <input name="require_reason" type="checkbox"${t.require_reason ? " checked" : ""}>   <span class="cyan">every session must begin with a typed justification, recorded with it (not for database targets)</span></label>
+<label>Require grant . . . :  <input name="require_grant" type="checkbox"${t.require_grant ? " checked" : ""}>   <span class="cyan">closed to everyone no grant names; PAMv2 sets it when a grant expires or goes with its credential. Clear it to open the target</span></label>
 <label>Approval tiers  . . :  <input name="approval_tiers" size="36" value="${esc(t.approval_tiers || "")}" placeholder="manager; approver:2; admin">   <span class="cyan">ordered chain (Phase 256); blank = the safe's, else N-of-M</span></label>
 <label>RDP clipboard . . . :  <select name="rdp_clipboard"><option value=""${t.rdp_clipboard ? "" : " selected"}>(global)</option>${sel(["allow", "readonly", "deny"], t.rdp_clipboard)}</select>   <span class="cyan">tighten the global policy for this target (strictest wins)</span></label>
 <label>RDP clip. audit . . :  <select name="rdp_clipboard_audit"><option value=""${t.rdp_clipboard_audit ? "" : " selected"}>(global)</option>${sel(["off", "meta", "full"], t.rdp_clipboard_audit)}</select>   <span class="cyan">full records clipboard CONTENT — often a password</span></label>
@@ -2301,22 +2304,26 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           const body = { name: f.name, host: f.host, port: Number(f.port), os_type: f.os_type, protocol: f.protocol, require_approval: ev.target.require_approval.checked,
             require_session_mfa: ev.target.require_session_mfa.checked, critical: ev.target.critical.checked, require_reason: ev.target.require_reason.checked,
             rdp_clipboard: f.rdp_clipboard, rdp_clipboard_audit: f.rdp_clipboard_audit, web_login: (f.web_login || "").trim(), labels: parseLabels(f.labels), approval_tiers: f.approval_tiers || "", rights: (f.rights || "").trim(), scenario: f.scenario || "" };
-          try { await api("PUT", `/api/targets/${t.id}`, body); say(`TARGET ${String(f.name).toUpperCase()} CHANGED.`); await openTargets(); }
+          // Sent only when the box was changed here: a form opened before a grant
+          // expired must not open the target again.
+          const requireGrant = ev.target.require_grant.checked;
+          try { await api("PUT", `/api/targets/${t.id}`, body); if (requireGrant !== !!t.require_grant) await api("PUT", `/api/targets/${t.id}/require-grant`, { require_grant: requireGrant }); say(`TARGET ${String(f.name).toUpperCase()} CHANGED.`); await openTargets(); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
         };
       },
 
       grants() {
         back = "targets";
+        const gt = targets.find((x) => x.id === Number(grantsTarget)) || {};
         term.innerHTML = `${head("PAMWRKGRT", "Work with Target Grants")}
 Grants for target <span class="white">${esc(targetName(grantsTarget))}</span> (id ${esc(grantsTarget)}).
-A target with no grants is open to any connect-capable identity.
+${gt.require_grant ? "This target requires a grant: with none it is closed to everyone but administrators (2=Change on Work with Targets opens it)." : "A target with no grants is open to any connect-capable identity, unless it is in a safe or requires a grant."}
   <span class="cyan">4=Delete</span>
 
 <form id="f-list"><table>
 <tr><th>Opt</th><th>ID</th><th>Subject type</th><th>Subject</th><th>Credential</th><th>Expires</th><th>Time frame</th></tr>
 ${grants.map((g) => `<tr><td>${opt(g.id)}</td><td>${esc(g.id)}</td><td>${pad(g.subject_type, 10)}</td><td>${pad(g.subject, 18)}</td><td>${cell(grantCredName(g.credential_id), 14)}</td><td>${cell(g.expires_at ? fmtTs(g.expires_at) : "-", 17)}</td><td>${esc(g.time_frame || "-")}</td></tr>`).join("")}
-</table>${grants.length ? "" : `<div class="cyan indent">(No grants — target is open to all connect-capable identities. F6 to restrict.)</div>`}
+</table>${grants.length ? "" : `<div class="cyan indent">${gt.require_grant || gt.safe_id ? "(No grants. F6 to add one.)" : "(No grants — target is open to all connect-capable identities, unless PAM_REQUIRE_TARGET_GRANT is on. F6 to restrict.)"}</div>`}
 <input type="submit" hidden></form>
 ${fkeys("F3=Exit   F5=Refresh   F6=Add grant   F12=Cancel")}`;
         document.getElementById("f-list").onsubmit = async (ev) => {

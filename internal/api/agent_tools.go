@@ -69,9 +69,9 @@ func (s *Server) agentCanUseCredential(ctx context.Context, p *auth.Principal, t
 		return false, err
 	}
 	if credID != nil {
-		return auth.CanAccessCredentialAt(p, grants, *credID, target.SafeID != nil, personal, s.rt().ungated, time.Now(), act), nil
+		return auth.CanAccessCredentialAt(p, grants, *credID, target.NeedsGrant(), personal, s.rt().ungated, time.Now(), act), nil
 	}
-	return auth.CanAccessTargetAt(p, grants, target.SafeID != nil, personal, s.rt().ungated, time.Now(), act), nil
+	return auth.CanAccessTargetAt(p, grants, target.NeedsGrant(), personal, s.rt().ungated, time.Now(), act), nil
 }
 
 // authorizeAgentTarget resolves a named target and enforces, in one place, the

@@ -469,7 +469,7 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// another credential on the same target does not admit it — and still
 	// gates the target, so the operator who may use `deploy` finds `root`
 	// refused rather than open.
-	if !auth.CanConnectCredentialAt(principal, grants, cred.ID, target.SafeID != nil, personal, g.ungated, now) {
+	if !auth.CanConnectCredentialAt(principal, grants, cred.ID, target.NeedsGrant(), personal, g.ungated, now) {
 		return admitResult{outcome: admitDenied, gate: gateTargetPolicy, target: target, cred: cred}
 	}
 	// A grant with an edge — an expiry, or a time-frame window that closes —

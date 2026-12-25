@@ -129,6 +129,14 @@ type Target struct {
 	// SafeID, when set, places the target in a safe (Phase 17): safe members may
 	// connect to every target in the safe. nil means the target is not in a safe.
 	SafeID *int64 `json:"safe_id,omitempty"`
+	// RequireGrant closes the target to everyone no grant names, whatever
+	// PAM_REQUIRE_TARGET_GRANT says (finding FZ). An administrator sets or
+	// clears it (SetTargetRequireGrant), and the store sets it, in the same
+	// transaction, whenever it deletes what closed the target without anybody
+	// acting on that target: an expired grant, a grant scoped to a deleted
+	// credential, a deleted safe, a deleted allow label rule. Read it through
+	// NeedsGrant.
+	RequireGrant bool `json:"require_grant"`
 	// RDPClipboard / RDPClipboardAudit tighten the global RDP clipboard policy
 	// (PAM_RDP_CLIPBOARD / PAM_RDP_CLIPBOARD_AUDIT) for this one target; ""
 	// inherits the global. The effective policy is the STRICTER of the two
@@ -184,6 +192,12 @@ type Target struct {
 	DisabledBy     string     `json:"disabled_by,omitempty"`
 	DisabledReason string     `json:"disabled_reason,omitempty"`
 }
+
+// NeedsGrant reports whether the target is closed to a person no grant names,
+// however few grants it has: it is in a safe, or it requires a grant. Every
+// door and the reach view pass this to the access decision (internal/auth), so
+// that none of them can read half of it.
+func (t *Target) NeedsGrant() bool { return t.SafeID != nil || t.RequireGrant }
 
 // Campaign is an access-certification (attestation) campaign: a point-in-time
 // review of who has access to what, so a reviewer certifies or revokes each
@@ -703,6 +717,11 @@ func (g TargetGrant) IsDeny() bool { return g.Effect == GrantDeny }
 // people reach openly leaves it open to them.
 func (g TargetGrant) ForAgents() bool { return GrantForAgents(g.SubjectType, g.Subject) }
 
+// Gates reports whether the grant closes its target to the people it does not
+// name: an allow, and not one only an agent can hold. It is what the access
+// decision counts (auth.canAccess).
+func (g TargetGrant) Gates() bool { return !g.IsDeny() && !g.ForAgents() }
+
 // GrantForAgents is ForAgents for a subject type and subject; "agent" is the
 // role's name (auth.RoleAgent), which this package cannot import.
 func GrantForAgents(subjectType, subject string) bool {
@@ -825,6 +844,11 @@ type LabelRule struct {
 
 // IsDeny reports whether the rule refuses rather than admits.
 func (r LabelRule) IsDeny() bool { return r.Effect == GrantDeny }
+
+// Gates is TargetGrant.Gates for the grant the rule makes.
+func (r LabelRule) Gates() bool {
+	return !r.IsDeny() && !GrantForAgents(r.SubjectType, r.Subject)
+}
 
 // Matches reports whether the rule's selector covers a target's label set.
 func (r LabelRule) Matches(labels string) bool { return LabelSelectorMatches(r.Selector, labels) }
@@ -1751,10 +1775,17 @@ type TargetStore interface {
 	// with t.ID, refreshing t's SafeID
 	// and CreatedAt from the stored row. It deliberately does NOT touch the safe
 	// assignment (AssignTargetSafe owns that). ErrNotFound if the target is
-	// missing, ErrConflict if the new name is taken — so fixing a host or port
+	// missing, ErrConflict if the new name is taken. Nor does it touch
+	// RequireGrant, which it refreshes too (SetTargetRequireGrant owns that):
+	// an edit of a host, made from a row read before a grant expired, must not
+	// open the target — so fixing a host or port
 	// no longer means delete + recreate, which cascades away the target's
 	// credentials, grants, dependencies and safe assignment.
 	UpdateTarget(ctx context.Context, t *Target) error
+	// SetTargetRequireGrant sets or clears a target's RequireGrant, or
+	// ErrNotFound. Clearing it is the only thing that opens a target the store
+	// kept closed.
+	SetTargetRequireGrant(ctx context.Context, id int64, require bool) error
 	// DeleteTarget removes a target (cascading to its dependents), or ErrNotFound.
 	DeleteTarget(ctx context.Context, id int64) error
 }
@@ -1885,7 +1916,8 @@ type GrantStore interface {
 	// deployment-wide policy list, not a per-target one — there is no target to
 	// scope the read by, since a rule names none.
 	ListLabelRules(ctx context.Context) ([]LabelRule, error)
-	// DeleteLabelRule removes a label rule by ID, or ErrNotFound.
+	// DeleteLabelRule removes a label rule by ID, or ErrNotFound. The targets
+	// an allow rule matched are left requiring a grant (Target.RequireGrant).
 	DeleteLabelRule(ctx context.Context, id int64) error
 	// ListTargetGrants returns the grants for a target.
 	ListTargetGrants(ctx context.Context, targetID int64) ([]TargetGrant, error)
@@ -1893,7 +1925,9 @@ type GrantStore interface {
 	DeleteTargetGrant(ctx context.Context, id int64) error
 	// SweepExpiredGrants deletes every target grant and safe membership whose
 	// ExpiresAt is at or before now (Phase 240), returning the deleted rows so
-	// the caller can audit each one. Rows with no expiry are never touched.
+	// the caller can audit each one. Rows with no expiry are never touched. A
+	// target that loses a grant this way is left requiring one
+	// (Target.RequireGrant), so it does not open when its last grant expires.
 	SweepExpiredGrants(ctx context.Context, now time.Time) ([]TargetGrant, []SafeMember, error)
 	// EffectiveTargetGrants returns a target's direct grants unioned with the
 	// grants derived from its safe's membership (Phase 17) and with every label
@@ -1963,7 +1997,8 @@ type GrantStore interface {
 	// assignment are untouched — renaming a safe never changes who may reach what.
 	UpdateSafe(ctx context.Context, s *Safe) error
 	// DeleteSafe removes a safe by ID (its members cascade; member targets are
-	// unassigned), or ErrNotFound.
+	// unassigned and left requiring a grant, Target.RequireGrant), or
+	// ErrNotFound.
 	DeleteSafe(ctx context.Context, id int64) error
 	// AddSafeMember adds a member to a safe (ErrConflict on a duplicate subject,
 	// ErrNotFound if the safe does not exist).

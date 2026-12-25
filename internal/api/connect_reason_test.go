@@ -163,7 +163,7 @@ func TestRequireReasonOnATarget(t *testing.T) {
 		t.Fatalf("CSV export: %d %s", code, data)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if !strings.HasSuffix(strings.TrimSpace(lines[0]), ",require_reason") || !strings.HasSuffix(strings.TrimSpace(lines[1]), ",true") {
+	if !strings.HasSuffix(strings.TrimSpace(lines[0]), ",require_reason,require_grant") || !strings.HasSuffix(strings.TrimSpace(lines[1]), ",true,false") {
 		t.Fatalf("CSV export does not carry require_reason:\n%s", data)
 	}
 }

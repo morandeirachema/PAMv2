@@ -812,6 +812,7 @@ erDiagram
     bool RequireSessionMFA
     bool RequireReason
     ptr_int64 SafeID
+    bool RequireGrant
     string RDPClipboard
     string RDPClipboardAudit
     string WebLogin
@@ -937,7 +938,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 293 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 294 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1163,6 +1164,7 @@ The 293 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/targets/{id}/host-key` | CapReadInventory |
 | POST | `/api/targets/{id}/kubectl` | CapConnect |
 | GET | `/api/targets/{id}/rdp` | token (query) |
+| PUT | `/api/targets/{id}/require-grant` | CapManageTargets |
 | PUT | `/api/targets/{id}/safe` | CapManageTargets |
 | POST | `/api/targets/{id}/scan-ssh-keys` | CapManageTargets |
 | GET | `/api/targets/{id}/ssh/terminal` | token (query) |

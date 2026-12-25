@@ -176,10 +176,10 @@ func limitArg(limit int) any {
 func (s *PGStore) CreateTarget(ctx context.Context, t *store.Target) error {
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO targets (name, host, port, os_type, protocol, require_approval, rdp_clipboard, rdp_clipboard_audit, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason,
-		                      database, url, allow, ca, user_login, web_login)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id, created_at`,
+		                      database, url, allow, ca, user_login, web_login, require_grant)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id, created_at`,
 		t.Name, t.Host, t.Port, t.OSType, t.Protocol, t.RequireApproval, t.RDPClipboard, t.RDPClipboardAudit, t.RequireSessionMFA, t.Labels, t.ApprovalTiers, t.Rights, t.Critical, t.Scenario, t.RequireReason,
-		t.Database, t.URL, nonNilStrings(t.Allow), t.CA, t.UserLogin, t.WebLogin,
+		t.Database, t.URL, nonNilStrings(t.Allow), t.CA, t.UserLogin, t.WebLogin, t.RequireGrant,
 	).Scan(&t.ID, &t.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -198,17 +198,17 @@ func (s *PGStore) ListTargets(ctx context.Context, limit int, afterID int64) ([]
 	return pgx.CollectRows(rows, scanTarget)
 }
 
-// UpdateTarget replaces a target's editable fields, refreshing t's SafeID and
-// CreatedAt from the stored row; ErrNotFound if absent, ErrConflict if the new
+// UpdateTarget replaces a target's editable fields, refreshing t's SafeID,
+// CreatedAt and RequireGrant from the stored row; ErrNotFound if absent, ErrConflict if the new
 // name belongs to another target.
 func (s *PGStore) UpdateTarget(ctx context.Context, t *store.Target) error {
 	err := s.pool.QueryRow(ctx,
 		`UPDATE targets SET name = $1, host = $2, port = $3, os_type = $4, protocol = $5, require_approval = $6,
 		        rdp_clipboard = $7, rdp_clipboard_audit = $8, require_session_mfa = $9, labels = $10, approval_tiers = $11, rights = $12, critical = $13, scenario = $14, require_reason = $15,
 		        web_login = $17
-		 WHERE id = $16 RETURNING safe_id, created_at`,
+		 WHERE id = $16 RETURNING safe_id, created_at, require_grant`,
 		t.Name, t.Host, t.Port, t.OSType, t.Protocol, t.RequireApproval, t.RDPClipboard, t.RDPClipboardAudit, t.RequireSessionMFA, t.Labels, t.ApprovalTiers, t.Rights, t.Critical, t.Scenario, t.RequireReason, t.ID, t.WebLogin,
-	).Scan(&t.SafeID, &t.CreatedAt)
+	).Scan(&t.SafeID, &t.CreatedAt, &t.RequireGrant)
 	switch {
 	case pgCode(err) == pgUniqueViolation:
 		return store.ErrConflict
@@ -223,6 +223,25 @@ func (s *PGStore) GetTarget(ctx context.Context, id int64) (*store.Target, error
 	return getOne(ctx, s.pool, scanTarget,
 		`SELECT `+targetCols+`
 		 FROM targets WHERE id = $1`, id)
+}
+
+// SetTargetRequireGrant sets or clears a target's RequireGrant; ErrNotFound if absent.
+func (s *PGStore) SetTargetRequireGrant(ctx context.Context, id int64, require bool) error {
+	return execExpectingRow(ctx, s.pool, `UPDATE targets SET require_grant = $2 WHERE id = $1`, id, require)
+}
+
+// gatingGrant is TargetGrant.Gates in SQL, over target_grants (whose rows
+// only ever allow): not a grant only an agent can hold.
+const gatingGrant = `NOT (subject_type = 'agent' OR (subject_type = 'role' AND subject = 'agent'))`
+
+// keepClosed leaves targets requiring a grant, in the transaction that deletes
+// what closed them (finding FZ).
+func keepClosed(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE targets SET require_grant = TRUE WHERE id = ANY($1) AND NOT require_grant`, ids)
+	return err
 }
 
 // DeleteTarget removes a target by ID (cascading via FK constraints); ErrNotFound if absent.
@@ -482,8 +501,38 @@ func (s *PGStore) ListLabelRules(ctx context.Context) ([]store.LabelRule, error)
 }
 
 // DeleteLabelRule removes a label rule by id.
+// The targets an allow rule closed stay closed, in the same transaction.
 func (s *PGStore) DeleteLabelRule(ctx context.Context, id int64) error {
-	return execExpectingRow(ctx, s.pool, `DELETE FROM label_rules WHERE id = $1`, id)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var r store.LabelRule
+	err = tx.QueryRow(ctx, `DELETE FROM label_rules WHERE id = $1 RETURNING selector, subject_type, subject, effect`, id).
+		Scan(&r.Selector, &r.SubjectType, &r.Subject, &r.Effect)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if r.Gates() {
+		labelled, err := labelledTargets(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var closed []int64
+		for _, t := range labelled {
+			if r.Matches(t.Labels) {
+				closed = append(closed, t.ID)
+			}
+		}
+		if err := keepClosed(ctx, tx, closed); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // SweepExpiredGrants deletes every expired grant and safe membership (Phase
@@ -513,6 +562,17 @@ func (s *PGStore) SweepExpiredGrants(ctx context.Context, now time.Time) ([]stor
 		return g, err
 	})
 	if err != nil {
+		return nil, nil, err
+	}
+	// A grant gone by itself does not open the target it closed. (An expired
+	// membership needs nothing: a safe keeps its targets closed by itself.)
+	var closed []int64
+	for _, g := range gs {
+		if g.Gates() {
+			closed = append(closed, g.TargetID)
+		}
+	}
+	if err := keepClosed(ctx, tx, closed); err != nil {
 		return nil, nil, err
 	}
 	rows, err = tx.Query(ctx,
@@ -813,8 +873,44 @@ func (s *PGStore) GetSafe(ctx context.Context, id int64) (*store.Safe, error) {
 }
 
 // DeleteSafe removes a safe by ID (members cascade; targets are unassigned).
+// The targets in it stay closed: the safe is what kept them so.
 func (s *PGStore) DeleteSafe(ctx context.Context, id int64) error {
-	return execExpectingRow(ctx, s.pool, `DELETE FROM safes WHERE id = $1`, id)
+	return s.deleteKeepingClosed(ctx, "safes", id, `SELECT id FROM targets WHERE safe_id = $1`)
+}
+
+// deleteKeepingClosed deletes the row id of table and leaves the targets that
+// closing names requiring a grant, in one transaction. The row is locked
+// first, so that nothing new can refer to it between the two: a target placed
+// in the safe, or a grant scoped to the credential, waits and then fails.
+func (s *PGStore) deleteKeepingClosed(ctx context.Context, table string, id int64, closing string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var one int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM `+table+` WHERE id = $1 FOR UPDATE`, id).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, closing, id)
+	if err != nil {
+		return err
+	}
+	closed, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	if err := keepClosed(ctx, tx, closed); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // AddSafeMember adds a member to a safe.
@@ -1065,8 +1161,11 @@ func scanSafe(row pgx.CollectableRow) (store.Safe, error) {
 }
 
 // DeleteCredential removes a credential by ID; ErrNotFound if absent.
+// The grants scoped to it go with it (ON DELETE CASCADE), and the target they
+// closed stays closed.
 func (s *PGStore) DeleteCredential(ctx context.Context, id int64) error {
-	return execExpectingRow(ctx, s.pool, `DELETE FROM credentials WHERE id = $1`, id)
+	return s.deleteKeepingClosed(ctx, "credentials", id,
+		`SELECT DISTINCT target_id FROM target_grants WHERE credential_id = $1 AND `+gatingGrant)
 }
 
 // accessRequestCols is the one column list every access-request read uses, so
@@ -3523,7 +3622,7 @@ func (s *PGStore) Close() {
 func scanTarget(row pgx.CollectableRow) (store.Target, error) {
 	var t store.Target
 	err := row.Scan(&t.ID, &t.Name, &t.Host, &t.Port, &t.OSType, &t.Protocol, &t.RequireApproval, &t.SafeID, &t.RDPClipboard, &t.RDPClipboardAudit, &t.CreatedAt, &t.RequireSessionMFA, &t.Labels, &t.ApprovalTiers, &t.Rights, &t.Critical, &t.Scenario, &t.RequireReason,
-		&t.Database, &t.URL, &t.Allow, &t.CA, &t.UserLogin, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason, &t.WebLogin)
+		&t.Database, &t.URL, &t.Allow, &t.CA, &t.UserLogin, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason, &t.WebLogin, &t.RequireGrant)
 	if len(t.Allow) == 0 {
 		t.Allow = nil
 	}
@@ -3533,7 +3632,7 @@ func scanTarget(row pgx.CollectableRow) (store.Target, error) {
 // targetCols is the column list scanTarget reads, in its order — one
 // definition, for the reason sessionCols is one (Phase 301 added the last).
 const targetCols = `id, name, host, port, os_type, protocol, require_approval, safe_id, rdp_clipboard, rdp_clipboard_audit, created_at, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason,
-	database, url, allow, ca, user_login, disabled_at, disabled_by, disabled_reason, web_login`
+	database, url, allow, ca, user_login, disabled_at, disabled_by, disabled_reason, web_login, require_grant`
 
 // scanAccessRequest maps one result row into a store.AccessRequest.
 func scanAccessRequest(row pgx.CollectableRow) (store.AccessRequest, error) {

@@ -64,6 +64,10 @@ func newReachFixture(t *testing.T) *reachFixture {
 	mkTarget("insafe", &f.safeOpen)    // reachable through safe membership
 	mkTarget("emptysafe", &f.safeNone) // in a safe nobody is a member of
 	mkTarget("private", &f.safePriv)   // in a personal safe
+	mkTarget("closed", nil)            // no grants, and it requires one (finding FZ)
+	if err := st.SetTargetRequireGrant(ctx, f.targets["closed"], true); err != nil {
+		t.Fatalf("SetTargetRequireGrant: %v", err)
+	}
 
 	mkGrant := func(target, subjectType, subject string) {
 		g := &store.TargetGrant{TargetID: f.targets[target], SubjectType: subjectType, Subject: subject}
@@ -108,7 +112,7 @@ func canConnectLoop(ctx context.Context, t *testing.T, st *memstore.Memstore, p 
 		if err != nil {
 			t.Fatalf("EffectiveSafePersonal: %v", err)
 		}
-		out[targets[i].Name] = CanConnectTarget(p, grants, targets[i].SafeID != nil, personal, UngatedOpen)
+		out[targets[i].Name] = CanConnectTarget(p, grants, targets[i].NeedsGrant(), personal, UngatedOpen)
 	}
 	return out
 }
@@ -490,7 +494,7 @@ func TestReachMatchesCanConnectUnderBothPolicies(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := CanConnectTarget(p, grants, tg.SafeID != nil, personal, ungated)
+				want := CanConnectTarget(p, grants, tg.NeedsGrant(), personal, ungated)
 				if reachable[tg.ID] != want {
 					t.Errorf("policy %v, %s, target %q: reach=%v CanConnectTarget=%v",
 						ungated, p.Name, tg.Name, reachable[tg.ID], want)

@@ -86,7 +86,7 @@ func (d *AgentDoor) Reaches(ctx context.Context, agent, name string) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	return auth.CanAccessTargetAt(agentPrincipal(agent), grants, t.SafeID != nil, personal, auth.UngatedDeny, time.Now(), auth.ActionUse), nil
+	return auth.CanAccessTargetAt(agentPrincipal(agent), grants, t.NeedsGrant(), personal, auth.UngatedDeny, time.Now(), auth.ActionUse), nil
 }
 
 // Reach is Reaches for the whole estate and several agents at once (PAMv2's
