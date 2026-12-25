@@ -12,6 +12,15 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: the SSH gateway takes no SHA-1 (2026-12-25)
+
+- **An SSH client that offers only SHA-1 is refused** (finding FY): the key exchange
+  `diffie-hellman-group14-sha1`, the MACs `hmac-sha1` and `hmac-sha1-96`, and an `ssh-rsa`
+  signature from an RSA host key. The documentation already said so, and the standard build took
+  them from a client with nothing better. The FIPS build never did.
+- **Targets are reached as before.** PAMv2 still speaks SHA-1 to an SSH target that has nothing
+  newer, as the last choice.
+
 ### Changed: dependencies, and CI's schema downloads (2026-12-25)
 
 - **Dependencies.** The AWS SDK for Go 1.51.1, `coder/websocket` 1.8.17, `golang.org/x/crypto`

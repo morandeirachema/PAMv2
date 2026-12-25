@@ -3,7 +3,7 @@
 > Every protocol PAMv2 speaks or brokers, and every cryptographic mechanism it
 > relies on — with the file that implements each one.
 >
-> Last updated: 2026-12-17 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-25 · Reflects: PAMv2 v0.4.5.
 
 **The FIPS build and the cipher profile** (PAMv2's Phase 22) have a page of their own,
 [FIPS](FIPS.md): every algorithm below marked approved or not by the Go Cryptographic Module
@@ -212,9 +212,11 @@ produces the shares; `POST /api/breakglass/unseal` reassembles M of N.
 
 - **Host key**: Ed25519, generated with `crypto/rand`, persisted as OpenSSH PEM
   `0600`, held in shared custody (`internal/proxy/hostkey.go`).
-- **KEX and ciphers**: the `golang.org/x/crypto/ssh` defaults — deliberately not
-  overridden, since hand-picking a suite list is how you end up pinned to
-  yesterday's algorithms.
+- **KEX, ciphers and MACs**: the `golang.org/x/crypto/ssh` defaults, not a hand-picked
+  list, which is how you end up pinned to yesterday's algorithms. The gateway leaves out
+  what they still carry of SHA-1 (`fips.SSHServer`), and an RSA host key signs with SHA-2
+  alone. Toward a target the defaults stay whole, so one with nothing newer is still
+  reached. The FIPS build has [its own list](FIPS.md#the-cipher-profile).
 - **Zero Standing Privilege** (`internal/sshca/sshca.go`): an Ed25519 CA signs a
   **short-lived user certificate** (default 2-minute TTL, 1-minute clock skew) over
   a per-session ephemeral keypair, minted at dial time. Nothing durable is stored
@@ -259,7 +261,7 @@ produces the shares; `POST /api/breakglass/unseal` reassembles M of N.
   and delivers every stream to ONE operator-configured local address — the
   agent, not pam-server, decides what is reachable. Keepalives are
   `keepalive@openssh.com` global requests every 30 s. KEX/ciphers: the
-  x/crypto defaults on both hops, as everywhere else in this document.
+  x/crypto defaults on both hops, without SHA-1 where the gateway is the server.
 
 ### 2.7 Database authentication
 
@@ -613,6 +615,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | §2.6: the SSH gateway takes no SHA-1 key exchange, MAC or host key signature (finding FY). |
 | 2026-12-17 | Phase 32: S3 to an evidence bucket with Object Lock (`internal/worm`, SigV4), outbound and under the air gap. |
 | 2026-12-13 | Phase 22: the FIPS build and the cipher profile ([FIPS](FIPS.md)); `internal/aesgcm`; Phase 18's `SharedAccountAAD`. |
 | 2026-12-12 | The audit of 2026-12-12: §2.3's table says what its prose said since Phase 6 (the chain and its signed head are always on, and the chain library's). |
