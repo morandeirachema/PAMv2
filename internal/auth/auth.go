@@ -180,11 +180,12 @@ func (r Role) Capabilities() []string {
 
 // CanConnectTarget reports whether the principal may connect to a target given
 // its effective grants (direct grants ∪ safe members), whether the target is
-// placed in a safe, whether that safe is Personal (Phase 139), and what the
+// closed without a grant (store.Target.NeedsGrant: it is in a safe, or it
+// requires a grant), whether its safe is Personal (Phase 139), and what the
 // deployment means by a target with no grants at all (Phase 203). When no
-// grant matches, an *ungated* target (safeScoped=false) is open to any
+// grant matches, an *ungated* target (needsGrant=false) is open to any
 // connect-capable principal under UngatedOpen and reachable by nobody under
-// UngatedDeny, while a *safe-scoped* target (safeScoped=true) is
+// UngatedDeny, while a target that needs one (needsGrant=true) is
 // default-DENY — placing a target in a safe restricts it to that safe's
 // members, so an empty/unmatched grant set must not fall through to "open".
 // Otherwise a grant must match the user or role.
@@ -222,8 +223,8 @@ const (
 	UngatedDeny
 )
 
-func CanConnectTarget(p *Principal, grants []store.TargetGrant, safeScoped, personal bool, ungated UngatedDefault) bool {
-	return CanConnectTargetAt(p, grants, safeScoped, personal, ungated, time.Now())
+func CanConnectTarget(p *Principal, grants []store.TargetGrant, needsGrant, personal bool, ungated UngatedDefault) bool {
+	return CanConnectTargetAt(p, grants, needsGrant, personal, ungated, time.Now())
 }
 
 // CanConnectTargetAt is CanConnectTarget evaluated at a given instant (Phase
@@ -231,8 +232,8 @@ func CanConnectTarget(p *Principal, grants []store.TargetGrant, safeScoped, pers
 // not match — but it still COUNTS as a grant, so a target whose last grant
 // expired stays gated (closed to everyone but admins) rather than falling
 // open. Callers that also compute a session deadline pass the same now.
-func CanConnectTargetAt(p *Principal, grants []store.TargetGrant, safeScoped, personal bool, ungated UngatedDefault, now time.Time) bool {
-	return CanAccessTargetAt(p, grants, safeScoped, personal, ungated, now, ActionUse)
+func CanConnectTargetAt(p *Principal, grants []store.TargetGrant, needsGrant, personal bool, ungated UngatedDefault, now time.Time) bool {
+	return CanAccessTargetAt(p, grants, needsGrant, personal, ungated, now, ActionUse)
 }
 
 // Action is what a caller wants to do with a target (Phase 246): open a
@@ -254,8 +255,8 @@ const (
 // than falling open. The admin, personal-override and ungated readings are
 // unchanged: they are decisions about a principal or an estate, not about a
 // membership's rights.
-func CanAccessTargetAt(p *Principal, grants []store.TargetGrant, safeScoped, personal bool, ungated UngatedDefault, now time.Time, act Action) bool {
-	return canAccess(p, grants, nil, safeScoped, personal, ungated, now, act)
+func CanAccessTargetAt(p *Principal, grants []store.TargetGrant, needsGrant, personal bool, ungated UngatedDefault, now time.Time, act Action) bool {
+	return canAccess(p, grants, nil, needsGrant, personal, ungated, now, act)
 }
 
 // CanAccessCredentialAt is CanAccessTargetAt for a request about ONE
@@ -267,20 +268,20 @@ func CanAccessTargetAt(p *Principal, grants []store.TargetGrant, safeScoped, per
 // not about which credential. Every door that knows its credential calls
 // this; the reach view and the management paths that do not, call
 // CanAccessTargetAt, which any grant on the target satisfies.
-func CanAccessCredentialAt(p *Principal, grants []store.TargetGrant, credID int64, safeScoped, personal bool, ungated UngatedDefault, now time.Time, act Action) bool {
-	return canAccess(p, grants, &credID, safeScoped, personal, ungated, now, act)
+func CanAccessCredentialAt(p *Principal, grants []store.TargetGrant, credID int64, needsGrant, personal bool, ungated UngatedDefault, now time.Time, act Action) bool {
+	return canAccess(p, grants, &credID, needsGrant, personal, ungated, now, act)
 }
 
 // CanConnectCredentialAt is CanAccessCredentialAt for the use action — what
 // the three proxies ask at admission, once they know which credential the
 // operator named.
-func CanConnectCredentialAt(p *Principal, grants []store.TargetGrant, credID int64, safeScoped, personal bool, ungated UngatedDefault, now time.Time) bool {
-	return canAccess(p, grants, &credID, safeScoped, personal, ungated, now, ActionUse)
+func CanConnectCredentialAt(p *Principal, grants []store.TargetGrant, credID int64, needsGrant, personal bool, ungated UngatedDefault, now time.Time) bool {
+	return canAccess(p, grants, &credID, needsGrant, personal, ungated, now, ActionUse)
 }
 
 // canAccess is the one body behind the target- and credential-scoped
 // decisions; credID nil means "the target as a whole".
-func canAccess(p *Principal, grants []store.TargetGrant, credID *int64, safeScoped, personal bool, ungated UngatedDefault, now time.Time, act Action) bool {
+func canAccess(p *Principal, grants []store.TargetGrant, credID *int64, needsGrant, personal bool, ungated UngatedDefault, now time.Time, act Action) bool {
 	// DENY FIRST (Phase 250), ahead of every bypass but break-glass. A deny
 	// label rule is the only authorization row in PAMv1 that says no, and a
 	// "no" an administrator can step around is not one: the estate-wide
@@ -315,12 +316,13 @@ func canAccess(p *Principal, grants []store.TargetGrant, credID *int64, safeScop
 		}
 	}
 	if gating == 0 {
-		// Safe-scoped but no members ⇒ closed (containment), always. An UNGATED
+		// In a safe with no members, or requiring a grant and holding none
+		// (finding FZ) ⇒ closed, always. An UNGATED
 		// target is open or closed depending on what the deployment decided,
 		// for a person; an agent reaches only what a grant names, whatever the
 		// deployment decided (PAMv2's Phase 5: in the agent broker no grant
 		// means invisible).
-		if safeScoped || ungated == UngatedDeny || agent {
+		if needsGrant || ungated == UngatedDeny || agent {
 			return false
 		}
 		return true

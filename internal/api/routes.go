@@ -101,6 +101,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/targets/{id}/grants", s.authz(auth.CapManageTargets, listByParent(s.store.ListTargetGrants)))
 	s.mux.Handle("DELETE /api/targets/{id}/grants/{gid}", s.authz(auth.CapManageTargets, s.deleteTargetGrant))
 	s.mux.Handle("PUT /api/targets/{id}/safe", s.authz(auth.CapManageTargets, s.setTargetSafe))
+	s.mux.Handle("PUT /api/targets/{id}/require-grant", s.authz(auth.CapManageTargets, s.setTargetRequireGrant))
 	// Authenticated post-login account discovery (Phase 128): enumerate local/
 	// service accounts over the target's own vaulted credential and flag ones
 	// with no matching PAMv1 credential. A management action, not a connect

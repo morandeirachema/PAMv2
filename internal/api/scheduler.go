@@ -649,11 +649,16 @@ func (s *Server) SweepExpiredGrants(ctx context.Context, now time.Time) int {
 		s.log.Error("grant expiry sweep failed", "err", err)
 		return 0
 	}
+	var closed []int64
 	for _, g := range grants {
+		if g.Gates() {
+			closed = append(closed, g.TargetID)
+		}
 		s.audit(ctx, "grant.expired", fmt.Sprintf("target:%d %s:%s expires:%s", g.TargetID, g.SubjectType, g.Subject, g.ExpiresAt.UTC().Format(time.RFC3339)))
 	}
 	for _, m := range members {
 		s.audit(ctx, "safe.member.expired", fmt.Sprintf("safe:%d %s:%s expires:%s", m.SafeID, m.SubjectType, m.Subject, m.ExpiresAt.UTC().Format(time.RFC3339)))
 	}
+	s.auditKeptClosed(ctx, closed, "grant-expired")
 	return len(grants) + len(members)
 }

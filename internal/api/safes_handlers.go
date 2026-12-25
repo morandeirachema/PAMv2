@@ -159,11 +159,13 @@ func (s *Server) deleteSafe(w http.ResponseWriter, r *http.Request) {
 	if !s.guardPersonalSafe(w, r, id) {
 		return
 	}
+	closed := s.targetsClosedBy(r.Context(), func(t *store.Target) bool { return t.SafeID != nil && *t.SafeID == id })
 	if err := s.store.DeleteSafe(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
 	}
 	s.audit(r.Context(), "safe.delete", fmt.Sprintf("safe:%d", id))
+	s.auditKeptClosed(r.Context(), closed, "safe-deleted")
 	w.WriteHeader(http.StatusNoContent)
 }
 

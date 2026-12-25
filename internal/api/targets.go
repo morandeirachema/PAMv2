@@ -8,6 +8,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/webproxy"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +92,10 @@ type targetIn struct {
 	// validated and canonicalized by validateTargetIn into approvalTiers.
 	ApprovalTiers string `json:"approval_tiers"`
 	approvalTiers string
+	// RequireGrant closes the target to everyone no grant names (finding FZ).
+	// It is given at creation; afterwards PUT /api/targets/{id}/require-grant
+	// owns it, and an edit that names another value is refused.
+	RequireGrant *bool `json:"require_grant"`
 }
 
 // validateTargetIn applies the create/update validation rules to in — one
@@ -184,7 +189,7 @@ func targetFromIn(in targetIn) store.Target {
 		RequireApproval: in.RequireApproval, RequireSessionMFA: in.RequireSessionMFA, Critical: in.Critical,
 		RequireReason: in.RequireReason,
 		RDPClipboard:  in.RDPClipboard, RDPClipboardAudit: in.RDPClipboardAudit, Labels: in.labels, ApprovalTiers: in.approvalTiers, Rights: in.rights,
-		Scenario: in.scenario, WebLogin: in.WebLogin}
+		Scenario: in.scenario, WebLogin: in.WebLogin, RequireGrant: in.RequireGrant != nil && *in.RequireGrant}
 }
 
 // webLoginError is why a web target's login setting is refused, or nil.
@@ -278,7 +283,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "target.create", t.Name+" "+clipDetail(t)+labelDetail(t)+rightsDetail(t))
+	s.audit(r.Context(), "target.create", t.Name+" "+clipDetail(t)+labelDetail(t)+rightsDetail(t)+fmt.Sprintf(" require_grant:%t", t.RequireGrant))
 	writeJSON(w, http.StatusCreated, t)
 }
 
@@ -308,6 +313,14 @@ func (s *Server) updateTarget(w http.ResponseWriter, r *http.Request) {
 	if !s.mayTypePassword(w, r, in.scenario, current.Scenario) {
 		return
 	}
+	// An edit neither opens nor closes the target. One made from a copy read
+	// before a grant expired would open it again without meaning to, so a
+	// value that differs is refused rather than ignored.
+	if in.RequireGrant != nil && *in.RequireGrant != current.RequireGrant {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"require_grant is %t on this target: change it with PUT /api/targets/%d/require-grant", current.RequireGrant, id))
+		return
+	}
 	// A protocol-bound credential (ssh_ca, db_zsp, k8s_token) is only ever
 	// created on a target whose protocol can serve it (createCredential
 	// enforces it); mirror that here, through the SAME table, so an edit
@@ -332,6 +345,71 @@ func (s *Server) updateTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), "target.update", fmt.Sprintf("target:%d name:%s host:%s:%d %s%s%s", t.ID, t.Name, auditField(t.Host, 255), t.Port, clipDetail(t), labelDetail(t), rightsDetail(t)))
 	writeJSON(w, http.StatusOK, t)
+}
+
+type requireGrantIn struct {
+	RequireGrant *bool `json:"require_grant"`
+}
+
+// setTargetRequireGrant closes a target to everyone no grant names, or opens
+// it again (CapManageTargets, finding FZ). Opening one is what an
+// administrator does on purpose: PAMv2 itself only ever closes.
+func (s *Server) setTargetRequireGrant(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	var in requireGrantIn
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.RequireGrant == nil {
+		writeError(w, http.StatusUnprocessableEntity, "require_grant is required: true or false")
+		return
+	}
+	target, err := s.store.GetTarget(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	if !s.guardPersonalTargetWrite(w, r, target) {
+		return
+	}
+	if err := s.store.SetTargetRequireGrant(r.Context(), id, *in.RequireGrant); err != nil {
+		storeError(w, err)
+		return
+	}
+	s.audit(r.Context(), "target.require_grant_set", fmt.Sprintf("target:%d require_grant:%t", id, *in.RequireGrant))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// auditKeptClosed records, once per target, that the store left it requiring a
+// grant because what closed it was deleted (finding FZ): the row that tells an
+// administrator why a target nobody holds a grant on is not open.
+func (s *Server) auditKeptClosed(ctx context.Context, ids []int64, reason string) {
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		s.audit(ctx, "target.require_grant_set", fmt.Sprintf("target:%d require_grant:true reason:%s", id, reason))
+	}
+}
+
+// targetsClosedBy lists the targets which matches holds for and that do not
+// require a grant yet, read before what closes them is deleted. A read that
+// fails costs the rows of auditKeptClosed, never the closing, which is the
+// store's.
+func (s *Server) targetsClosedBy(ctx context.Context, matches func(*store.Target) bool) []int64 {
+	targets, err := s.store.ListTargets(ctx, 0, 0)
+	if err != nil {
+		s.log.Warn("listing the targets a deletion keeps closed failed", "err", err)
+		return nil
+	}
+	var ids []int64
+	for i := range targets {
+		if !targets[i].RequireGrant && matches(&targets[i]) {
+			ids = append(ids, targets[i].ID)
+		}
+	}
+	return ids
 }
 
 // getTarget returns a single target by its {id} path value.
@@ -618,9 +696,9 @@ func (s *Server) authorizedForCredential(ctx context.Context, target *store.Targ
 	principal := principalFrom(ctx)
 	var ok bool
 	if credID != nil {
-		ok = auth.CanAccessCredentialAt(principal, grants, *credID, target.SafeID != nil, personal, s.rt().ungated, time.Now(), act)
+		ok = auth.CanAccessCredentialAt(principal, grants, *credID, target.NeedsGrant(), personal, s.rt().ungated, time.Now(), act)
 	} else {
-		ok = auth.CanAccessTargetAt(principal, grants, target.SafeID != nil, personal, s.rt().ungated, time.Now(), act)
+		ok = auth.CanAccessTargetAt(principal, grants, target.NeedsGrant(), personal, s.rt().ungated, time.Now(), act)
 	}
 	if ok && principal.PersonalOverrideUsed(personal) {
 		s.audit(ctx, "safe.personal_override_used", "target:"+target.Name)

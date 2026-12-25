@@ -81,6 +81,7 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	agentInventoryContract(t, st)
 	sessionIndexContract(t, st)
 	sharedAccountContract(t, st)
+	keptClosedContract(t, st)
 	trailCutContract(t, st) // it writes trail rows and cuts them
 	auditQueryContract(t, st)
 	personalTokenContract(t, st)

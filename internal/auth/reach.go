@@ -281,11 +281,12 @@ func (e *ReachEstate) Reach(p *Principal, ungated UngatedDefault) []Reach {
 			continue
 		}
 		if _, ok := gated[t.ID]; !ok && !agent {
-			// Safe-scoped-but-no-members ⇒ closed (containment). An UNGATED target
+			// Safe-scoped-but-no-members, or requiring a grant and holding none
+			// (finding FZ) ⇒ closed. An UNGATED target
 			// is open or closed by deployment policy, exactly as CanConnectTarget
 			// reads it — the two must agree or this review stops describing the
 			// gate it exists to review.
-			if t.SafeID == nil && ungated == UngatedOpen {
+			if !t.NeedsGrant() && ungated == UngatedOpen {
 				out = append(out, Reach{Target: t, Via: ReachViaOpen})
 			}
 			continue

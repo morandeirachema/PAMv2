@@ -284,12 +284,35 @@ func (m *Memstore) UpdateTarget(_ context.Context, t *store.Target) error {
 	}
 	t.SafeID = cur.SafeID
 	t.CreatedAt = cur.CreatedAt
+	t.RequireGrant = cur.RequireGrant // SetTargetRequireGrant owns it
 	// The agent broker's columns are not the server's to edit (PAMv2's
 	// Phase 5): pgstore's UPDATE leaves them, and so does this.
 	t.Database, t.URL, t.Allow, t.CA, t.UserLogin = cur.Database, cur.URL, cur.Allow, cur.CA, cur.UserLogin
 	t.DisabledAt, t.DisabledBy, t.DisabledReason = cur.DisabledAt, cur.DisabledBy, cur.DisabledReason
 	m.targets[t.ID] = *t
 	return nil
+}
+
+// SetTargetRequireGrant sets or clears a target's RequireGrant.
+func (m *Memstore) SetTargetRequireGrant(_ context.Context, id int64, require bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.targets[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	t.RequireGrant = require
+	m.targets[id] = t
+	return nil
+}
+
+// keepClosedLocked leaves a target requiring a grant, because what closed it
+// is being deleted by something other than an act on the target (finding FZ).
+func (m *Memstore) keepClosedLocked(id int64) {
+	if t, ok := m.targets[id]; ok {
+		t.RequireGrant = true
+		m.targets[id] = t
+	}
 }
 
 // DeleteTarget removes a target and cascades to its credentials, grants, and
@@ -482,9 +505,24 @@ func (m *Memstore) ListLabelRules(_ context.Context) ([]store.LabelRule, error) 
 	return out, nil
 }
 
-// DeleteLabelRule removes a label rule by id.
+// DeleteLabelRule removes a label rule by id. The targets an allow rule
+// closed stay closed.
 func (m *Memstore) DeleteLabelRule(_ context.Context, id int64) error {
-	return deleteRow(m, m.labelRules, id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.labelRules[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	delete(m.labelRules, id)
+	if r.Gates() {
+		for tid, t := range m.targets {
+			if r.Matches(t.Labels) {
+				m.keepClosedLocked(tid)
+			}
+		}
+	}
+	return nil
 }
 
 // SweepExpiredGrants deletes every expired grant and safe membership (Phase
@@ -497,6 +535,9 @@ func (m *Memstore) SweepExpiredGrants(_ context.Context, now time.Time) ([]store
 		if g.ExpiresAt != nil && !g.ExpiresAt.After(now) {
 			gs = append(gs, g)
 			delete(m.grants, id)
+			if g.Gates() {
+				m.keepClosedLocked(g.TargetID)
+			}
 		}
 	}
 	var ms []store.SafeMember
@@ -718,6 +759,7 @@ func (m *Memstore) DeleteSafe(_ context.Context, id int64) error {
 	for tid, t := range m.targets {
 		if t.SafeID != nil && *t.SafeID == id {
 			t.SafeID = nil
+			t.RequireGrant = true // the safe kept it closed
 			m.targets[tid] = t
 		}
 	}
@@ -1746,10 +1788,13 @@ func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
 	}
 	// ...and grants scoped to the credential (Phase 252): a grant on a
 	// credential that no longer exists admits nothing and must not linger
-	// as a row that still gates the target.
+	// as a row that still gates the target. The target it closed stays closed.
 	for gid, g := range m.grants {
 		if g.CredentialID != nil && *g.CredentialID == id {
 			delete(m.grants, gid)
+			if g.Gates() {
+				m.keepClosedLocked(g.TargetID)
+			}
 		}
 	}
 	// pgstore FK cascades app_secret_grants on credential delete — match it.

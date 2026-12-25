@@ -128,11 +128,16 @@ func (s *Server) deleteLabelRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
+	var closed []int64
+	if found.Gates() {
+		closed = s.targetsClosedBy(r.Context(), func(t *store.Target) bool { return found.Matches(t.Labels) })
+	}
 	if err := s.store.DeleteLabelRule(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
 	}
 	s.audit(r.Context(), "labelrule.delete",
 		fmt.Sprintf("rule:%d selector:%s %s:%s effect:%s", id, auditField(found.Selector, 128), found.SubjectType, found.Subject, found.Effect))
+	s.auditKeptClosed(r.Context(), closed, "label-rule-deleted")
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -327,11 +327,21 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	if !s.guardPersonalTargetWrite(w, r, target) {
 		return
 	}
+	// A grant scoped to it goes with it; the target it closed stays closed.
+	var closed []int64
+	if grants, gerr := s.store.ListTargetGrants(r.Context(), target.ID); gerr == nil && !target.RequireGrant {
+		for _, g := range grants {
+			if g.CredentialID != nil && *g.CredentialID == id && g.Gates() {
+				closed = append(closed, target.ID)
+			}
+		}
+	}
 	if err := s.store.DeleteCredential(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
 	}
 	s.audit(r.Context(), "credential.delete", strconv.FormatInt(id, 10))
+	s.auditKeptClosed(r.Context(), closed, "credential-deleted")
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -432,6 +432,9 @@ func (s *Server) revokeAccess(ctx context.Context, item *store.CampaignItem) err
 	var err error
 	switch item.Kind {
 	case "target_grant":
+		if err := s.keepClosedOnRevoke(ctx, item.RefID); err != nil {
+			return err
+		}
 		err = s.store.DeleteTargetGrant(ctx, item.RefID)
 	case "safe_member":
 		err = s.store.DeleteSafeMember(ctx, item.RefID)
@@ -471,6 +474,39 @@ func (s *Server) revokeAccess(ctx context.Context, item *store.CampaignItem) err
 			fmt.Sprintf("user:%s target:%s killed_here:%d reason:certification-revoked", item.Subject, name, killed))
 	}
 	return nil
+}
+
+// keepClosedOnRevoke leaves the target of a grant a reviewer revokes requiring
+// a grant (finding FZ). A reviewer decides that one subject should no longer
+// reach it. With PAM_REQUIRE_TARGET_GRANT off, taking the last grant away
+// opened the target to everyone who may connect, that subject included. It
+// runs before the deletion, and a failure stops the revocation, which the
+// reviewer is told and can repeat.
+func (s *Server) keepClosedOnRevoke(ctx context.Context, grantID int64) error {
+	targets, err := s.store.ListTargets(ctx, 0, 0)
+	if err != nil {
+		return err
+	}
+	for i := range targets {
+		grants, err := s.store.ListTargetGrants(ctx, targets[i].ID)
+		if err != nil {
+			return err
+		}
+		for _, g := range grants {
+			if g.ID != grantID {
+				continue
+			}
+			if !g.Gates() || targets[i].RequireGrant {
+				return nil
+			}
+			if err := s.store.SetTargetRequireGrant(ctx, targets[i].ID, true); err != nil {
+				return err
+			}
+			s.auditKeptClosed(ctx, []int64{targets[i].ID}, "certification-revoked")
+			return nil
+		}
+	}
+	return nil // already gone, as revokeAccess reads it
 }
 
 // targetsGrantedBy returns the names of the targets a campaign item's grant
