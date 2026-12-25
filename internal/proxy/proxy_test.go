@@ -69,7 +69,7 @@ func mustVault(t *testing.T) *vault.Vault {
 // startUpstream launches a minimal in-process SSH server that accepts ONLY
 // (wantUser, wantPass) and answers every exec/shell with fixed output. It
 // stands in for a real target machine.
-func startUpstream(t *testing.T, wantUser, wantPass, output string) (host string, port int) {
+func startUpstream(t *testing.T, wantUser, wantPass, output string, narrow ...func(*ssh.Config)) (host string, port int) {
 	t.Helper()
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
@@ -80,6 +80,9 @@ func startUpstream(t *testing.T, wantUser, wantPass, output string) (host string
 		},
 	}
 	cfg.AddHostKey(mustSigner(t))
+	for _, f := range narrow {
+		f(&cfg.Config)
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

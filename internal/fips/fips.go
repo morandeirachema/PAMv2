@@ -11,6 +11,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -37,9 +39,11 @@ func Build() string {
 // X25519, which the module refuses); AES-256 first, in counter mode (the
 // module's AES-GCM draws its own nonce, and SSH's cannot); HMAC-SHA-512
 // first, encrypt-then-MAC first. Outside FIPS mode it changes nothing: the
-// standard build keeps x/crypto/ssh's defaults, which lead with the hybrid
-// post-quantum key exchange and carry no SHA-1, CBC or RC4. Called on every
-// SSH client and server PAMv2 builds.
+// standard build dials with x/crypto/ssh's defaults, which lead with the
+// hybrid post-quantum key exchange, carry no CBC or RC4, and end with SHA-1
+// (diffie-hellman-group14-sha1, hmac-sha1), so a target with nothing newer is
+// still reached. Called on every SSH client PAMv2 builds; the server it runs
+// is SSHServer's.
 func SSH(c *ssh.Config) {
 	if !fips140.Enabled() {
 		return
@@ -47,6 +51,40 @@ func SSH(c *ssh.Config) {
 	c.KeyExchanges = []string{ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeECDHP256}
 	c.Ciphers = []string{ssh.CipherAES256CTR, ssh.CipherAES192CTR, ssh.CipherAES128CTR}
 	c.MACs = []string{ssh.HMACSHA512ETM, ssh.HMACSHA256ETM, ssh.HMACSHA512, ssh.HMACSHA256}
+}
+
+// SSHServer sets the algorithms of the SSH server PAMv2 runs, the gateway, and
+// gives it its host key. In the FIPS build they are SSH's. In the standard
+// build they are x/crypto/ssh's defaults, in its order, without SHA-1: the
+// library still ends its lists with it, and nobody has to sign in here with
+// one (finding FY). An RSA host key signs with SHA-2 alone, in both builds.
+func SSHServer(c *ssh.ServerConfig, hostKey ssh.Signer) error {
+	SSH(&c.Config)
+	if !fips140.Enabled() {
+		var d ssh.Config
+		d.SetDefaults()
+		c.KeyExchanges = withoutSHA1(d.KeyExchanges)
+		c.MACs = withoutSHA1(d.MACs)
+	}
+	if hostKey.PublicKey().Type() == ssh.KeyAlgoRSA {
+		s, ok := hostKey.(ssh.AlgorithmSigner)
+		if !ok {
+			return errors.New("the RSA host key signs only with SHA-1")
+		}
+		sha2, err := ssh.NewSignerWithAlgorithms(s, []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512})
+		if err != nil {
+			return fmt.Errorf("the RSA host key: %w", err)
+		}
+		hostKey = sha2
+	}
+	c.AddHostKey(hostKey)
+	return nil
+}
+
+// withoutSHA1 returns the SSH algorithms whose names do not say SHA-1. Every
+// one that uses it does (RFC 4253, RFC 9142).
+func withoutSHA1(algorithms []string) []string {
+	return slices.DeleteFunc(slices.Clone(algorithms), func(a string) bool { return strings.Contains(a, "sha1") })
 }
 
 // tls12Suites are the TLS 1.2 suites a PAMv2 listener accepts: ECDHE key
