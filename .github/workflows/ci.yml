@@ -383,9 +383,10 @@ jobs:
         # External Secrets CRD instances: their kinds have no upstream schema and
         # are skipped like the CloudNativePG Cluster, but the plain Secret beside
         # them is validated, which is the part that can actually be malformed.
+        # The script asks again for a schema that could not be downloaded.
         run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
-          "$(go env GOPATH)/bin/kubeconform" -summary -ignore-missing-schemas \
+          .github/scripts/kubeconform.sh -summary -ignore-missing-schemas \
             deploy/k8s/*.yaml deploy/k8s/conjur/deployment.yaml deploy/k8s/flux/*.yaml \
             deploy/k8s/eso/*.yaml \
             /tmp/rendered-default.yaml /tmp/rendered-all.yaml /tmp/rendered-digest.yaml
@@ -405,7 +406,7 @@ jobs:
           fi
           grep -q 'ENC\[AES256_GCM' /tmp/sealed.yaml || {
             echo "FAIL: the secrets base built without sealed values"; exit 1; }
-          "$(go env GOPATH)/bin/kubeconform" -summary -ignore-missing-schemas /tmp/base.yaml
+          .github/scripts/kubeconform.sh -summary -ignore-missing-schemas /tmp/base.yaml
 
   # The Terraform modules are IaC like the manifests above, and until this job
   # nothing ran them: neither module was fmt-clean, and a provider major bump
