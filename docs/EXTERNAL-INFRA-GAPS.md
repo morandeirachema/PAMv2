@@ -10,7 +10,7 @@
 > live. This is the operator's checklist of what you must stand up (and what to
 > re-verify) before relying on each capability in production.
 >
-> Last updated: 2026-12-18 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-18 · Reflects: PAMv2 v0.4.6.
 
 ## Legend
 

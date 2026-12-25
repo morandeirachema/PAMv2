@@ -12,6 +12,29 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-25
+
+PAMv2's twelfth release: a target no longer opens by itself, and the SSH gateway takes no SHA-1.
+**Upgrade unless you set `PAM_REQUIRE_TARGET_GRANT=true`**: with it off, the default, from v0.1.0
+to v0.4.5, a target whose last grant expired, or went with a deleted credential, safe or label
+rule, or was revoked in a certification campaign, opened to everyone who may connect. **Then check
+your targets**: one that opened before stays open, and [UPGRADING.md](deploy/UPGRADING.md) has the
+query that lists the candidates (findings FY and FZ of
+[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md), where none is open). A pre-release, because PAMv2
+is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.6`, `pam-server` with the agent broker in it | `sha256:6c65eea54e51b897c00988e3250aa465960ac7d35c47bd04e1cd0a00ccfb928a` |
+| `ghcr.io/morandeirachema/pamv2:0.4.6-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:cf29ff36cf1fcb218411bd7f3d1de87d498daa120823e69efc852251032237bf` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.6) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.5 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, in its two sections *After v0.4.5*: migration
+0107, applied at the start, no new setting, targets to check, and every replica replaced. An SSH
+client that offers only SHA-1 is refused.
+
 ### Security: a target stays closed when its last grant goes by itself (2026-12-25)
 
 - **A target could open to everyone who may connect** (finding FZ, high, v0.1.0 to v0.4.5). With

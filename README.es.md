@@ -66,9 +66,8 @@ español.
   creadas por sesión (y MariaDB), una clave permanente retirada a partir de un hallazgo, con
   la aprobación de un segundo administrador, y el linaje de un agente, leído en un solo sitio.
   Todas las fases planificadas están publicadas. La última
-  versión es la v0.4.5, firmada y atestiguada ([changelog](CHANGELOG.md)): una contraseña
-  cambiada en el propio equipo se corrige sin borrar la credencial, y una rotación pide permiso en
-  cada objetivo que cambia. `pam-server` es el único binario, y ejecuta el bróker de
+  versión es la v0.4.6, firmada y atestiguada ([changelog](CHANGELOG.md)): un objetivo
+  ya no se abre solo cuando desaparece su último permiso, y la pasarela SSH no acepta SHA-1. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
@@ -171,7 +170,7 @@ Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 Para que nadie lo dé por hecho:
 
-- La v0.4.5 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
+- La v0.4.6 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
   decisión del mantenedor. La v0.1.0 fue la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).

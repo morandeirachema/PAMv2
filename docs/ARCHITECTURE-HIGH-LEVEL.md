@@ -9,7 +9,7 @@
 > [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md). This file holds the
 > hand-authored conceptual diagrams below.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.4.6.
 
 **On this page**
 

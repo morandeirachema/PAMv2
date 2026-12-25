@@ -58,8 +58,8 @@ target and never the requester, and every action leaves a record the requester c
   MySQL accounts made per session (and MariaDB), a standing key removed on a finding, with a
   second administrator's approval, and an agent's lineage, read in one place. Every planned phase
   has shipped. The
-  latest release is v0.4.5, signed and attested ([changelog](CHANGELOG.md)): a password
-  changed on the host can be put right in place, and a rotation asks at every target it changes.
+  latest release is v0.4.6, signed and attested ([changelog](CHANGELOG.md)): a target
+  no longer opens by itself when its last grant goes, and the SSH gateway takes no SHA-1.
   `pam-server` is the one binary, and it runs the agent broker in its process when
   the agent broker's policy file is set.
 - **Try it.** It runs in a minute with no database: see [Quick start](#quick-start).
@@ -163,7 +163,7 @@ Details: **[the agent broker](docs/AGENT-BROKER.md)**.
 
 So nobody assumes it:
 
-- v0.4.5 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
+- v0.4.6 is a pre-release, and PAMv2 is alpha: the merge is done, and leaving alpha is the
   maintainer's decision. v0.1.0 was the last release with
   `pam-broker` and its image; a deployment that runs them, or one made under the predecessors'
   names, moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
