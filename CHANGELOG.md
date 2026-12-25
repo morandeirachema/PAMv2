@@ -12,6 +12,22 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Security: a target stays closed when its last grant goes by itself (2026-12-25)
+
+- **A target could open to everyone who may connect** (finding FZ, high, v0.1.0 to v0.4.5). With
+  `PAM_REQUIRE_TARGET_GRANT` off, which is the default, a target with no grants is open, and PAMv2
+  removed the last grant by itself: when it expired, and when the credential it was scoped to was
+  deleted. Deleting a safe or an allow label rule, and a certification revoke, did the same. The
+  target now stays closed, and the trail says why (`target.require_grant_set`).
+- **A target can require a grant** whatever the deployment's setting: `require_grant` when it is
+  created, `PUT /api/targets/{id}/require-grant` afterwards, *Require grant* on the console's
+  target screens, and a column in the inventory's CSV. Clearing it is how an administrator opens a
+  target PAMv2 kept closed. An edit of the target cannot clear it.
+- **What an administrator does to the target itself is as before**: deleting its last grant by
+  hand opens it, unless it requires one.
+- **Check your targets after upgrading.** One that opened before stays open until you close it:
+  [UPGRADING.md](deploy/UPGRADING.md) has the query that lists the candidates. Migration 0107.
+
 ### Fixed: the SSH gateway takes no SHA-1 (2026-12-25)
 
 - **An SSH client that offers only SHA-1 is refused** (finding FY): the key exchange

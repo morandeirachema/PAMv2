@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.5.
+> Last updated: 2026-12-25 · Reflects: PAMv2 v0.4.5.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -473,7 +473,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ALERT_SYSLOG` | | (off) | Syslog collector for the same alerts — `udp://host:port` or `tcp://host:port` (a bare `host:port` is treated as UDP). This is per-*alert*; to stream the whole trail use `PAM_AUDIT_FORWARD_ADDR`. |
 | `PAM_ALERT_EMAIL_SMTP` / `_FROM` / `_TO` | | (off) | SMTP server (`host:port`), envelope sender, and comma-separated recipients for email alerts — **all three or none** (validated fail-loud). `PAM_ALERT_EMAIL_USER` / `_PASS` add SMTP auth. |
 | `PAM_REVEAL_DISABLED` | | `false` | Make `reveal` break-glass-only . |
-| `PAM_REQUIRE_TARGET_GRANT` | | `false` | Refuse a connection to a target with **no grants at all** (no direct grant, and not in a safe with members). Off, such a target is reachable by every principal with the connect capability, which is the historical behaviour. |
+| `PAM_REQUIRE_TARGET_GRANT` | | `false` | Refuse a connection to a target with **no grants at all** (no direct grant, and not in a safe with members). Off, such a target is reachable by every principal with the connect capability, which is the historical behaviour, unless the target itself requires a grant (`require_grant`, §7.3 *Grant lifetime*). |
 | `PAM_AUDIT_HMAC_KEY` | | (custody) | base64 32-byte key: seeds the audit trail's chain key in shared custody (`audit_hmac_key`) when it holds none, and verifies the keyed chain written before PAMv2's Phase 6. The trail is chained whether or not it is set (`GET /api/audit/verify`). |
 | `PAM_AUDIT_SIGN_SEED` | | (custody) | base64 32-byte ed25519 seed: seeds the trail's head signer in shared custody (`audit_sign_seed`) when it holds none. The signed head is `GET /api/audit/head`. |
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
@@ -631,7 +631,9 @@ curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/targets/1 
 place with the same validation as create — its credentials, grants, dependencies
 and safe assignment survive, where delete + recreate cascades them away. The
 safe assignment is deliberately not part of the body (`PUT
-/api/targets/{id}/safe` owns it). PUT replaces **every editable field**: a body
+/api/targets/{id}/safe` owns it), and neither is `require_grant` (`PUT
+/api/targets/{id}/require-grant` owns it: a body that names another value is
+refused with `422`). PUT replaces **every editable field**: a body
 that omits `rdp_clipboard`/`rdp_clipboard_audit` **resets those overrides to
 inherit** — include the current values when editing something else (the console
 change screen always sends them), and note the overrides now ride the
@@ -654,7 +656,8 @@ request the next page starting after the last id you received until a short
 page comes back. The console does this automatically.
 
 **Per-target access grants** restrict who may connect. A target with no grants is
-open to any connect-capable user; add grants to lock it down (admins always have
+open to any connect-capable user, unless `PAM_REQUIRE_TARGET_GRANT` is on or the
+target requires a grant (`require_grant`); add grants to lock it down (admins always have
 access):
 
 ```bash
@@ -4114,8 +4117,9 @@ lists/creates/deletes safes and manages members, and **Work with Targets**
 option **8** assigns a target to (or clears it from) a safe.
 
 Placing a target in a safe **restricts** it to the safe's members (plus any
-direct grants) — an empty safe leaves its targets open. Clear a target's safe
-with `{"safe_id":null}`. Delegate ownership by adding a `can_manage` member; they
+direct grants) — an empty safe leaves its targets closed. Clear a target's safe
+with `{"safe_id":null}`, which leaves it as open as its own grants say. Deleting
+the safe leaves its targets closed (`require_grant`). Delegate ownership by adding a `can_manage` member; they
 can then manage that safe's membership (`POST`/`DELETE /api/safes/{id}/members`)
 even as a non-admin.
 
@@ -4298,8 +4302,10 @@ for the same subject are different rows; the same scope twice is a 409.
 `expires_at`, `time_frame` and the rest of a grant's shape are unchanged, and
 a scoped grant's edge is the deadline only of a session on *its* credential.
 
-Two things to know:
+Three things to know:
 
+- **Deleting the credential deletes the grants scoped to it**, and the target
+  stays closed (`require_grant`, *Grant lifetime* below).
 - **A scoped grant still gates the target.** Alice, granted `deploy`, finds
   `root` **refused** — not open, as it would be if her grant were simply
   ignored for it. And bob, named by nothing, is refused both.
@@ -4474,6 +4480,26 @@ What they do:
 - **Expired rows are swept** once a minute and audited `grant.expired` /
   `safe.member.expired`; a time-framed row persists, only its effect is
   periodic.
+- **The target stays closed after the sweep.** It is left *requiring a grant*
+  (`require_grant`), recorded as `target.require_grant_set` with its reason.
+  The same happens when a grant goes with its deleted credential, when a safe or
+  an allow label rule is deleted, and when a certification campaign revokes a
+  grant.
+
+**A target that requires a grant** is closed to everyone but administrators
+until a grant names them, whatever `PAM_REQUIRE_TARGET_GRANT` says. Set it
+yourself on a target that must never be open, and clear it to open one PAMv2
+kept closed:
+
+```bash
+curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12/require-grant \
+  -d '{"require_grant":true}'      # false opens it
+```
+
+It is *Require grant* on the console's *Add* and *Change Target*, and the
+*Grant* column of *Work with Targets*. What you do to the target itself is taken
+as meant: on a target that does not require a grant, deleting the last one by
+hand, changing its labels or taking it out of its safe can open it.
 
 Together with `PAM_SESSION_MAX_MIN` / `PAM_SESSION_IDLE_MIN` (§4) this is the
 "session ends when the authorization ends" control CyberArk, WALLIX and
@@ -7602,6 +7628,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | §7.3: a target that requires a grant (`require_grant`), and what leaves one closed (finding FZ). An empty safe leaves its targets closed, which this page had the wrong way round. |
 | 2026-12-24 | What a rotation asks: one approval per target (FV), a shared account's home when a remediation may reset it (FW), and every target holding it when a version is restored (FX). |
 | 2026-12-24 | A password changed on the host: vault the one it has now (`POST /api/credentials/{id}/secret`, option 13; finding FU, fixed). The notice cause `set-by-hand`. |
 | 2026-12-24 | Reconciliation: `unverified`, a target that did not answer (finding FT), and what puts a wrong password right (FU, open). §9: a syslog stream connects again when the collector closed the connection (FS). |

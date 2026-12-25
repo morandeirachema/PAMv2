@@ -379,7 +379,8 @@ see §7).
 
 ### 6.2 Decide who may connect (grants)
 
-A target with **no grants is open to any connect-capable user**; add grants to
+A target with **no grants is open to any connect-capable user**, unless it requires
+a grant (`require_grant`) or `PAM_REQUIRE_TARGET_GRANT` is on; add grants to
 lock it down. Admins always have access.
 
 ```bash

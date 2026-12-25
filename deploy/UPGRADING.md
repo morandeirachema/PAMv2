@@ -832,6 +832,46 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.5: targets that may have opened by themselves
+
+**Do this if `PAM_REQUIRE_TARGET_GRANT` is not `true`.** Until v0.4.5, a target whose last grant
+expired, or went with a deleted credential, safe or label rule, opened to everyone who may connect
+(finding FZ). The new version stops that from happening again. It cannot tell which targets without
+a grant you meant to leave open, so it leaves those as they are.
+
+1. **List the candidates**, once the new version has started: targets that were given a grant at
+   some time, have none now, and are open.
+
+   ```sql
+   SELECT t.id, t.name, t.host, t.labels
+     FROM targets t
+    WHERE t.safe_id IS NULL AND NOT t.require_grant
+      AND NOT EXISTS (SELECT 1 FROM target_grants g WHERE g.target_id = t.id
+                         AND NOT (g.subject_type = 'agent' OR (g.subject_type = 'role' AND g.subject = 'agent')))
+      AND EXISTS (SELECT 1 FROM audit_events a WHERE a.action IN ('grant.create', 'grant.expired')
+                     AND a.detail LIKE 'target:' || t.id || ' %')
+    ORDER BY t.id;
+   ```
+
+   It reads the audit trail, so a grant made before the trail was last cut is missed. It does not
+   see a target that only a safe or a label rule closed, and it lists one that an allow label rule
+   still closes. The console's *What Can This Subject Reach?* (menu 31) shows every target open to
+   a person, marked `open`.
+2. **Close the ones that should be closed**: *Require grant* on the console's *Change Target*, or
+   `PUT /api/targets/{id}/require-grant` with `{"require_grant":true}`.
+3. **Look at who used them** while they were open: `GET /api/audit?action=session.start`.
+
+- **A temporary grant no longer ends in an open target.** If you relied on that, open the target on
+  purpose with `{"require_grant":false}`.
+- **Replace every replica.** One still on the old version does not know the column: it admits
+  people to a target the new version keeps closed. Going back to v0.4.5 does the same, so set
+  `PAM_REQUIRE_TARGET_GRANT=true` first.
+- **`-one-name -keep`**, for a database that comes from before v0.2.0, deletes the grants of an
+  account you drop, before this migration runs. Run the query after it too.
+- **An inventory CSV** of targets has one more column, `require_grant`. A file exported before
+  still imports, and an older server refuses a file with the new column.
+- **A SIEM** sees a new action, `target.require_grant_set`. Migration 0107 adds the column.
+
 ## After v0.4.5: the SSH gateway takes no SHA-1
 
 - **A very old SSH client is refused**, with `no matching key exchange method found`, `no matching

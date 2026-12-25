@@ -442,7 +442,8 @@ dropped from the composition fails loudly rather than compiling away.
   an alternative to the four roles. `Covers` enforces "you cannot grant more than
   you hold" when minting users/profiles.
 - **Per-target authorization**: `CanConnectTarget(principal, grants)` — a target
-  with no grants is open to any connect-capable principal; once it has grants,
+  with no grants is open to any connect-capable principal unless it needs one
+  (`Target.NeedsGrant`); once it has grants,
   only matching subjects (or admins) may connect. `SubjectMatches` is factored out
   and reused for safe membership.
 - **Reachability, the other way round** (`reach.go`):

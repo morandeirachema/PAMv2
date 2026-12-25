@@ -239,7 +239,7 @@ numbered migration — the highest number in `pgstore/migrations/`), applied und
 tracks (`Track`, `MigrateTracks`): the server's, and the agent broker's, which it applies in the
 agent broker's schema and records under `broker/`, so a database has one migration history;
 a history the agent broker kept in its own schema is adopted (`adoptHistory`). Tables: `targets` (since `0055` with `require_session_mfa` — `safes` carries the same flag; since `0078` with the agent broker's columns — `url`, `allow`, `ca`, `database`, `user_login`, the stop — empty on the server's rows, and `credentials` and `target_grants` likewise, so the agent broker's inventory can move in, PAMv2's Phase 3),
-`credentials` (FK `ON DELETE CASCADE`), `target_grants` (since `0053` with `expires_at`/`time_frame` — grant lifetime; `safe_members` carries the same pair; since `0058` with a nullable `credential_id` — a grant scoped to one credential, unique over `(target, subject, COALESCE(credential_id, 0))`), `audit_events` (with the
+`credentials` (FK `ON DELETE CASCADE`), `targets.require_grant` (since `0107`: closed to whoever no grant names), `target_grants` (since `0053` with `expires_at`/`time_frame` — grant lifetime; `safe_members` carries the same pair; since `0058` with a nullable `credential_id` — a grant scoped to one credential, unique over `(target, subject, COALESCE(credential_id, 0))`), `audit_events` (with the
 optional `prev_hash`/`hmac` chain columns from `0018`), `users` (since `0097` with `signin_groups`, the groups the latest full sign-in asserted, which a personal token and an SSH key carry; since `0054` with `locked_reason`/`locked_until` — an administrator's lock — and `token_expires_at`; since `0052` with `slack_user_id`, the Slack identity mapping a chat-ops click is resolved through), `sessions` (since `0055` with `target_id` — the one target a session-MFA ticket is bound to, cascading with it; since `0092` with `groups` — the groups the sign-in asserted, in one spelling, read at every use for grants to a group),
 `mfa_enrollments` (since `0083`/`0090` with `sealed_as` — the spelling a secret migration 0083 renamed was sealed under, read by `store.MFASecretAAD` until an enrolment or a KEK rotation seals it under the one name), `mfa_recovery_codes`, `access_requests`, `checkouts` (partial
 UNIQUE index — one active lease per credential), `oidc_states`, `sso_subjects` (`0077` — which OIDC subject holds which name, one holder per `lower(username)`; filled as people sign in), `settings` (config
@@ -1417,7 +1417,7 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_BROKER_AUDIT_KEY` | — (shared custody, loaded only when the chain holds a row) | The key of the chain this server's own broker wrote until PAMv2's Phase 5: read, never written (`GET /v1/audit…`, `broker_chain_handlers.go`), a record whose head the one trail names since Phase 6 (`store.JoinFrozenChain`). Every other `PAM_BROKER_*` refuses the start (`config.retiredBrokerSettings`) |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | — (shared custody) | base64 32-byte ed25519 seed for signed head checkpoints; unset = shared custody like the HMAC key. Set it explicitly to drive a signing-key rotation |
 | `PAM_BROKER_AUDIT_SIGN_PREV` | — | Comma-separated base64 ed25519 **public** keys still trusted to verify older checkpoints during a signing-key rotation overlap |
-| `PAM_REQUIRE_TARGET_GRANT` | `false` | Refuse a connection to a target with **no grants at all** — no direct grant, and not in a safe with members. Off by default, which is PAMv2's historical behaviour: such a target is reachable by every connect-capable principal, human or agent. That is an estate-wide default rather than a decision about a particular system, which is why the reachability review renders those targets red. Turning it on is a real change for a running estate — read menu 31 first, grant the `open` targets deliberately, then set it. Admins still bypass; a safe-scoped target with no members was already default-deny |
+| `PAM_REQUIRE_TARGET_GRANT` | `false` | Refuse a connection to a target with **no grants at all** — no direct grant, and not in a safe with members. Off by default, which is PAMv2's historical behaviour: such a target is reachable by every connect-capable principal, human or agent. That is an estate-wide default rather than a decision about a particular system, which is why the reachability review renders those targets red. Turning it on is a real change for a running estate — read menu 31 first, grant the `open` targets deliberately, then set it. `targets.require_grant` (migration 0107) is the same decision for one target. Admins still bypass; a safe-scoped target with no members was already default-deny |
 | `PAM_POLICY_FILE` | — (off) | The agent broker's policy file (Phase 5): set, `main` builds the agent broker's configuration from the same environment (`agentBrokerConfig`) and runs `internal/agents/program.Run` as one more listener (`serveProxy`), drained with the others; refused beside `PAM_BROKER_POLICY_FILE` |
 | `PAM_AGENT_BROKER_LISTEN_ADDR` | `:8081` | The agent broker's listener when this process runs it; `main` hands it `handler.AgentDoor()` (`api/agent_door.go`: `Reaches`, `Exec` over this server's own `ssh_exec` and `winrm_exec` and their gates; `Reaches` decides with `auth.UngatedDeny`, so only a grant to the agent or its role reaches, and `Exec` asks it again; an approval from the agent broker arrives as `broker.WithApproved`) |
 | `PAM_AGENT_BROKER_URL` | — (none) | The agent broker's console (Phase 4): `/api/me` names it (`agent_broker_url`) to a person signed in in full, never to a bootstrap or break-glass key, and the portal's menu 43 opens it with the person's key in the address's fragment. Not overridable from the console; absolute https (http to loopback), no query, fragment or credentials |
@@ -1477,7 +1477,7 @@ a `tcp` target's tunnel (PAMv2's Phase 21) is `session.start … protocol:tcp`, 
 `sftp.icap_flagged` · `sftp.icap_scan_failed` · `sftp.icap_skipped` ·
 `target.hostkey_saved` · `target.hostkey_mismatch` · `target.hostkey_unknown` · `target.hostkey_reset` (the per-target SSH host-key pin — saved on first contact, a presented key that differs from the pin, a strict-mode refusal of an unpinned target, an administrator's reset; each names `key_type:` and the SHA256 fingerprints) · `forward.start` · `forward.end` · `forward.refused` · `session.right_denied` (`right:<name>` — a shell, exec, sftp, X11 or forward request the session's sub-protocol set does not include) ·
 `recording.pruned` · `audit.pruned` · `recording.archived` · `audit.archived` ·
-`safe.create` · `safe.delete` · `safe.member.add` (detail carries `permissions:`, `none` for a manage-only member) · `safe.member.remove` · `target.safe_set` · `safe.personal_override_used` ·
+`safe.create` · `safe.delete` · `safe.member.add` (detail carries `permissions:`, `none` for a manage-only member) · `safe.member.remove` · `target.safe_set` · `target.require_grant_set` (a target requires a grant, or was opened; `reason:` when PAMv2 set it: `grant-expired`, `credential-deleted`, `safe-deleted`, `label-rule-deleted`, `certification-revoked`) · `safe.personal_override_used` ·
 `target.accounts_scanned` · `target.accounts_scan_failed` ·
 `dependency.create` · `dependency.create_denied` · `dependency.delete` · `credential.dependency_updated` · `credential.dependency_failed` · `credential.rotate_prevalidated` · `credential.rotate_prevalidation_failed` ·
 `certification.campaign_created` · `certification.item_assigned` · `certification.reminder` · `certification.item_certified` · `certification.item_revoked` · `certification.decision_denied` · `certification.campaign_closed` ·
@@ -1516,11 +1516,15 @@ written to the separate tamper-evident `broker_audit_events` chain.
 2. All key/secret comparisons use `crypto/subtle.ConstantTimeCompare`.
 3. Vault AAD on decrypt must equal AAD on encrypt (`store.CredentialAAD`; for a credential a door holds, `store.SecretAAD`, which is a shared account's `SharedAccountAAD` for its attachments).
 2a. Per-target authorization: connect paths (proxy/WinRM/RDP) must pass
-   `auth.CanConnectTarget(p, grants, safeScoped)` — a target with grants admits
-   only matching users/roles (admins always). An **ungated** target (not in a
-   safe) is open to any connect-capable principal; a **safe-scoped** target
-   (`Target.SafeID` set) is default-DENY when no grant matches, so safe
-   membership actually contains it. Pass `target.SafeID != nil` at every call.
+   `auth.CanConnectTarget(p, grants, needsGrant, …)` — a target with grants admits
+   only matching users/roles (admins always). An **ungated** target is open to any
+   connect-capable principal; one that **needs a grant** (it is in a safe, or
+   `Target.RequireGrant` is set) is default-DENY when no grant matches. Pass
+   `target.NeedsGrant()` at every call (`TestEveryDoorAsksNeedsGrant`).
+2aa. PAMv2 never opens a target by itself. A store method that deletes what
+   closes targets (an expired grant, a credential with scoped grants, a safe, an
+   allow label rule) sets their `require_grant` in the same transaction; only
+   `SetTargetRequireGrant` clears it, and `UpdateTarget` leaves it alone.
 2b. A safe membership admits only the actions its `permissions` name. Every target door passes its `auth.Action` — use for a session or a
    brokered command, retrieve for a secret, reach for management — and reads it
    through `store.GrantPermits`; a new door must name its action too.
@@ -1667,6 +1671,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | `targets.require_grant` (migration 0107), `store.Target.NeedsGrant`, `SetTargetRequireGrant`, `TargetGrant.Gates`, `PUT /api/targets/{id}/require-grant`, `target.require_grant_set`; invariant 2aa: PAMv2 never opens a target by itself (finding FZ). |
 | 2026-12-25 | `fips.SSHServer`: the SSH gateway's algorithms and host key, without SHA-1 in either build (finding FY). |
 | 2026-12-24 | `gateEach`, `gateReach`, `gateApproval`, `changedByRotation`, `gateVaultedSecret`: what an action on several accounts asks, each target once (findings FV, FW, FX). |
 | 2026-12-24 | `POST /api/credentials/{id}/secret` (finding FU): `setCredentialSecret`, `gateSetSecret`, `displaceSecret`; `rotateRecorded`, an administrator's rotation with the row that says how it ended; `store.RotationCauseSet`; a version's reason `set` (migration 0106). |
