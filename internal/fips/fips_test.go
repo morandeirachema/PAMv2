@@ -2,6 +2,7 @@ package fips_test
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/fips140"
 	"crypto/rand"
@@ -10,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +103,51 @@ func hybrid(c tls.CurveID) bool {
 		return true
 	}
 	return false
+}
+
+// TestTheSSHServerOffersNoSHA1 (finding FY): the gateway's lists carry none in
+// either build, and in the standard build they are otherwise the library's, in
+// its order, the hybrid post-quantum key exchange first.
+func TestTheSSHServerOffersNoSHA1(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c ssh.ServerConfig
+	if err := fips.SSHServer(&c, signer); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.KeyExchanges) == 0 || len(c.MACs) == 0 {
+		t.Fatalf("the library's defaults are left to it: %+v", c.Config)
+	}
+	for _, a := range slices.Concat(c.KeyExchanges, c.Ciphers, c.MACs) {
+		if strings.Contains(a, "sha1") {
+			t.Errorf("%s is offered", a)
+		}
+	}
+	if fips140.Enabled() {
+		return
+	}
+	if c.KeyExchanges[0] != ssh.KeyExchangeMLKEM768X25519 {
+		t.Errorf("the first key exchange is %s, not the hybrid", c.KeyExchanges[0])
+	}
+	var d ssh.Config
+	d.SetDefaults()
+	for _, l := range []struct{ got, library []string }{{c.KeyExchanges, d.KeyExchanges}, {c.MACs, d.MACs}} {
+		var want []string
+		for _, a := range l.library {
+			if a != ssh.InsecureKeyExchangeDH14SHA1 && a != ssh.HMACSHA1 && a != ssh.InsecureHMACSHA196 {
+				want = append(want, a)
+			}
+		}
+		if !slices.Equal(l.got, want) {
+			t.Errorf("offered %v, want %v", l.got, want)
+		}
+	}
 }
 
 // TestSSHInTheFIPSBuild (PAMv2's Phase 22): in FIPS mode an SSH

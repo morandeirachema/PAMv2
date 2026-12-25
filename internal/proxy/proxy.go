@@ -506,7 +506,11 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		p.log.Info("SSH targets routed through a jump host", "jump", cfg.Jump.Addr)
 	}
 	p.sshCfg = &ssh.ServerConfig{PasswordCallback: p.authenticate}
-	fips.SSH(&p.sshCfg.Config) // approved algorithms in the FIPS build (PAMv2's Phase 22)
+	// No SHA-1 at this door (finding FY), and approved algorithms in the FIPS
+	// build (PAMv2's Phase 22).
+	if err := fips.SSHServer(p.sshCfg, cfg.HostKey); err != nil {
+		return nil, fmt.Errorf("proxy: %w", err)
+	}
 	if cfg.PublicKeyLogin {
 		// A person's registered SSH or FIDO2 (sk-) key (PAMv2's Phase 12),
 		// beside the token as a password, which keeps working.
@@ -524,7 +528,6 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		text := p.banners.Get(banner.Login, "")
 		p.sshCfg.BannerCallback = func(ssh.ConnMetadata) string { return text + "\n" }
 	}
-	p.sshCfg.AddHostKey(cfg.HostKey)
 	return p, nil
 }
 
