@@ -12,6 +12,28 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-25
+
+PAMv2's eleventh release: a password changed on the host is put right in place, and three fixes
+to what a rotation, a remediation and a restore ask of whoever starts one. **Upgrade if you use
+shared accounts**: from v0.3.0 to v0.4.4, whoever held `manage_credentials` and reached one target
+holding a shared account could have its password reset at a home they may not reach, or an older
+version of it put back for every target that holds it. Neither showed them the password (findings
+FU to FX of [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md), where none is open). A pre-release,
+because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.5`, `pam-server` with the agent broker in it | `sha256:46732bc5770c97f274c84f32a78076a0fca1ee59c6b016ecc69ac72e068fd5a4` |
+| `ghcr.io/morandeirachema/pamv2:0.4.5-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:cd4b06a4edc4deb16aa4beacf6cfd1e0e4564621928a1427d3b40a2d9c4878e7` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.5) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.4 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, in its section *After v0.4.4*: migration 0106,
+applied at the start, no new setting, and more grants to ask of whoever remediates or restores a
+shared account.
+
 ### Added: the vault is told the password a host has now (2026-12-24)
 
 - **A password changed on the host, and not through PAMv2, is put right in place** (finding FU).
