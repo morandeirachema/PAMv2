@@ -310,10 +310,13 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	creds, _ := s.store.ListCredentials(r.Context(), id)
 	// Its OAuth logins end at their authorization server too (Phase 48): once
 	// the rows are gone there is no refresh token left to revoke with.
-	revoked := 0
+	revoked, left := 0, 0
 	for i := range creds {
-		if s.revokeLogin(r.Context(), &creds[i]) == "true" {
+		switch s.revokeLogin(r.Context(), &creds[i]) {
+		case "true":
 			revoked++
+		case "false":
+			left++
 		}
 	}
 	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
@@ -332,6 +335,9 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	detail := fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, id)
 	if revoked > 0 {
 		detail += fmt.Sprintf(" logins_revoked:%d", revoked)
+	}
+	if left > 0 {
+		detail += fmt.Sprintf(" logins_not_revoked:%d", left)
 	}
 	s.audit(r.Context(), p.Name, "target.delete", detail)
 	w.WriteHeader(http.StatusNoContent)

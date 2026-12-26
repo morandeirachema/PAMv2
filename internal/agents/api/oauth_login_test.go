@@ -544,6 +544,38 @@ func TestOAuthLogin(t *testing.T) {
 	r.recordIsClean()
 }
 
+// TestAReviewEndsTheLoginItDeletes: a reviewer who revokes an old login in the
+// access review ends it at its authorization server, as deleting it does.
+func TestAReviewEndsTheLoginItDeletes(t *testing.T) {
+	r := newLoginRig(t, false, func(o *api.Options) { o.ReviewCredAge = time.Nanosecond })
+	r.connect(r.tid, nil, "acct-shared")
+	id := int(r.credentials(r.tid)[0]["id"].(float64))
+	if r.as.LiveRefresh() != 1 {
+		t.Fatalf("%d live refresh tokens after the consent", r.as.LiveRefresh())
+	}
+	var out map[string]any
+	r.want(r.do("POST", fmt.Sprintf("/api/reviews/credential_old/%d/revoke", id), adminKey, nil, &out), 200)
+	if out["action"] != "credential_deleted" || len(r.credentials(r.tid)) != 0 {
+		t.Fatalf("the revoke: %v", out)
+	}
+	if r.as.LiveRefresh() != 0 || r.as.Revocations() != 1 {
+		t.Fatalf("the login outlived its deletion: %d live refresh tokens at the server, %d revocations", r.as.LiveRefresh(), r.as.Revocations())
+	}
+	if r.trail("credential.delete", fmt.Sprintf("cred:%d", id)) != 1 || r.trail("credential.delete", "kind:oauth_login for:shared revoked_at_server:true") != 1 {
+		t.Fatal("the row does not say the login ended at its server")
+	}
+
+	// One that cannot be ended is deleted all the same, and counted as such.
+	r.connect(r.tid, nil, "acct-shared")
+	if err := r.st.SetCredentialSecret(t.Context(), int64(r.credentials(r.tid)[0]["id"].(float64)), "v2:unreadable"); err != nil {
+		t.Fatal(err)
+	}
+	r.want(r.do("DELETE", fmt.Sprintf("/api/targets/%d", r.tid), adminKey, nil, nil), 204)
+	if r.as.LiveRefresh() != 1 || r.trail("target.delete", "logins_not_revoked:1") != 1 {
+		t.Fatalf("a login that could not be ended: %d live refresh tokens, and the target's row does not count it", r.as.LiveRefresh())
+	}
+}
+
 // TestOAuthLoginFailures: a login that does not end in a consent connects
 // nothing, leaves no credential behind, and says why.
 func TestOAuthLoginFailures(t *testing.T) {

@@ -1553,9 +1553,10 @@ func run() error {
 	}
 	var agents *agentsMount
 	var agentsHTTP http.Handler
+	var endLogin func(context.Context, int64) string
 	if agentCfg != nil {
 		agents = &agentsMount{}
-		agentsHTTP = agents
+		agentsHTTP, endLogin = agents, agents.endLogin
 	}
 	// Sign-in by client certificate (PAMv2's Phase 19): with no client CA
 	// named, no client is ever asked for a certificate.
@@ -1687,6 +1688,7 @@ func run() error {
 		DirectoryGroups:         groupRules,
 		GroupDirectory:          groupDirectory,
 		AgentBroker:             agentsHTTP,
+		EndLogin:                endLogin,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
 		AgentBrokerURL:          cfg.AgentBrokerURL,
@@ -1880,7 +1882,7 @@ func run() error {
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
 				CertificateStill: handler.CertificateStill,
-				Trail:            trailSigners, SIEM: stream, Mount: agents.set, CommandAllow: cmdAllowGuard,
+				Trail:            trailSigners, SIEM: stream, Mount: agents.set, Logins: agents.setLogins, CommandAllow: cmdAllowGuard,
 				LoginIdle: time.Duration(cfg.LoginIdleMin) * time.Minute,
 				// One engine scores people and agents (PAMv2's Phase 13).
 				RiskEngine:     analyticsEngine,
@@ -2575,10 +2577,25 @@ func takeOverCursor(ctx context.Context, st store.Store) error {
 
 // agentsMount is the agent broker's console and API on this listener (PAMv2's
 // Phase 7), under /agents/: set once program.Run has built them; until then a
-// request for them is answered 503.
-type agentsMount struct{ h atomic.Pointer[http.Handler] }
+// request for them is answered 503. And its way to end an OAuth login, for the
+// server's own deletes.
+type agentsMount struct {
+	h      atomic.Pointer[http.Handler]
+	logins atomic.Pointer[func(context.Context, int64) string]
+}
 
 func (m *agentsMount) set(h http.Handler) { m.h.Store(&h) }
+
+func (m *agentsMount) setLogins(end func(context.Context, int64) string) { m.logins.Store(&end) }
+
+// endLogin ends an OAuth login at its authorization server; "false" while the
+// agent broker is still starting.
+func (m *agentsMount) endLogin(ctx context.Context, credentialID int64) string {
+	if end := m.logins.Load(); end != nil {
+		return (*end)(ctx, credentialID)
+	}
+	return "false"
+}
 
 func (m *agentsMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p := m.h.Load(); p != nil {
