@@ -320,6 +320,9 @@ func TestK8sExecShell(t *testing.T) {
 			}
 		}
 	})
+	// A resize travels beside what is typed, not before it: the shell ends
+	// only once the pod has the new size.
+	testutil.WaitFor(t, 3*time.Second, func() bool { return len(f.srv.Execs()[0].Resizes) >= 2 })
 	_, _ = io.WriteString(in, "exit 4\r")
 	var exit *ssh.ExitError
 	if err := sess.Wait(); !errors.As(err, &exit) || exit.ExitStatus() != 4 {
