@@ -506,6 +506,11 @@ type Options struct {
 	// agent broker it runs, and /api/me names /agents/ as its console unless
 	// AgentBrokerURL names another.
 	AgentBroker http.Handler
+	// EndLogin, when set, ends an agent broker's OAuth login at its
+	// authorization server before its row is deleted here, and answers what
+	// came of it: "true", "false" or "none". pam-server gives the agent
+	// broker's; nil (no agent broker) ends nothing, and the row says so.
+	EndLogin func(ctx context.Context, credentialID int64) string
 	// CA (optional) is the Zero Standing Privilege SSH certificate authority
 	// (Phase 22). When set, GET /api/ca/ssh publishes its public key so operators
 	// can install it in a target's TrustedUserCAKeys; nil disables ZSP. It also
@@ -618,6 +623,7 @@ type Server struct {
 	agentBrokerURL       string
 	// agentBroker is mounted under /agents/ (PAMv2's Phase 7).
 	agentBroker                                http.Handler
+	endLogin                                   func(ctx context.Context, credentialID int64) string
 	secretVersions                             int
 	credentialFileMaxKB                        int
 	extensionTokenTTL                          time.Duration
@@ -960,6 +966,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		requireConnectReason: opts.RequireConnectReason,
 		agentBrokerURL:       opts.AgentBrokerURL,
 		agentBroker:          opts.AgentBroker,
+		endLogin:             opts.EndLogin,
 		secretVersions:       opts.SecretVersions,
 		credentialFileMaxKB:  opts.CredentialFileMaxKB,
 		extensionTokenTTL:    opts.ExtensionTokenTTL,

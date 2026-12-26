@@ -441,11 +441,36 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	if !s.guardPersonalTargetWrite(w, r, target) {
 		return
 	}
+	// Its OAuth logins end at their authorization server first, as a
+	// credential's own deletion ends one.
+	creds, err := s.store.ListCredentials(r.Context(), id, 0, 0)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	detail, revoked, left := strconv.FormatInt(id, 10), 0, 0
+	for i := range creds {
+		if creds[i].SecretType != secretTypeOAuthLogin {
+			continue
+		}
+		switch s.revokeLogin(r.Context(), creds[i].ID) {
+		case "true":
+			revoked++
+		case "false":
+			left++
+		}
+	}
+	if revoked > 0 {
+		detail += fmt.Sprintf(" logins_revoked:%d", revoked)
+	}
+	if left > 0 {
+		detail += fmt.Sprintf(" logins_not_revoked:%d", left)
+	}
 	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "target.delete", strconv.FormatInt(id, 10))
+	s.audit(r.Context(), "target.delete", detail)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -889,6 +889,20 @@ func (s *Server) revokeLogin(ctx context.Context, c *store.Credential) string {
 	return s.revokeAtServer(ctx, c, sec)
 }
 
+// EndLogin is revokeLogin for the server's own deletes, which act on the same
+// rows and know nothing of OAuth: it answers "true", "false" or "none" as
+// revokeAtServer does, or "" when the credential is not an OAuth login. The
+// caller deletes the row afterwards, whatever the answer.
+func (s *Server) EndLogin(ctx context.Context, credentialID int64) string {
+	c, err := s.store.GetCredential(ctx, credentialID)
+	if err != nil {
+		return "false"
+	}
+	revoked := s.revokeLogin(ctx, c)
+	s.minter.Forget(mintKey(c.ID))
+	return revoked
+}
+
 // --- minting, per call ---
 
 var (

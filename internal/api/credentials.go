@@ -320,7 +320,7 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, target, ok := s.loadCredentialTarget(w, r, id)
+	cred, target, ok := s.loadCredentialTarget(w, r, id)
 	if !ok {
 		return
 	}
@@ -336,13 +336,36 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	detail := strconv.FormatInt(id, 10)
+	if cred.SecretType == secretTypeOAuthLogin {
+		detail += " kind:" + secretTypeOAuthLogin + " revoked_at_server:" + s.revokeLogin(r.Context(), id)
+	}
 	if err := s.store.DeleteCredential(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "credential.delete", strconv.FormatInt(id, 10))
+	s.audit(r.Context(), "credential.delete", detail)
 	s.auditKeptClosed(r.Context(), closed, "credential-deleted")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// secretTypeOAuthLogin is the agent broker's credential that holds a consent
+// at another authorization server (its store.CredOAuthLogin): the one kind a
+// deletion here does not end by itself.
+const secretTypeOAuthLogin = "oauth_login"
+
+// revokeLogin ends an OAuth login at its authorization server before its row
+// is deleted: afterwards there is no refresh token left to revoke with. The
+// row goes whatever the answer, which the audit row carries.
+func (s *Server) revokeLogin(ctx context.Context, credentialID int64) string {
+	revoked := "false"
+	if s.endLogin != nil {
+		revoked = s.endLogin(ctx, credentialID)
+	}
+	if revoked == "false" {
+		s.log.Warn("oauth login deleted here and not ended at its authorization server: end the consent there", "cred", credentialID, "agent_broker", s.endLogin != nil)
+	}
+	return revoked
 }
 
 // --- Windows targets (WinRM command execution) ---

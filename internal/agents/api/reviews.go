@@ -232,11 +232,12 @@ func (s *Server) revokeReview(w http.ResponseWriter, r *http.Request) {
 			writeError(w, storeStatus(err), "credential not found")
 			return
 		}
-		if err := s.store.DeleteCredential(ctx, f.ID); err != nil {
+		// As DELETE /api/credentials/{id} does: an OAuth login ends at its
+		// authorization server too.
+		if err := s.removeCredential(ctx, p.Name, c, ""); err != nil {
 			writeError(w, storeStatus(err), "cannot delete credential")
 			return
 		}
-		s.audit(ctx, p.Name, "credential.delete", fmt.Sprintf("cred:%d target_id:%d user:%s", f.ID, c.TargetID, c.Username))
 		action = "credential_deleted"
 	case review.KindCredentialUnrotated:
 		c, err := s.store.GetCredential(ctx, f.ID)

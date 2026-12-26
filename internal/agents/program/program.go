@@ -201,6 +201,10 @@ type Options struct {
 	// listener, and this program's listener serves the agents' door, /mcp,
 	// alone.
 	Mount func(http.Handler)
+	// Logins, when set, takes this program's way to end an OAuth login at its
+	// authorization server (api.Server.EndLogin), for the deletes pam-server
+	// makes itself in the one inventory.
+	Logins func(end func(ctx context.Context, credentialID int64) string)
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
 	// logging up from cfg, as pam-broker did until PAMv2's Phase 7.
@@ -801,6 +805,9 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 
 	// One console (PAMv2's Phase 7): the administration is pam-server's
 	// listener's; this one is the agents' door.
+	if o.Logins != nil {
+		o.Logins(srv.EndLogin)
+	}
 	o.Mount(srv.Handler())
 	httpSrv := newHTTPServer(cfg.ListenAddr, srv.MCPHandler())
 	if cfg.TLSEnabled() {
