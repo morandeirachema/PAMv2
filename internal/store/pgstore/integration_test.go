@@ -2,9 +2,14 @@ package pgstore_test
 
 import (
 	"context"
+	"errors"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -169,6 +174,57 @@ func TestPGStoreLeaderLockMutualExclusion(t *testing.T) {
 	// Once released, the key is acquirable again.
 	if ran, err := st.WithLeaderLock(ctx, key, func(context.Context) error { return nil }); err != nil || !ran {
 		t.Fatalf("post-release WithLeaderLock: ran=%v err=%v", ran, err)
+	}
+}
+
+// TestJobsUnderTheirLocksNeverWaitForEachOther is finding GB: as many jobs at
+// once as the pool has connections, each under its own lock and each needing a
+// connection for its work. When a lock was held on one of the pool's, none of
+// them ever got a second, and neither did anything else on the server.
+func TestJobsUnderTheirLocksNeverWaitForEachOther(t *testing.T) {
+	dsn := os.Getenv("PAM_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("PAM_TEST_DATABASE_URL not set; skipping live Postgres lock test")
+	}
+	const conns = 4 // the pool's default on a machine of four cores or fewer
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", strconv.Itoa(conns))
+	u.RawQuery = q.Encode()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	st, err := pgstore.Open(ctx, u.String())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+	var all sync.WaitGroup // every job holds its lock before any does its work
+	all.Add(conns)
+	errs := make(chan error, conns)
+	for i := range conns {
+		go func() {
+			ran, err := st.WithLeaderLock(ctx, 0x70616d5f676200+int64(i), func(c context.Context) error {
+				all.Done()
+				all.Wait()
+				_, err := st.ListDeleted(c)
+				return err
+			})
+			if err == nil && !ran {
+				err = errors.New("the lock was not free")
+			}
+			if err != nil && !ran {
+				all.Done() // it never got in: do not leave the others waiting
+			}
+			errs <- err
+		}()
+	}
+	for range conns {
+		if err := <-errs; err != nil {
+			t.Errorf("a job under its lock: %v", err)
+		}
 	}
 }
 

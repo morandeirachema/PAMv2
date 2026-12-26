@@ -13,13 +13,11 @@ import (
 const leaseLockBase = int64(0x6c73) << 48
 
 // leaseConcurrency is how many lease operations may hold the store's lock at
-// once on one replica. The lock is held on a pooled database connection for as
-// long as the operation runs, and the operation needs other connections to do
-// its work; the pool's default size is four. Unbounded, a few simultaneous
-// checkouts would take every connection for their locks and then wait, each
-// for a connection none of them would give back, and every other request on
-// the replica would wait with them. Two leaves the pool room whatever its
-// size, and leases are asked for by people, a few at a time.
+// once on one replica. The lock is held on a database connection for as long
+// as the operation runs. Since finding GB that connection is not one of those
+// the operation needs, so this no longer prevents a deadlock; it keeps a burst
+// of checkouts from opening that many connections. Leases are asked for by
+// people, a few at a time.
 const leaseConcurrency = 2
 
 // withLease runs fn while no other request is issuing, returning or

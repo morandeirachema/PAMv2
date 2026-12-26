@@ -1672,6 +1672,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-26 | `PGStore.locks`: `WithLeaderLock` holds its lock on a connection of its own pool, never on one the work needs (finding GB). |
 | 2026-12-26 | Phase 37: `store.KeepDeleted`, `Keep` and `DeletedStore` (10), migration `0108` (`deleted_items`, `deleted_secrets`, `restored_at`); `internal/api/deleted.go` (`/api/deleted…`, `RunDeletedSweeper`), menu 54, `PAM_DELETED_KEEP_DAYS`; the KEK rotation's eighth kind, `ListDeletedSecrets`. |
 | 2026-12-26 | `api.Options.EndLogin`: the server's `DELETE` of a credential or a target ends an agent broker's OAuth login at its authorization server first (finding GA). |
 | 2026-12-25 | `targets.require_grant` (migration 0107), `store.Target.NeedsGrant`, `SetTargetRequireGrant`, `TargetGrant.Gates`, `PUT /api/targets/{id}/require-grant`, `target.require_grant_set`; invariant 2aa: PAMv2 never opens a target by itself (finding FZ). |
