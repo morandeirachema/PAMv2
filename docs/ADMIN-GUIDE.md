@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-25 · Reflects: PAMv2 v0.4.6.
+> Last updated: 2026-12-26 · Reflects: PAMv2 v0.4.6.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -431,6 +431,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ROTATE_INTERVAL_MIN` | | `0` (off) | Credential-lifecycle worker interval (minutes). |
 | `PAM_ROTATE_MAX_AGE_HOURS` | | `0` (report) | Auto-rotate password credentials older than this. |
 | `PAM_SECRET_VERSIONS` | | `0` (off, max `20`) | Keep the last N secrets a rotation replaces, encrypted, so a rotation can be undone from the vault (see *Undoing a rotation*). |
+| `PAM_DELETED_KEEP_DAYS` | | `0` (off, max `365`) | Keep a deleted target, credential or shared account, sealed and out of reach, for this many days, so it can be restored (PAMv2's Phase 37; see *Undoing a deletion*). `0`: a deletion is final. |
 | `PAM_ROTATE_PREVALIDATE` | | `false` | Before a rotation changes anything, check every declared dependent of the credential and refuse the rotation — `424`, nothing changed — if one is not ready (see *Dependent accounts*). |
 | `PAM_ROTATE_AFTER_SESSION` | | `false` | Rotate a credential **as soon as the proxied session that used it ends**, so a secret can never be reused in a second session (this is also what forces rotation after a break-glass session). Zero-standing-privilege `ssh_ca` credentials are skipped — there is no stored secret. See §6. |
 | `PAM_REQUIRE_APPROVAL` | | `false` | OT: gate every target behind an approved access request (4-eyes). |
@@ -2138,6 +2139,54 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   work wherever it was reused. Keep a handful — an undo, not an archive.
 
 Console: *Work with Vaulted Credentials* → **12=Previous secrets**.
+
+**Undoing a deletion.** (PAMv2's Phase 37.) If PAMv2 rotated a password, nobody else knows it:
+deleting that credential by mistake, or on purpose, locks everybody out of the machine. Keep what
+is deleted for a time:
+
+```bash
+PAM_DELETED_KEEP_DAYS=30         # default 0 (off: a deletion is final), at most 365
+```
+
+With it, a target, credential or shared account an administrator deletes is kept, still sealed,
+until a date fixed at that moment. Changing the setting later moves no date already given.
+
+```bash
+# What can come back, the latest first (never a secret)
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/deleted
+# Bring one back; "name" only for a target or shared account whose own name was taken meanwhile
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/deleted/4/restore -d '{}'
+# Remove one for good before its date: one administrator asks, another approves (or refuses)
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/deleted/5/removal \
+  -d '{"reason":"the machine was scrapped"}'
+curl -H "X-API-Key: $BOB" -X POST http://localhost:8080/api/deleted/5/removal/approve
+```
+
+- **Nothing can use it meanwhile.** It is no longer among the targets and credentials, so to every
+  door, and to an agent, it does not exist.
+- **What comes back**: the same ids and secret; a credential's versions, dependents and double
+  lock; a target's settings, labels, pinned host key and credentials, and its safe if there still
+  is one.
+- **What does not**: grants, access requests, checkouts, an application's or a vendor's grants, a
+  credential's place in a credential group, rotation subscriptions and an endpoint agent's key.
+  The answer lists the access that was lost (`lost`): give again what is still wanted.
+- **A restored target requires a grant**, whatever `PAM_REQUIRE_TARGET_GRANT` says.
+- **The secret may be an old one.** The console shows a restored credential as `UNCHECKED` until a
+  rotation, or a reconciliation that finds it in sync. If the list says somebody had it checked
+  out when it was deleted, rotate it. If the password was changed on the host, vault the one it
+  has now.
+- **A credential needs its target.** Restore the target first, and a shared account before a
+  credential attached to it.
+- **Who.** Whoever may delete a thing may restore it. The second administrator of a removal cannot
+  be the one who asked, nor the bootstrap or emergency key.
+- **Past its date** it is removed within a minute, on record (`deleted.expired`). Turning the
+  setting off keeps the dates already given.
+- **Never kept**: an OAuth login, which ends at its authorization server, and a create that failed
+  half way.
+- **The cost**: a deleted secret stays in the database, sealed, until its date. It is not in the
+  escrow export.
+
+Console: menu 54, *Work with Deleted Items*.
 
 **Checkout / check-in (exclusive lease).** For accounts a person or app must use
 the password directly, check it out: you get the secret exclusively for a lease
@@ -7628,6 +7677,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-26 | PAMv2's Phase 37: *Undoing a deletion*, `PAM_DELETED_KEEP_DAYS`, menu 54. |
 | 2026-12-25 | §7.3: a target that requires a grant (`require_grant`), and what leaves one closed (finding FZ). An empty safe leaves its targets closed, which this page had the wrong way round. |
 | 2026-12-24 | What a rotation asks: one approval per target (FV), a shared account's home when a remediation may reset it (FW), and every target holding it when a version is restored (FX). |
 | 2026-12-24 | A password changed on the host: vault the one it has now (`POST /api/credentials/{id}/secret`, option 13; finding FU, fixed). The notice cause `set-by-hand`. |

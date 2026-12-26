@@ -832,6 +832,17 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.6: Phase 37, a deleted credential that can come back
+
+- **Nothing changes until you set `PAM_DELETED_KEEP_DAYS`** (1 to 365): a deletion stays final.
+- **What was deleted before is gone.** Only what is deleted with the setting on can come back.
+- **Replace every replica before setting it.** One on the old version deletes for good, and its
+  `-rotate-kek` does not re-wrap what is kept: run the rotation with the new version only.
+- **Going back to v0.4.6** leaves what is kept in the database, where nothing restores or removes
+  it. Restore what you want, and let the rest pass its date, first.
+- **A SIEM** sees nine new actions, `deleted.*`, and `deleted:<id> keep_until:<date>` on the rows
+  of a kept deletion. Migration 0108 adds two tables and two columns.
+
 ## After v0.4.6: OAuth logins that were deleted and not ended
 
 **Only if the agent broker holds OAuth logins** (credentials of kind `oauth_login`). Until v0.4.6,

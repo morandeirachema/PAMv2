@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–36 are shipped. Phase 37 is planned.**
+**Phases 0–37 are shipped.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -2123,13 +2123,13 @@ screens and joins them by hand.
 
 Every planned phase has shipped, and v0.4.6 is the latest release. Tier 18 of the comparison
 ([docs/SERVER.md](docs/SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24))
-left seven rows. Phase 37 takes the one where a single mistake loses something for good; the
+left seven rows. Phase 37 took the one where a single mistake loses something for good; the
 other six stay unplanned.
 
 The four rules of [After Phase 22](#after-phase-22) hold: every door, people and agents; off
 unless set; proven on the real thing, in CI.
 
-## Phase 37 — A deleted credential that can come back ⬜
+## Phase 37 — A deleted credential that can come back ✅
 
 From Tier 18 (Password Safe 26.4 keeps what is deleted for 30 days). Deleting a credential or a
 target here destroys its sealed secret and every version kept of it at once. If PAMv2 rotated
@@ -2188,6 +2188,23 @@ wants to do harm would use.
 - **Done when** a deleted credential comes back with a secret that signs in, nothing could use it
   in between, nobody has access through it who was not granted it again, and what passes its date
   leaves no envelope in the database.
+
+**Shipped 2026-12-26.** `deleted_items` and `deleted_secrets` (migration 0108), `store.KeepDeleted`,
+`GET /api/deleted`, `POST /api/deleted/{id}/restore`, `/removal`, `/removal/approve` and
+`/removal/refuse`, and console menu 54. What building it settled:
+
+- **The place in a credential group does not come back either.** The group shares one secret and
+  may have rotated it meanwhile. Rotation subscriptions do not come back, for the same reason as
+  grants. The restore lists both kinds of loss.
+- **A deletion is kept only when its caller asks the store to** (`store.KeepDeleted`), so a create
+  that is rolled back stays final without a rule about what was finished.
+- **An envelope lives in `deleted_secrets` alone**, never in the row that describes what was
+  deleted, so that `-rotate-kek` has one place to walk.
+
+Held by `TestADeletedCredentialComesBack`, `TestADeletedCredentialIsGoneForGoodByTwo`,
+`TestEveryDeletionSaysWhetherItIsKept` (both programs' API), `TestWhatIsDeletedHereComesBackThere`
+(the agent broker), `TestRotateVaultKEKCoversWhatWasDeleted`, the store contract over both stores,
+`TestWhatIsDeletedMovesWholeOrNotAtAll` (`pgstore`), and `deleted-credential.sh` (`real-software`).
 
 ---
 
@@ -2335,6 +2352,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-25 | **Release v0.4.5**: the fixes of findings FU, FV, FW and FX. |
 | 2026-12-25 | **Release v0.4.6**: the fixes of findings FY and FZ. |
 | 2026-12-26 | Phase 37 planned: a deleted credential that can come back (Tier 18 of the comparison, Password Safe 26.4). |
+| 2026-12-26 | Phase 37 shipped: a deleted credential that can come back. Every planned phase has shipped. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

@@ -22,7 +22,7 @@ TestMSSQLGatewayLive`, with `PAM_TEST_MSSQL_URL`), the browser extension in a re
 (`extension-chromium.sh`, the one run that needs no Docker and so also runs on the MacBook),
 and External Secrets Operator on a kind cluster (`external-secrets.sh`, which needs `helm`
 besides `kind` and `kubectl`). Phase 36 added `agent-lineage.sh` (`kind`, `kubectl` and
-`openssl`). **Open here**, because each needs
+`openssl`), and Phase 37 `deleted-credential.sh` (the `ssh` client and `ssh-keygen`). **Open here**, because each needs
 something no runner has: `PAM_MSSQL_TLS=strict` (§1, a SQL Server on Windows), SCIM from a real
 provider (§6, a tenant), and a FIDO2 key at the proxy (§6, the hardware). The Mac mini is for what CI cannot settle, and for any
 tool newer than what the MacBook has (nothing is installed there). CI pins `gosec` to v2.30.0 for

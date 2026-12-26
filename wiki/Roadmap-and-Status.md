@@ -7,7 +7,7 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 36 of 37 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
+**Phase 37 of 37 has shipped.** Phase 1 shipped as release v0.1.0, Phases 2 to 7 as release
 v0.1.1, Phases 8 to 15 as release v0.2.0, Phases 16 to 22 as release v0.3.0, fixed in
 v0.3.1, and Phases 23 to 29, with the fixes of their review, as release v0.4.0, fixed in
 v0.4.1, Phases 30 to 35 as release v0.4.2, and Phase 36, with three security fixes, as release
@@ -25,8 +25,8 @@ or in Vault, Phase 28 finds the SSH keys standing on targets, and Phase 29 broke
 sessions (2026-12-16), Phase 30 web sessions to self-hosted consoles and Phase 31 shells in
 Kubernetes pods (2026-12-17), Phase 32 evidence on write-once storage, Phase 33 just-in-time
 directory groups, Phase 34 MySQL accounts made per session and Phase 35 a standing key removed
-on a finding (2026-12-18), and Phase 36 an agent's lineage, read in one place (2026-12-23).
-Phase 37 is planned (2026-12-26): a deleted credential that can come back.
+on a finding (2026-12-18), Phase 36 an agent's lineage, read in one place (2026-12-23), and
+Phase 37 a deleted credential that can come back (2026-12-26), not released yet.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -96,7 +96,7 @@ Every phase leaves the whole program working, and ships with its tests and its d
 | 34 | **MySQL accounts made per session.** An account per session, dropped after; MariaDB proven | ✅ Shipped |
 | 35 | **A standing key removed on a finding.** An approved removal of one key the scan found | ✅ Shipped |
 | 36 | **An agent's lineage, read in one place.** Who an agent is, who answers for it, for whom it acted, what it may reach and what it did | ✅ Shipped |
-| 37 | **A deleted credential that can come back.** What is deleted is kept sealed for a time, out of reach of every door, and restored without its old access | Planned |
+| 37 | **A deleted credential that can come back.** What is deleted is kept sealed for a time, out of reach of every door, and restored without its old access | ✅ Shipped |
 
 ```mermaid
 flowchart LR
