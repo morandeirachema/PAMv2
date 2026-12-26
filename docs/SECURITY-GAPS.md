@@ -28,8 +28,8 @@
 
 ## Open findings
 
-None. FZ and GA, found on 2026-12-25 and 2026-12-26 while the restoring of deleted credentials was
-being planned, are closed with tests that fail without the fix; they are in the [index of fixed findings](#fixed-findings) below. FN is a
+None. FZ, GA and GB, found on 2026-12-25 and 2026-12-26 while the restoring of deleted credentials was
+being planned and built, are closed with tests that fail without the fix; they are in the [index of fixed findings](#fixed-findings) below. FN is a
 choice, written up with the review of 2026-12-16.
 
 ## Accepted trade-offs
@@ -258,17 +258,18 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 ## Fixed findings
 
-213 findings, one line each, grouped by the review that found them. Each was closed with a
+214 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
 how it was fixed and proven) is in this file's git history, and the predecessor's record is
 [PAMv1's roadmap](history/PAMv1-ROADMAP.md).
 
-**Found while Phase 37 was being planned (2026-12-25 and 2026-12-26)**
+**Found while Phase 37 was being planned and built (2026-12-25 and 2026-12-26)**
 
 | # | Finding | Outcome |
 |---|---|---|
 | FZ | With `PAM_REQUIRE_TARGET_GRANT` off, the default, a target with no grants is open to everyone who may connect, and PAMv2 took the last grant away by itself. An expired grant closed its target until the sweep, which runs every minute, deleted the row: then the target opened. Deleting a credential did the same with the grants scoped to it, deleting a safe with the targets in it, deleting an allow label rule with the targets it matched, and a reviewer's revoke in a certification campaign with the target of the grant it revoked. **High**: a person nobody granted got a session with the vaulted credential, `root` in the reproduction, and the first case needs nobody's mistake. The admin guide promised the opposite of it. Not affected: AI agents, which always need a grant; a target in a safe, while the safe exists; a deployment with `PAM_REQUIRE_TARGET_GRANT=true`. v0.1.0 to v0.4.5 | fixed (`targets.require_grant`, migration 0107; `store.Target.NeedsGrant`, which every door asks; the store sets it in the transaction that deletes; `TestATargetAGrantClosedStaysClosed`, `TestWhatClosedATargetGoesAndItStaysClosed`, `keptClosedContract` on both stores, `TestEveryDoorAsksNeedsGrant`). An act on the target itself still opens it: its last grant deleted by hand, its labels changed, or taken out of its safe |
 | GA | An OAuth login deleted outside its usual route stayed alive at its authorization server. `DELETE` of the credential or its target through the agent broker's API revokes the refresh token there; revoking a `credential_old` finding in the agents' access review did not, nor did the server's own `DELETE /api/credentials/{id}` and `DELETE /api/targets/{id}`, which act on the same rows. **Low**: PAMv2 forgets the token with the row, so using it takes a copy, from a backup of the database and the key; but whoever deleted it was promised the consent had ended. The review since v0.1.0, the server's routes since v0.1.1, to v0.4.6 | fixed (`removeCredential` in the review; `api.Options.EndLogin`, which `pam-server` gives the server's deletes; `TestAReviewEndsTheLoginItDeletes`, `TestTheServersDeletesEndALogin`, `TestADeletedLoginSaysWhetherItEnded`). A login the authorization server does not take back is still deleted, and the row says so |
+| GB | The server could stop answering, at its start or later, until it was restarted. A background job that runs on one replica at a time held its lock on one of the database pool's connections and needed another for its work. As many such jobs at once as the pool had connections, four by default on a machine of four cores or fewer, each waited for one that none gave back, and every request waited with them. Checkouts were bounded for this very reason; the background jobs were not. **Medium**, availability only: it took no attacker, and enough of these jobs set to run at the start (evidence bucket, checkpoints, retention, rotation notices) made it likely. v0.1.0 to v0.4.6 | fixed (the locks have connections of their own, `PGStore.locks`; `TestJobsUnderTheirLocksNeverWaitForEachOther`, in CI's `pgstore` job). Found by CI: Phase 37's sweep was the fourth such job at the start in `evidence-worm.sh`. Until the fix, a larger pool avoids it: `pool_max_conns=20` in `PAM_DATABASE_URL` |
 
 **Found while a dependency update was read (2026-12-25)**
 
@@ -658,6 +659,7 @@ more than the target named.
 
 | Date | Change |
 |---|---|
+| 2026-12-26 | GB found and fixed: background jobs under their locks could take every database connection and wait for each other. No finding is open. |
 | 2026-12-26 | GA found and fixed: an OAuth login deleted by a review, or by the server's own routes, was not ended at its authorization server. No finding is open. |
 | 2026-12-25 | FZ found and fixed: a target could open when PAMv2 itself removed the grant that closed it. No finding is open. |
 | 2026-12-25 | FY found and fixed: the SSH gateway took SHA-1 from a client with nothing better. No finding is open. |

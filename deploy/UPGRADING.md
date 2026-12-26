@@ -832,6 +832,14 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.6: background jobs and database connections
+
+- **A replica may open a few more connections to PostgreSQL**, one for each background job while it
+  runs (finding GB). If `max_connections` or a pooler in front is set tight, leave room for ten more
+  per replica.
+- **If the server stopped answering until a restart**, on a machine of four cores or fewer, this
+  was a likely cause. `pool_max_conns=20` in `PAM_DATABASE_URL` avoids it on an older version.
+
 ## After v0.4.6: Phase 37, a deleted credential that can come back
 
 - **Nothing changes until you set `PAM_DELETED_KEEP_DAYS`** (1 to 365): a deletion stays final.

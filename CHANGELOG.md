@@ -12,6 +12,15 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: background jobs no longer wait for each other's database connections (2026-12-26)
+
+- **The server could stop answering** until it was restarted (finding GB, medium, availability
+  only). Four background jobs at once, on a machine of four cores or fewer, could each hold one
+  database connection for its lock and wait for another.
+- **The locks have connections of their own now**, opened when needed and closed when idle, so a
+  replica may show a few more connections in PostgreSQL.
+- **Not upgrading yet?** Add `pool_max_conns=20` to `PAM_DATABASE_URL`.
+
 ### Fixed: a deleted OAuth login ends at its authorization server, whoever deletes it (2026-12-26)
 
 - **Three ways of deleting one left its refresh token valid** (finding GA, low): revoking a

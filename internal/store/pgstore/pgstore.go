@@ -31,7 +31,10 @@ const (
 )
 
 type PGStore struct {
-	pool     *pgxpool.Pool
+	pool *pgxpool.Pool
+	// locks holds the connections WithLeaderLock keeps its locks on, apart
+	// from pool: see there.
+	locks    *pgxpool.Pool
 	log      *slog.Logger
 	auditKey []byte // the server's keyed chain from before PAMv2's Phase 6 (EnableAuditChain)
 	// trail, once set (SetTrail), chains every AppendAudit into the one
@@ -79,12 +82,19 @@ func Open(ctx context.Context, url string) (*PGStore, error) {
 		return nil, err
 	}
 	log.Info("connected to postgres", "host", cfg.ConnConfig.Host, "db", cfg.ConnConfig.Database)
-	st := &PGStore{pool: pool, log: log}
+	lockCfg := cfg.Copy()
+	lockCfg.MinConns, lockCfg.MinIdleConns, lockCfg.MaxConns = 0, 0, lockConns
+	locks, err := pgxpool.NewWithConfig(ctx, lockCfg)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	st := &PGStore{pool: pool, locks: locks, log: log}
 	// The index of sessions and runs takes every trail row written while it
 	// was not there: the whole trail, on the first start after migration
 	// 0093 (PAMv2's Phase 17).
 	if err := st.catchUpIndex(ctx); err != nil {
-		pool.Close()
+		st.Close()
 		return nil, fmt.Errorf("the session index: %w", err)
 	}
 	return st, nil
@@ -3626,14 +3636,23 @@ func (s *PGStore) Ping(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }
 
+// lockConns bounds the connections that hold locks. It is far above what can
+// be held at once (one per background job, a few leases), so that nothing
+// waits for one; they are opened when needed and closed when idle.
+const lockConns = 64
+
 // WithLeaderLock runs fn only if it can immediately acquire the session-level
-// advisory lock for key. It holds the lock on a dedicated pooled connection for
-// the whole of fn (which uses the pool's other connections normally), so across
-// HA replicas exactly one runs the job per tick. pg_try_advisory_lock is
-// non-blocking: a replica that doesn't get the lock returns ran=false and skips
-// fn rather than piling up behind the leader.
+// advisory lock for key. It holds the lock on a connection of its own for the
+// whole of fn, so across HA replicas exactly one runs the job per tick.
+// pg_try_advisory_lock is non-blocking: a replica that doesn't get the lock
+// returns ran=false and skips fn rather than piling up behind the leader.
+//
+// That connection is never one of pool's, which fn needs: when it was, as many
+// jobs at once as the pool had connections (four by default on a small
+// machine) each held one and waited for another, and the server with them
+// (finding GB).
 func (s *PGStore) WithLeaderLock(ctx context.Context, key int64, fn func(context.Context) error) (bool, error) {
-	conn, err := s.pool.Acquire(ctx)
+	conn, err := s.locks.Acquire(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -3650,8 +3669,9 @@ func (s *PGStore) WithLeaderLock(ctx context.Context, key int64, fn func(context
 	return true, fn(ctx)
 }
 
-// Close releases the underlying connection pool.
+// Close releases the underlying connection pools.
 func (s *PGStore) Close() {
+	s.locks.Close()
 	s.pool.Close()
 }
 
