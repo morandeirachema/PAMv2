@@ -616,6 +616,11 @@ jobs:
         # PAMv2's Phase 28: two Alpine sshd targets with keys placed by hand,
         # scanned through their vaulted logins; nothing on them changes.
         run: ./.github/scripts/real-software/ssh-key-discovery.sh pamv2:ci
+      - name: a deleted credential that comes back, on a real OpenSSH host
+        # PAMv2's Phase 37: root's password rotated by PAMv2, its credential
+        # deleted, the KEK rotated, the credential restored and granted again,
+        # and a real ssh client signing in with it; what passes its date gone.
+        run: ./.github/scripts/real-software/deleted-credential.sh pamv2:ci
       - name: a web session to a real console in a real browser
         # PAMv2's Phase 30: Gitea over https, its CSRF-guarded login made with
         # the vaulted password, driven by the runner's Chrome through the
