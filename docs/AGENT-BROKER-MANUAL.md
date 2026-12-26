@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.6.
+> Last updated: 2026-12-26 · Reflects: PAMv2 v0.4.6.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -3705,7 +3705,8 @@ that grants offline access), nothing is connected and `oauth.login_failed` says 
 **Ending it.** `DELETE /api/credentials/<id>` revokes the refresh token at the authorization
 server (RFC 7009, where it has a revocation endpoint) and then deletes it here; the row records
 `revoked_at_server:true`, `false` or `none`, and the deletion never waits on the server.
-Deleting the target does the same for every login it holds. If the account's owner ends the
+Deleting the target does the same for every login it holds, and so do a revoked `credential_old`
+finding (§6.10) and the server's own console and API. If the account's owner ends the
 consent at the upstream instead, the next refresh fails, the agent is told the login is no
 longer valid, and `upstream.token_failed` is recorded: delete the credential and start again.
 
@@ -3945,6 +3946,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-26 | *Ending it*: an OAuth login deleted by an access review, or by the server's own console or API, ends at its authorization server too (finding GA). |
 | 2026-12-24 | §8.2: the syslog stream dials again when the receiver closed the connection between batches (finding FS). |
 | 2026-12-23 | PAMv2's Phase 36: §6.19, an agent's lineage read in one place, and a person's agents; `pam___lineage` (§9.1); option 10 on menus 2 and 16 (§4.1); the privilege class of §6.18 counts every way the server admits an agent. |
 | 2026-12-14 | v0.3.1 fixes: the door completes a TLS handshake again, and `PAM_MCP_ADDR` has the same TLS; an X.509-SVID in `PAM_CLIENT_CERT_HEADER` is taken only from the proxies `PAM_CLIENT_CERT_PROXIES` names. |

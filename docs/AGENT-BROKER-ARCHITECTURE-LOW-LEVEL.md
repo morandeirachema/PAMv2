@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-24 · Reflects: PAMv2 v0.4.6.
+> Last updated: 2026-12-26 · Reflects: PAMv2 v0.4.6.
 
 **On this page**
 
@@ -677,7 +677,7 @@ boundary is strict (`>`); orphan means the owner is no longer a user, case-insen
 source error is an error, never an empty review. `api/reviews.go` wraps it: `reviewFindings`
 splits off the certified ones (`ListCertifications`), `certifyReview` writes the row for one
 `ReviewIdle`, `revokeReview` dispatches by kind to the inventory's own paths (grant delete,
-`retireAgent`, credential delete, and for `credential_unrotated` the rotation of §2.21 under its
+`retireAgent`, `removeCredential`, and for `credential_unrotated` the rotation of §2.21 under its
 lease, whose failure answers as the rotation does and writes no `review.revoked`) and answers
 409 for the two kinds only a human can act on. `GET /api/reviews` adds `rotate_days`.
 ### 2.15 `jwtid` ✅
@@ -1508,9 +1508,12 @@ are each `broker.MarkOpened` and in the redactor. A mint failure is `errTokenMin
 `list_credentials` leaves out other people's logins (`isLoginOf`). `pinUpstream` takes `{user,
 issuer?}` on a `UserLogin` target, the issuer resolved as for a start (`upstreamClientFor`).
 
-**Ending** (`revokeLogin`, `revokeAtServer`). `deleteCredential` and `deleteTarget` call the
+**Ending** (`revokeLogin`, `revokeAtServer`). `removeCredential` (the credential's `DELETE`, a
+revoked `credential_old` finding, a person ending their own) and `deleteTarget` call the
 server's revocation endpoint before the row goes and record `revoked_at_server:true|false|none`
-(`logins_revoked:N` on a target); the deletion never waits on the answer. `SweepOAuthLogins`
+(`logins_revoked:N` and `logins_not_revoked:N` on a target); the deletion never waits on the answer.
+`pam-server`'s own deletes act on the same rows, so `Run` hands it `EndLogin` through
+`program.Options.Logins` (finding GA). `SweepOAuthLogins`
 (the minute ticker) deletes login rows `loginSweepGrace` (two minutes) past their expiry and the
 credentials they never connected (`oauth.login_expired` under `system`); the grace is twice
 `loginCompletionBudget`, the callback's own bound after the spend, so a consent given in the
@@ -3211,6 +3214,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-26 | §2.14, §2.32: `Server.EndLogin` and `program.Options.Logins`; a revoked `credential_old` finding goes through `removeCredential`; `logins_not_revoked:` (finding GA). |
 | 2026-12-24 | `NewSyslog`: a connection the receiver closed between batches is dialled again before the batch is written (`auditfwd.TestABatchAfterTheReceiverClosedArrives`, finding FS). |
 | 2026-12-24 | The plaintexts a call opens are noted by `vault.Decrypt` (`vault.Opened`), so the server's `ssh_exec` and `winrm_exec` are scrubbed by exact value too (finding FQ); in `pam-server` the Windows checks of `winrm_exec` are the server's `guardWinRM` (FR). Invariant 13. |
 | 2026-12-23 | Phase 36: §2.47, `api/lineage.go` (`GET /api/agents/{id}/lineage`, `GET /api/users/{id}/agents`, `pam___lineage`, `agent.lineage_read`); `ServerDoor.Reach`, which the privilege class of §2.38 reads too; `AuditStore.FindAudit` in every store; `RotatedAt` of a shared account's attachment. No migration. |

@@ -832,6 +832,23 @@ was in a release; a deployment that ran `main` in between should read this.
 - **Identity reconciliation** (`POST /api/identity/reconcile`) also revokes a directory sign-in
   that still asserts a group the person has left (`reason:directory-groups-changed`).
 
+## After v0.4.6: OAuth logins that were deleted and not ended
+
+**Only if the agent broker holds OAuth logins** (credentials of kind `oauth_login`). Until v0.4.6,
+one deleted by a revoke in the agents' access review, or by the server's own console or API, was not
+ended at its authorization server (finding GA). The new version cannot end those: the token went
+with the row.
+
+1. **Find them** in the audit trail: each `oauth.login_completed` row names a `target:` and a
+   `cred:`. The ones to look at are those whose credential no longer exists and has no
+   `credential.delete` row with `revoked_at_server:true`. A `target.delete` row with
+   `logins_revoked:` accounts for that many of its target's.
+2. **End the consent at the provider**, in the account's list of connected applications.
+
+- **Whatever parses `credential.delete` or `target.delete`** from the server should expect words
+  after the id: `kind:oauth_login revoked_at_server:`, `logins_revoked:`, `logins_not_revoked:`.
+- No migration and no new setting.
+
 ## After v0.4.5: targets that may have opened by themselves
 
 **Do this if `PAM_REQUIRE_TARGET_GRANT` is not `true`.** Until v0.4.5, a target whose last grant
