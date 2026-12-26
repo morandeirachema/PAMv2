@@ -43,7 +43,7 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 37 of 37 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+- **Status.** Phase 37 of 38 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI, one name, one vault, one database, one identity, one agent broker, one audit trail, one
   program, one package for each job, one name per person, a review of the merged whole, keys that
   say what they are, sign-in depth, one view of risk, what the audits left open, closed, and the
@@ -57,7 +57,8 @@ target and never the requester, and every action leaves a record the requester c
   shells in Kubernetes pods, evidence on write-once storage, directory groups held just in time,
   MySQL accounts made per session (and MariaDB), a standing key removed on a finding, with a
   second administrator's approval, an agent's lineage, read in one place, and a deleted
-  credential that can come back. The
+  credential that can come back. Phase 38 is planned: a password changed at the hour its owner
+  chose. The
   latest release is v0.4.7, signed and attested ([changelog](CHANGELOG.md)): what is
   deleted can be kept and restored, and background jobs no longer stop the server.
   `pam-server` is the one binary, and it runs the agent broker in its process when
@@ -322,6 +323,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 35 | **A standing key removed on a finding.** An approved removal of one key the scan found | ✅ |
 | 36 | **An agent's lineage, read in one place.** Who an agent is, who answers for it, for whom it acted, what it may reach and what it did | ✅ |
 | 37 | **A deleted credential that can come back.** What is deleted is kept sealed for a time, out of reach of every door, and restored without its old access | ✅ |
+| 38 | **A password changed at the hour its owner chose.** A schedule in a named time zone, kept inside its window or left for the next date | Planned |
 
 The full plan, and what each predecessor left open, is in **[ROADMAP.md](ROADMAP.md)**.
 

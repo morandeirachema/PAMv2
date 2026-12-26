@@ -971,11 +971,11 @@ encrypted connections, need accounts and systems PAMv2 does not run
 are that product's own. BeyondTrust is also retiring its on-premises multi-tenant feature,
 which stays a scope decision here.
 
-Each row below was checked against the code. One is planned.
+Each row below was checked against the code. One is shipped and one is planned.
 
 | Gap | BeyondTrust | PAMv2 today |
 |---|---|---|
-| **A rotation at the hour its owner chose** | Password Safe 26.4: each account's password changes daily, weekly or monthly (the second Tuesday, or the same date), with a time, a start date and a time zone | One age for every password (`PAM_ROTATE_MAX_AGE_HOURS`), looked at every `PAM_ROTATE_INTERVAL_MIN`. No account or target has a schedule of its own, so a password can change in the middle of its working day |
+| **A rotation at the hour its owner chose** (planned as PAMv2's [Phase 38](../ROADMAP.md#phase-38--a-password-changed-at-the-hour-its-owner-chose)) | Password Safe 26.4: each account's password changes daily, weekly or monthly (the second Tuesday, or the same date), with a time, a start date and a time zone | One age for every password (`PAM_ROTATE_MAX_AGE_HOURS`), looked at every `PAM_ROTATE_INTERVAL_MIN`. No account or target has a schedule of its own, so a password can change in the middle of its working day |
 | ~~**A deleted credential that can come back**~~ **✅ shipped** (PAMv2's [Phase 37](../ROADMAP.md#phase-37--a-deleted-credential-that-can-come-back)) | Password Safe 26.4: deleted secrets, folders and safes are kept for 30 days, restored or purged by hand, on by default | `PAM_DELETED_KEEP_DAYS` (off by default, at most 365) keeps a deleted target, credential or shared account sealed until its date, out of every door's reach; it is restored without its grants, and removed early only by two administrators. Users, safes and grants are not kept |
 | **Reading what a session said, apart from knowing it happened** | Pathfinder 26.12.1: only a session auditor or a product administrator reads prompts, replies and transcripts; everyone else sees the same events with the text removed | `read_audit` opens both: the trail, every recording, and an agent's arguments and results. Auditors and approvers hold it, and no custom profile can give one without the other |
 | **An endpoint agent enrolled by a code that expires** | Password Safe 26.4: a Resource Broker installs with a code good for 15 minutes or 25 requests, revoked when the installation ends | `POST /api/endpoint-agents` answers with the key `pam-agent` uses from then on: whoever installs it handles the lasting key, which has no expiry and changes only by revoking the agent and making another |
@@ -1009,7 +1009,8 @@ with Object Lock, Phase 33 directory groups held just in time, Phase 34 MySQL an
 MariaDB accounts made per session, and Phase 35 removes a standing key a scan found (Tier 4),
 with a second administrator's approval. Phase 36 reads an agent's
 lineage in one place (Tier 17's one row), and Phase 37 keeps a deleted credential so
-that it can come back (Tier 18). The other six rows of Tier 18 are not planned yet.
+that it can come back (Tier 18). A rotation at a chosen hour is planned as
+Phase 38, and the other five rows of Tier 18 are not planned yet.
 Multi-tenancy stays a
 scope decision. A workload sign-in has not been exercised against a real Entra ID tenant
 ([open items](../ROADMAP.md#open-items-carried-over)). Anything needing external infrastructure or a paid account is

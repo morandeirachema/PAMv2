@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–37 are shipped.**
+**Phases 0–37 are shipped. Phase 38 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -2121,10 +2121,10 @@ screens and joins them by hand.
 
 ## After Phase 36
 
-Every planned phase has shipped, and v0.4.7 is the latest release. Tier 18 of the comparison
+v0.4.7 is the latest release. Tier 18 of the comparison
 ([docs/SERVER.md](docs/SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24))
 left seven rows. Phase 37 took the one where a single mistake loses something for good; the
-other six stay unplanned.
+other six were left unplanned.
 
 The four rules of [After Phase 22](#after-phase-22) hold: every door, people and agents; off
 unless set; proven on the real thing, in CI.
@@ -2205,6 +2205,79 @@ Held by `TestADeletedCredentialComesBack`, `TestADeletedCredentialIsGoneForGoodB
 `TestEveryDeletionSaysWhetherItIsKept` (both programs' API), `TestWhatIsDeletedHereComesBackThere`
 (the agent broker), `TestRotateVaultKEKCoversWhatWasDeleted`, the store contract over both stores,
 `TestWhatIsDeletedMovesWholeOrNotAtAll` (`pgstore`), and `deleted-credential.sh` (`real-software`).
+
+## After Phase 37
+
+Phase 38 takes a second row of Tier 18: the hour at which a password changes, which today nobody
+can choose. The other five stay unplanned. The four rules of [After Phase 22](#after-phase-22)
+hold: every door, people and agents; off unless set; proven on the real thing, in CI.
+
+## Phase 38 — A password changed at the hour its owner chose ⬜
+
+From Tier 18 (Password Safe 26.4 changes each account's password daily, weekly or monthly, at a
+time and in a time zone). Here one age holds for every password (`PAM_ROTATE_MAX_AGE_HOURS`), and
+the worker that applies it starts counting when the server does. So a password changes whenever a
+pass finds it old, in the middle of a working day or of a nightly batch, and its owner can neither
+choose the hour nor know it beforehand.
+
+- **First, what the worker gets wrong today.** Three defects, reproduced on 2026-12-26 while this
+  was planned. A schedule would make each happen at a fixed hour, so they are fixed before it, each
+  with a test that fails without the fix:
+  - It changes a password somebody has checked out, and leaves them with a dead one. A credential
+    group already refuses that.
+  - It changes a shared account's password once for each target that holds it, in one pass, and
+    reports the targets it has not reached yet as `out_of_sync`. Kept versions are used up the
+    same way.
+  - It changes a credential group's password once for each member.
+- **What a schedule says**: the days, an hour, a time zone, and how late it may still run.
+  `daily 03:00 Europe/Madrid`, `Mon,Thu 03:00 Europe/Madrid`, `monthly 15 03:00 Europe/Madrid`,
+  `monthly 2nd-Tue 03:00 Europe/Madrid for 4h`, with a first date if wanted. The zone must be
+  named. Setting one answers with its next five dates, so that a mistake is seen before it acts.
+- **The calendar's odd days are decided here.** An hour that the clock skips runs at the first
+  minute after it; one that comes twice runs once; the 31st is the last day of a shorter month.
+- **One secret, one schedule.** It is set on a credential, a shared account or a credential group,
+  or on a target for those of its credentials that have none. A group's member and a shared
+  account's attachment cannot have their own: the answer names the group or the account.
+- **The hour is kept or the change waits for the next one.** A schedule has a window, two hours
+  unless it says otherwise. A server that was off, or a host that did not answer, is tried again
+  inside the window and never after it: a change at noon is what the owner asked to avoid. What was
+  missed is on record, an alert and a finding in the hygiene report.
+- **A checkout is waited for** inside the window. If it outlasts the window, the change is missed
+  with that reason, and the check-in changes the password anyway, as it does today. An open session
+  is not cut: it signed in before the change.
+- **The age is still the limit.** A schedule that would let a password grow older than
+  `PAM_ROTATE_MAX_AGE_HOURS` is refused when it is set. If the setting is lowered later, the
+  schedule is a finding and the age applies again. A password with a schedule that keeps the limit
+  changes at its hour and at no other.
+- **Never twice for one date.** One replica acts, and each date is claimed in the database before
+  the host is touched. After a crash half way the change is not repeated: the record shows one that
+  began and did not end. A password that was changed and could not be vaulted is never tried again
+  by itself.
+- **Many at the same hour** are spread over their windows: a few at once, and never two on one
+  target.
+- **Who.** Setting, changing or removing a schedule asks for what a rotation by hand asks, at every
+  target it will change: `manage_credentials`, the grants, the approval where one is required. What
+  a rotation refuses (a kind of secret or a protocol PAMv2 cannot change) is refused when the
+  schedule is set. It then runs as the system, and the record says who set it.
+- **It is seen.** The next date is on *Work with Credentials*, *Shared Accounts* and *Credential
+  Groups*; the schedule is a column of the inventory's CSV, in both directions. A rotation's row and
+  its notice (Phase 26) say it was scheduled. A deleted credential that comes back (Phase 37) has
+  its schedule, counted from that day.
+- **For agents**: none. No agent sets or reads a schedule. The agent broker's
+  `PAM_ROTATE_AFTER_DAYS` changes nothing by itself: it makes an old password a finding. One with a
+  schedule is that finding only when it missed its date.
+- **Off unless set**: a credential with no schedule is treated as today, and there is no new
+  setting. Schedules run whether or not `PAM_ROTATE_INTERVAL_MIN` is on.
+- **What it does not do**: cron expressions, holidays, an approval at each change, or a schedule for
+  tokens, certificates and the vault's own key.
+- **Proven on real software**: in CI's `real-software` job, a real OpenSSH host whose password
+  changes at the minute its schedule names, in a zone that is not UTC: the old password is refused,
+  and a session through the gateway opens. A second date finds the credential checked out, and the
+  password still works for its holder until the check-in. The server is off during a third, and
+  started after the window it changes nothing and says so. In the `pgstore` job, two servers on one
+  database make one change.
+- **Done when** a password changes inside its window or not at all, once for each date and each
+  secret, never under somebody who has it checked out, and what was missed is on record.
 
 ---
 
@@ -2354,6 +2427,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-26 | Phase 37 planned: a deleted credential that can come back (Tier 18 of the comparison, Password Safe 26.4). |
 | 2026-12-26 | Phase 37 shipped: a deleted credential that can come back. Every planned phase has shipped. |
 | 2026-12-26 | **Release v0.4.7**: Phase 37, and the fixes of findings GA and GB. |
+| 2026-12-26 | Phase 38 planned: a password changed at the hour its owner chose (Tier 18 of the comparison, Password Safe 26.4). |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

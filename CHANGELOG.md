@@ -12,6 +12,14 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Planned: Phase 38 (2026-12-26)
+
+`ROADMAP.md` plans a password changed at the hour its owner chose: a schedule in a named time zone,
+kept inside its window or left for the next date. It begins with three defects of today's age
+rotation, which can change a password somebody has checked out, and changes a shared one several
+times in one pass. From Tier 18 of the comparison (Password Safe 26.4), to be proven in CI on a
+real OpenSSH host.
+
 ## [0.4.7] - 2026-12-26
 
 PAMv2's thirteenth release: Phase 37, a deleted credential that can come back, and a server that no
