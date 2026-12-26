@@ -24,11 +24,31 @@ kept as it was written:
 - **Logins deleted before stay as they are**: [UPGRADING.md](deploy/UPGRADING.md) says how to find
   them.
 
-### Planned: Phase 37 (2026-12-26)
+### Phase 37: a deleted credential that can come back (2026-12-26)
 
-`ROADMAP.md` plans a deleted credential that can come back: what is deleted is kept sealed for a
-time, where no door finds it, and is restored without the access it gave. From Tier 18 of the
-comparison (Password Safe 26.4), off unless set, to be proven in CI on a real OpenSSH host.
+From Tier 18 of the comparison (Password Safe 26.4). If PAMv2 rotated a password, nobody else ever
+knew it, and deleting its credential locked everybody out of the machine.
+
+- **Off unless set.** With `PAM_DELETED_KEEP_DAYS` (1 to 365), a target, credential or shared
+  account an administrator deletes is kept, sealed, until a date fixed when it was deleted. At 0,
+  the default, a deletion is final, as before.
+- **Out of reach meanwhile.** What is deleted leaves its table for one of its own, so no session,
+  reveal, checkout, rotation, application or agent's tool can find it. `-rotate-kek` re-wraps it.
+- **It comes back without its access.** `POST /api/deleted/{id}/restore` brings back the secret
+  under the ids it had, with its versions, dependents and double lock. Its grants stay gone and the
+  answer lists them; a restored target requires a grant.
+- **Shown as unchecked** until a rotation or a reconciliation says the restored secret works.
+- **Removing one early takes two administrators**, never the bootstrap or emergency key as the
+  second. Past its date it is removed on record, envelopes included.
+- **Never kept**: a create that was rolled back, and an OAuth login, which ends at its
+  authorization server.
+- **Console**: menu 54, *Work with Deleted Items*. The agent broker's own deletes are kept too. No
+  agent deletes, restores or reads the list.
+- **Trail**: `deleted.restoring`, `.restored`, `.restore_failed`, `.removal_requested`,
+  `.removal_refused`, `.removal_approved`, `.removal_failed`, `.removed` and `.expired`; the rows of
+  a kept deletion add `deleted:<id> keep_until:<date>`. Migration 0108.
+- **Proven in CI on a real OpenSSH host** whose password only PAMv2 knew, across a KEK rotation
+  (`deleted-credential.sh`).
 
 ## [0.4.6] - 2026-12-25
 

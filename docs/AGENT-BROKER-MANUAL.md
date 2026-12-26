@@ -3946,6 +3946,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-26 | PAMv2's Phase 37: with `PAM_DELETED_KEEP_DAYS`, a target or credential deleted here (§6.2) is kept and restored on the server's console, menu 54. |
 | 2026-12-26 | *Ending it*: an OAuth login deleted by an access review, or by the server's own console or API, ends at its authorization server too (finding GA). |
 | 2026-12-24 | §8.2: the syslog stream dials again when the receiver closed the connection between batches (finding FS). |
 | 2026-12-23 | PAMv2's Phase 36: §6.19, an agent's lineage read in one place, and a person's agents; `pam___lineage` (§9.1); option 10 on menus 2 and 16 (§4.1); the privilege class of §6.18 counts every way the server admits an agent. |

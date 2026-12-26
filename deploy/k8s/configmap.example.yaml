@@ -171,6 +171,7 @@ data:
   # PAM_ROTATE_MAX_AGE_HOURS: "0"        # 0 = report only, never auto-rotate
   # PAM_ROTATE_AFTER_SESSION: "false"
   # PAM_SECRET_VERSIONS: "0"            # keep the last N replaced secrets for a restore (0 = off, max 20)
+  # PAM_DELETED_KEEP_DAYS: "0"          # keep what is deleted, sealed, this many days for a restore (0 = final, max 365)
   # PAM_ROTATE_PREVALIDATE: "false"      # check every dependent before a rotation; one not ready refuses it
   # PAM_REVEAL_DISABLED: "false"         # make reveal break-glass-only
 
