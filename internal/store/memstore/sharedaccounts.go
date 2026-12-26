@@ -16,8 +16,9 @@ func (m *Memstore) withAccountLocked(c store.Credential) store.Credential {
 	if c.SharedAccountID != nil {
 		id := *c.SharedAccountID
 		c.SharedAccountID = &id
-		c.SecretEnc = m.sharedAccounts[id].SecretEnc
+		c.SecretEnc, c.RestoredAt = m.sharedAccounts[id].SecretEnc, m.sharedAccounts[id].RestoredAt
 	}
+	c.RestoredAt = cloneTimePtr(c.RestoredAt)
 	return c
 }
 
@@ -97,7 +98,7 @@ func (m *Memstore) ListSharedAccounts(_ context.Context) ([]store.SharedAccount,
 }
 
 // DeleteSharedAccount removes an account no target holds.
-func (m *Memstore) DeleteSharedAccount(_ context.Context, id int64) error {
+func (m *Memstore) DeleteSharedAccount(ctx context.Context, id int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.sharedAccounts[id]; !ok {
@@ -105,6 +106,9 @@ func (m *Memstore) DeleteSharedAccount(_ context.Context, id int64) error {
 	}
 	if m.attachedLocked(id) > 0 {
 		return store.ErrConflict
+	}
+	if k := store.KeepOf(ctx); k != nil {
+		m.keepSharedAccountLocked(k, id)
 	}
 	delete(m.sharedAccounts, id)
 	return nil

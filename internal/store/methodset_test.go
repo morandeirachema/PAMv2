@@ -147,9 +147,11 @@ import (
 // Phase 35 added SSHKeyRemovalStore (5): a request to remove one of those
 // keys, its second person's decision, and what the removal did. Finding FZ
 // added SetTargetRequireGrant (TargetStore): the only way to open a target the
-// store kept closed.
+// store kept closed. Phase 37 added DeletedStore (10): what was deleted and is
+// kept, its restore, the two ways it is removed for good, and its envelopes
+// for a KEK rotation.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 336
+	const want = 346
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

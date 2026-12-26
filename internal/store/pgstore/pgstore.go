@@ -245,8 +245,25 @@ func keepClosed(ctx context.Context, tx pgx.Tx, ids []int64) error {
 }
 
 // DeleteTarget removes a target by ID (cascading via FK constraints); ErrNotFound if absent.
+// With store.KeepDeleted, what it takes away is kept (PAMv2's Phase 37).
 func (s *PGStore) DeleteTarget(ctx context.Context, id int64) error {
-	return execExpectingRow(ctx, s.pool, `DELETE FROM targets WHERE id = $1`, id)
+	k := store.KeepOf(ctx)
+	if k == nil {
+		return execExpectingRow(ctx, s.pool, `DELETE FROM targets WHERE id = $1`, id)
+	}
+	var it *store.DeletedItem
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		if it, err = keepTarget(ctx, tx, k, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM targets WHERE id = $1`, id)
+		return err
+	})
+	if err == nil {
+		k.Item = it
+	}
+	return err
 }
 
 // CreateCredential inserts a credential, populating its ID and CreatedAt;
@@ -875,19 +892,25 @@ func (s *PGStore) GetSafe(ctx context.Context, id int64) (*store.Safe, error) {
 // DeleteSafe removes a safe by ID (members cascade; targets are unassigned).
 // The targets in it stay closed: the safe is what kept them so.
 func (s *PGStore) DeleteSafe(ctx context.Context, id int64) error {
-	return s.deleteKeepingClosed(ctx, "safes", id, `SELECT id FROM targets WHERE safe_id = $1`)
+	return s.deleteKeepingClosed(ctx, "safes", id, `SELECT id FROM targets WHERE safe_id = $1`, nil)
 }
 
 // deleteKeepingClosed deletes the row id of table and leaves the targets that
 // closing names requiring a grant, in one transaction. The row is locked
 // first, so that nothing new can refer to it between the two: a target placed
 // in the safe, or a grant scoped to the credential, waits and then fails.
-func (s *PGStore) deleteKeepingClosed(ctx context.Context, table string, id int64, closing string) error {
+// first, if any, runs before that, in the same transaction.
+func (s *PGStore) deleteKeepingClosed(ctx context.Context, table string, id int64, closing string, first func(tx pgx.Tx) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if first != nil {
+		if err := first(tx); err != nil {
+			return err
+		}
+	}
 	var one int
 	err = tx.QueryRow(ctx, `SELECT 1 FROM `+table+` WHERE id = $1 FOR UPDATE`, id).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1162,10 +1185,24 @@ func scanSafe(row pgx.CollectableRow) (store.Safe, error) {
 
 // DeleteCredential removes a credential by ID; ErrNotFound if absent.
 // The grants scoped to it go with it (ON DELETE CASCADE), and the target they
-// closed stays closed.
+// closed stays closed. With store.KeepDeleted, what it takes away is kept
+// (PAMv2's Phase 37).
 func (s *PGStore) DeleteCredential(ctx context.Context, id int64) error {
-	return s.deleteKeepingClosed(ctx, "credentials", id,
-		`SELECT DISTINCT target_id FROM target_grants WHERE credential_id = $1 AND `+gatingGrant)
+	k := store.KeepOf(ctx)
+	var it *store.DeletedItem
+	var keep func(tx pgx.Tx) error
+	if k != nil {
+		keep = func(tx pgx.Tx) (err error) {
+			it, err = keepCredential(ctx, tx, k, id)
+			return err
+		}
+	}
+	err := s.deleteKeepingClosed(ctx, "credentials", id,
+		`SELECT DISTINCT target_id FROM target_grants WHERE credential_id = $1 AND `+gatingGrant, keep)
+	if err == nil && k != nil {
+		k.Item = it
+	}
+	return err
 }
 
 // accessRequestCols is the one column list every access-request read uses, so
@@ -3652,7 +3689,7 @@ func scanCredential(row pgx.CollectableRow) (store.Credential, error) {
 	err := row.Scan(&c.ID, &c.TargetID, &c.Username, &c.SecretType, &c.SecretEnc, &c.Provisioner,
 		&c.DoubleLockHolder, &c.DoubleLockVerifier, &c.DoubleLockEnc, &c.CreatedAt, &c.RotatedAt,
 		&c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.RevokeURL, &c.Resource,
-		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth, &c.SharedAccountID)
+		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth, &c.SharedAccountID, &c.RestoredAt)
 	return c, err
 }
 
@@ -3667,11 +3704,15 @@ const credentialAgentCols = `header_name, token_url, client_id, scope, public_ke
 const credentialCols = `id, target_id, username, secret_type,
 	COALESCE((SELECT a.secret_enc FROM shared_accounts a WHERE a.id = credentials.shared_account_id), secret_enc),
 	is_provisioner, double_lock_holder, double_lock_verifier, double_lock_enc, created_at, rotated_at,
-	` + credentialAgentCols + `, shared_account_id`
+	` + credentialAgentCols + `, shared_account_id, ` + credentialRestoredAt
+
+// credentialRestoredAt is an attachment's account's, as its secret is.
+const credentialRestoredAt = `CASE WHEN shared_account_id IS NULL THEN restored_at
+	ELSE (SELECT a.restored_at FROM shared_accounts a WHERE a.id = credentials.shared_account_id) END`
 
 // credentialMetaCols is the column list scanCredentialMeta reads, in its order.
 const credentialMetaCols = `id, target_id, username, secret_type, is_provisioner, double_lock_holder, created_at, rotated_at,
-	` + credentialAgentCols + `, shared_account_id`
+	` + credentialAgentCols + `, shared_account_id, ` + credentialRestoredAt
 
 // scanCredentialMeta mirrors scanCredential for ListCredentials' narrower
 // column list (Phase 145) — SecretEnc, DoubleLockVerifier and DoubleLockEnc
@@ -3682,7 +3723,7 @@ func scanCredentialMeta(row pgx.CollectableRow) (store.Credential, error) {
 	err := row.Scan(&c.ID, &c.TargetID, &c.Username, &c.SecretType, &c.Provisioner,
 		&c.DoubleLockHolder, &c.CreatedAt, &c.RotatedAt,
 		&c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.RevokeURL, &c.Resource,
-		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth, &c.SharedAccountID)
+		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth, &c.SharedAccountID, &c.RestoredAt)
 	return c, err
 }
 

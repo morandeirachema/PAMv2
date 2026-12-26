@@ -530,6 +530,7 @@ erDiagram
     string DoubleLockHolder
     time_Time CreatedAt
     ptr_time_Time RotatedAt
+    ptr_time_Time RestoredAt
     string HeaderName
     string TokenURL
     string ClientID
@@ -785,6 +786,7 @@ erDiagram
     ptr_int64 HomeTargetID
     time_Time CreatedAt
     ptr_time_Time RotatedAt
+    ptr_time_Time RestoredAt
     int Attached
   }
   SubjectGrant {

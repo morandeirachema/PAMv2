@@ -75,7 +75,7 @@ func (m *Memstore) SwapCredentialSecret(ctx context.Context, id int64, oldEnc, n
 			return store.ErrConflict
 		}
 		at = at.UTC()
-		a.SecretEnc, a.RotatedAt = newEnc, &at
+		a.SecretEnc, a.RotatedAt, a.RestoredAt = newEnc, &at, nil
 		m.sharedAccounts[a.ID] = a
 		m.noteRotationLocked(ctx, c, at)
 		return nil
@@ -87,7 +87,7 @@ func (m *Memstore) SwapCredentialSecret(ctx context.Context, id int64, oldEnc, n
 		return store.ErrConflict
 	}
 	at = at.UTC()
-	c.SecretEnc, c.RotatedAt = newEnc, &at
+	c.SecretEnc, c.RotatedAt, c.RestoredAt = newEnc, &at, nil
 	c.DoubleLockHolder, c.DoubleLockVerifier, c.DoubleLockEnc = "", "", ""
 	m.creds[id] = c
 	m.noteRotationLocked(ctx, c, at)
