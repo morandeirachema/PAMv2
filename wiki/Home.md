@@ -83,8 +83,8 @@ Phase 37 keeps what is deleted, sealed, so that it can come back. The
 
 | | Version | Published image |
 |---|---|---|
-| PAMv2, `pam-server` | v0.4.6 | `ghcr.io/morandeirachema/pamv2:0.4.6`, signed and attested |
-| PAMv2, `pam-server`, its FIPS build | v0.4.6 | `ghcr.io/morandeirachema/pamv2:0.4.6-fips`, signed and attested |
+| PAMv2, `pam-server` | v0.4.7 | `ghcr.io/morandeirachema/pamv2:0.4.7`, signed and attested |
+| PAMv2, `pam-server`, its FIPS build | v0.4.7 | `ghcr.io/morandeirachema/pamv2:0.4.7-fips`, signed and attested |
 | The agent broker, `pam-broker` (in `pam-server` since Phase 7) | v0.1.0, the last of its own | `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested |
 
 ## About this wiki

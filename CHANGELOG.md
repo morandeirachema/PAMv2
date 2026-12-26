@@ -12,6 +12,27 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-26
+
+PAMv2's thirteenth release: Phase 37, a deleted credential that can come back, and a server that no
+longer stops answering when background jobs coincide. **Upgrade if a replica runs on four cores or
+fewer** with an evidence bucket, checkpoints, retention or rotation notices on: from v0.1.0 to
+v0.4.6 enough of these at once stopped the server until a restart (finding GB, availability only).
+It also ends a deleted OAuth login at its authorization server, whoever deletes it (GA). No finding
+of [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is open. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.4.7`, `pam-server` with the agent broker in it | `sha256:80641f2cf36c4d459ee679ffdd1e03b0252fc31a5620d62e3243a355eb6732b4` |
+| `ghcr.io/morandeirachema/pamv2:0.4.7-fips`, the same, its FIPS build ([docs/FIPS.md](docs/FIPS.md)) | `sha256:08d5f291dc86123035d96ac88fa6b0d60c156044d4e5859ec4693cffad730dba` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.4.7) carries the
+`pam-server`, `pam-server-fips` and `pam-agent` binaries, the images' SBOMs, `SHA256SUMS`, and
+the commands that verify the images' signatures. A deployment of v0.4.6 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, in its three sections *After v0.4.6*: migration
+0108, applied at the start, one new setting, off by default, and room for a few more database
+connections.
+
 ### Fixed: background jobs no longer wait for each other's database connections (2026-12-26)
 
 - **The server could stop answering** until it was restarted (finding GB, medium, availability

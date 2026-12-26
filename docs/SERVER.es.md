@@ -15,7 +15,7 @@
 > aparte (ver la política en el [centro de documentación](README.md)).
 
 [![CI](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.4.6-2c6d5c.svg)](../CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.4.7-2c6d5c.svg)](../CHANGELOG.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-endurecida-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -692,7 +692,7 @@ docker compose up --build
 > PostgreSQL. Usa **`-k`**, no `-f`: `-f` sobre el directorio arrastra
 > `secret.example.yaml`, que declara `pam-secrets` con valores `CHANGE_ME` y
 > sobrescribiría el secreto que acabas de crear. (Los manifiestos fijan
-> `ghcr.io/morandeirachema/pamv2:0.4.6`, la última versión de PAMv2. Un despliegue hecho
+> `ghcr.io/morandeirachema/pamv2:0.4.7`, la última versión de PAMv2. Un despliegue hecho
 > con los nombres de PAMv2 se traslada como explica [deploy/UPGRADING.md](../deploy/UPGRADING.md).)
 
 ```bash
@@ -770,9 +770,9 @@ v0.1.0 publicó además la imagen propia del bróker, `ghcr.io/morandeirachema/p
 la última que lo hace.
 
 ```bash
-TAG=v0.4.6
+TAG=v0.4.7
 IMAGE=ghcr.io/morandeirachema/pamv2
-DIGEST=sha256:6c65eea54e51b897c00988e3250aa465960ac7d35c47bd04e1cd0a00ccfb928a   # de CHANGELOG.md o de las notas de la release
+DIGEST=sha256:80641f2cf36c4d459ee679ffdd1e03b0252fc31a5620d62e3243a355eb6732b4   # de CHANGELOG.md o de las notas de la release
 # (Si tu ~/.docker/config.json nombra un credential helper que no tienes, estas
 #  descargas de solo lectura fallan antes de empezar: DOCKER_CONFIG=$(mktemp -d).)
 
@@ -799,11 +799,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 Y para confirmar qué estás ejecutando realmente:
 
 ```bash
-kubectl -n pamv2 exec deploy/pam-server -- /pam-server -version   # → pam-server 0.4.6 (<sha completo del commit>)
+kubectl -n pamv2 exec deploy/pam-server -- /pam-server -version   # → pam-server 0.4.7 (<sha completo del commit>)
 curl -s http://pam-server.pamv2:8080/metrics | grep pam_build_info      # lo mismo, para monitorización
 ```
 
-Todos los manifiestos fijan la etiqueta `0.4.6`. Una etiqueta se puede volver a publicar y un
+Todos los manifiestos fijan la etiqueta `0.4.7`. Una etiqueta se puede volver a publicar y un
 digest no, así que en producción fija el digest: `image.digest` en el chart de Helm, o
 `ghcr.io/morandeirachema/pamv2@sha256:…` en un manifiesto. Los digests de cada release están en
 [CHANGELOG.md](../CHANGELOG.md) y al principio de sus notas. Las imágenes del predecesor,

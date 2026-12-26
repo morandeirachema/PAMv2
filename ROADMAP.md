@@ -2121,7 +2121,7 @@ screens and joins them by hand.
 
 ## After Phase 36
 
-Every planned phase has shipped, and v0.4.6 is the latest release. Tier 18 of the comparison
+Every planned phase has shipped, and v0.4.7 is the latest release. Tier 18 of the comparison
 ([docs/SERVER.md](docs/SERVER.md#tier-18--password-safe-264-and-beyondtrusts-december-updates-2026-12-24))
 left seven rows. Phase 37 took the one where a single mistake loses something for good; the
 other six stay unplanned.
@@ -2353,6 +2353,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 | 2026-12-25 | **Release v0.4.6**: the fixes of findings FY and FZ. |
 | 2026-12-26 | Phase 37 planned: a deleted credential that can come back (Tier 18 of the comparison, Password Safe 26.4). |
 | 2026-12-26 | Phase 37 shipped: a deleted credential that can come back. Every planned phase has shipped. |
+| 2026-12-26 | **Release v0.4.7**: Phase 37, and the fixes of findings GA and GB. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 

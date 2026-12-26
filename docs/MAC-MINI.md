@@ -10,7 +10,7 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-12-16).** The agent broker ships with PAMv2, release v0.4.6. CI runs every live
+**State (2026-12-16).** The agent broker ships with PAMv2, release v0.4.7. CI runs every live
 suite on every push, PostgreSQL and SQL Server included, and since PAMv2's Phase 15 the runs this
 file used to hold too: the upgrade from v0.1.1, the databases of before, a real
 OpenSSH client, per-call tokens on a real cluster (CI's `real-software` job) and
