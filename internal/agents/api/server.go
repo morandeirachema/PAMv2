@@ -100,6 +100,10 @@ type Options struct {
 	// AgentKeyMaxDays is the ceiling on an agent key's life
 	// (PAM_AGENT_KEY_MAX_DAYS, PAMv2's Phase 11); 0 sets none.
 	AgentKeyMaxDays int
+	// DeletedKeepDays is how long a target or credential deleted here is kept
+	// by the server's store, where it is restored (PAMv2's Phase 37); 0, the
+	// default, makes a deletion final.
+	DeletedKeepDays int
 	// RiskEngine is the one risk engine (PAMv2's Phase 13): pam-server's
 	// analytics, configured as the server's; nil is its defaults.
 	RiskEngine *analytics.Engine

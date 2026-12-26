@@ -940,7 +940,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 294 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 299 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -1021,6 +1021,11 @@ The 294 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/credentials/{id}/totp` | CapRevealSecret |
 | GET | `/api/credentials/{id}/versions` | CapManageCredentials |
 | POST | `/api/credentials/{id}/versions/{vid}/restore` | CapManageCredentials |
+| GET | `/api/deleted` | CapReadInventory |
+| POST | `/api/deleted/{id}/removal` | CapReadInventory |
+| POST | `/api/deleted/{id}/removal/approve` | CapReadInventory |
+| POST | `/api/deleted/{id}/removal/refuse` | CapReadInventory |
+| POST | `/api/deleted/{id}/restore` | CapReadInventory |
 | GET | `/api/directory-groups` | CapReadInventory |
 | GET | `/api/directory-groups/memberships` | CapReadAudit |
 | POST | `/api/directory-groups/reconcile` | CapManageUsers |

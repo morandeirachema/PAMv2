@@ -20,6 +20,7 @@ var deliberatelyNotFindings = map[string]string{
 	// withdrew, a key removal: an administrative decision, after which nothing
 	// ran. The request and any removal that did run are in the trail too.
 	"ssh_key.removal_refused": "a four-eyes decision not to remove a key; nothing ran",
+	"deleted.removal_refused": "a four-eyes decision to keep a deleted item until its date; nothing was removed",
 }
 
 // refusalShaped matches the naming PAMv1 uses when something was refused,

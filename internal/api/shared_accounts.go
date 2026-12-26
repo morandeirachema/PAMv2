@@ -108,7 +108,8 @@ func (s *Server) deleteSharedAccount(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	if err := s.store.DeleteSharedAccount(r.Context(), id); err != nil {
+	ctx, kept := s.keepDeleted(r.Context())
+	if err := s.store.DeleteSharedAccount(ctx, id); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, http.StatusConflict, "the account is attached to a target; delete its credentials there first")
 			return
@@ -116,7 +117,7 @@ func (s *Server) deleteSharedAccount(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "shared_account.delete", fmt.Sprintf("shared_account:%d name:%s", a.ID, a.Name))
+	s.audit(r.Context(), "shared_account.delete", fmt.Sprintf("shared_account:%d name:%s", a.ID, a.Name)+keptDetail(kept))
 	w.WriteHeader(http.StatusNoContent)
 }
 

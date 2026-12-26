@@ -419,6 +419,10 @@ type Options struct {
 	// MFARescueFourEyes has a second administrator approve a rescue code
 	// before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's Phase 12).
 	MFARescueFourEyes bool
+	// DeletedKeepDays (PAM_DELETED_KEEP_DAYS, PAMv2's Phase 37) is how long a
+	// deleted target, credential or shared account can come back; 0, the
+	// default, makes a deletion final.
+	DeletedKeepDays int
 	// SSHKeyRemoval lets an administrator ask to remove a standing key a
 	// scan found, which a second one approves (PAMv2's Phase 35,
 	// PAM_SSH_KEY_REMOVAL). Off, nothing is removed and no file changes.
@@ -623,6 +627,7 @@ type Server struct {
 	agentBrokerURL       string
 	// agentBroker is mounted under /agents/ (PAMv2's Phase 7).
 	agentBroker                                http.Handler
+	deletedKeepDays                            int
 	endLogin                                   func(ctx context.Context, credentialID int64) string
 	secretVersions                             int
 	credentialFileMaxKB                        int
@@ -1007,6 +1012,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		loginTTL:            opts.LoginTTL,
 		mfaRescueFourEyes:   opts.MFARescueFourEyes,
 		sshKeyRemoval:       opts.SSHKeyRemoval,
+		deletedKeepDays:     opts.DeletedKeepDays,
 		mfaRememberWindow:   opts.MFARememberWindow,
 		sessionMFA:          opts.SessionMFA,
 		shareGuestTTL:       opts.ShareGuestSessionTTL,

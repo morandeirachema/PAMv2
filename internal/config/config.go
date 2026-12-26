@@ -510,6 +510,11 @@ type Config struct {
 	// rescue code before it is made (PAM_MFA_RESCUE_FOUR_EYES, PAMv2's
 	// Phase 12; default false).
 	MFARescueFourEyes bool
+	// DeletedKeepDays (PAM_DELETED_KEEP_DAYS) is how many days a deleted
+	// target, credential or shared account is kept, sealed and out of reach,
+	// and can be restored (PAMv2's Phase 37). 0, the default: a deletion is
+	// final.
+	DeletedKeepDays int
 	// SSHKeyRemoval (PAM_SSH_KEY_REMOVAL) lets a standing key a scan found be
 	// removed from its file on an administrator's request and a second
 	// one's approval (PAMv2's Phase 35). Off by default: nothing is removed.
@@ -1140,6 +1145,7 @@ func Load() (*Config, error) {
 		LoginIdleMin:         integer("PAM_LOGIN_IDLE_MIN", 0),
 		MFARescueFourEyes:    boolean("PAM_MFA_RESCUE_FOUR_EYES", false),
 		SSHKeyRemoval:        boolean("PAM_SSH_KEY_REMOVAL", false),
+		DeletedKeepDays:      integer("PAM_DELETED_KEEP_DAYS", 0),
 		MFARememberMin:       integer("PAM_MFA_REMEMBER_MIN", 0),
 		ProxyPublicKeyLogin:  boolean("PAM_PROXY_PUBLICKEY_LOGIN", false),
 		CheckoutMaxExtend:    time.Duration(integer("PAM_CHECKOUT_MAX_EXTEND_MIN", 240)) * time.Minute,
@@ -1616,6 +1622,9 @@ func validate(cfg *Config) []string {
 		if _, _, err := net.ParseCIDR(c); err != nil {
 			errs = append(errs, fmt.Sprintf("PAM_SOURCE_ALLOWLIST: %q is not a CIDR (write 10.0.0.0/8, or 192.0.2.7/32 for one address)", c))
 		}
+	}
+	if cfg.DeletedKeepDays < 0 || cfg.DeletedKeepDays > 365 {
+		errs = append(errs, "PAM_DELETED_KEEP_DAYS must be between 0 (a deletion is final) and 365")
 	}
 	if cfg.SecretVersions < 0 || cfg.SecretVersions > 20 {
 		errs = append(errs, "PAM_SECRET_VERSIONS must be between 0 (off) and 20")

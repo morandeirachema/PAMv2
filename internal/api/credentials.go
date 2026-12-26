@@ -340,11 +340,12 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	if cred.SecretType == secretTypeOAuthLogin {
 		detail += " kind:" + secretTypeOAuthLogin + " revoked_at_server:" + s.revokeLogin(r.Context(), id)
 	}
-	if err := s.store.DeleteCredential(r.Context(), id); err != nil {
+	ctx, kept := s.keepDeleted(r.Context())
+	if err := s.store.DeleteCredential(ctx, id); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "credential.delete", detail)
+	s.audit(r.Context(), "credential.delete", detail+keptDetail(kept))
 	s.auditKeptClosed(r.Context(), closed, "credential-deleted")
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/mysqlacct"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 )
 
 // nameRE is the shape of a target or agent name. Lowercase, digits and hyphens
@@ -319,7 +320,8 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 			left++
 		}
 	}
-	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
+	ctx, kept := s.keepDeleted(r.Context(), principalFrom(r.Context()).Name)
+	if err := s.store.DeleteTarget(ctx, id); err != nil {
 		writeError(w, storeStatus(err), "cannot delete target")
 		return
 	}
@@ -339,7 +341,7 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	if left > 0 {
 		detail += fmt.Sprintf(" logins_not_revoked:%d", left)
 	}
-	s.audit(r.Context(), p.Name, "target.delete", detail)
+	s.audit(r.Context(), p.Name, "target.delete", detail+keptDetail(kept))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -691,7 +693,8 @@ func (s *Server) removeCredential(ctx context.Context, actor string, c *store.Cr
 	// The deletion does not wait on the answer: a revocation that stands only
 	// when the server is reachable is not one.
 	revoked := s.revokeLogin(ctx, c)
-	if err := s.store.DeleteCredential(ctx, c.ID); err != nil {
+	dctx, kept := s.keepDeleted(ctx, actor)
+	if err := s.store.DeleteCredential(dctx, c.ID); err != nil {
 		return err
 	}
 	// A token minted from a deleted registration must not outlive it here
@@ -701,8 +704,27 @@ func (s *Server) removeCredential(ctx context.Context, actor string, c *store.Cr
 	if c.Kind == store.CredOAuthLogin {
 		detail += fmt.Sprintf(" kind:%s%s revoked_at_server:%s", c.Kind, loginFor(c.ForUserIssuer, c.ForUser), revoked)
 	}
-	s.audit(ctx, actor, "credential.delete", detail+via)
+	s.audit(ctx, actor, "credential.delete", detail+via+keptDetail(kept))
 	return nil
+}
+
+// keepDeleted is ctx for an administrator's deletion, which the server's store
+// keeps when the deployment keeps them (PAMv2's Phase 37), and the Keep that
+// says afterwards what was. It is restored on the server's own console.
+func (s *Server) keepDeleted(ctx context.Context, actor string) (context.Context, *serverstore.Keep) {
+	k := &serverstore.Keep{By: actor, Until: time.Now().UTC().AddDate(0, 0, s.opts.DeletedKeepDays)}
+	if s.opts.DeletedKeepDays <= 0 {
+		return ctx, k
+	}
+	return serverstore.KeepDeleted(ctx, k), k
+}
+
+// keptDetail is what a deletion's row adds when something was kept.
+func keptDetail(k *serverstore.Keep) string {
+	if k.Item == nil {
+		return ""
+	}
+	return fmt.Sprintf(" deleted:%d keep_until:%s", k.Item.ID, k.Item.KeepUntil.Format(time.RFC3339))
 }
 
 // --- grants ---
