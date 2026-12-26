@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
@@ -546,5 +547,78 @@ func TestRotateVaultKEKRotationSubscriptions(t *testing.T) {
 	}
 	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
 		t.Fatalf("second run rotated %d (%v), want 0", n, err)
+	}
+}
+
+// TestRotateVaultKEKCoversWhatWasDeleted: a credential, its kept version and a
+// shared account, deleted before a rotation and restored after it, open under
+// the new KEK (PAMv2's Phase 37). A version from before its credential joined
+// the account is under the credential's own AAD, and stays so.
+func TestRotateVaultKEKCoversWhatWasDeleted(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	from, to := newVault(t), newVault(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seal := func(plain, aad string) string {
+		t.Helper()
+		enc, err := from.Encrypt(ctx, plain, aad)
+		must(err)
+		return enc
+	}
+	target := &store.Target{Name: "web", Host: "h", Port: 22, OSType: "linux", Protocol: "ssh"}
+	must(st.CreateTarget(ctx, target))
+	cred := &store.Credential{TargetID: target.ID, Username: "root", SecretType: "password"}
+	must(st.CreateCredential(ctx, cred))
+	own := store.CredentialAAD(target.ID, cred.ID)
+	must(st.UpdateCredentialSecretEnc(ctx, cred.ID, seal("own", own)))
+	before := &store.CredentialSecretVersion{CredentialID: cred.ID, TargetID: target.ID, SecretEnc: seal("before", own), Reason: "rotate"}
+	must(st.AddCredentialSecretVersion(ctx, before, 5))
+	acct := &store.SharedAccount{Name: "svc", Username: "root"}
+	must(st.CreateSharedAccount(ctx, acct))
+	must(st.SetSharedAccountSecret(ctx, acct.ID, seal("shared", store.SharedAccountAAD(acct.ID))))
+	must(st.AdoptCredential(ctx, acct.ID, cred.ID))
+	after := &store.CredentialSecretVersion{CredentialID: cred.ID, TargetID: target.ID, SecretEnc: seal("after", store.SharedAccountAAD(acct.ID)), Reason: "rotate"}
+	must(st.AddCredentialSecretVersion(ctx, after, 5))
+
+	var items []int64
+	for _, del := range []func(context.Context) error{
+		func(c context.Context) error { return st.DeleteCredential(c, cred.ID) },
+		func(c context.Context) error { return st.DeleteSharedAccount(c, acct.ID) },
+	} {
+		k := &store.Keep{By: "ada", Until: time.Now().Add(time.Hour)}
+		must(del(store.KeepDeleted(ctx, k)))
+		items = append([]int64{k.Item.ID}, items...)
+	}
+	n, err := RotateVaultKEK(ctx, st, from, to)
+	must(err)
+	if n != 3 {
+		t.Fatalf("rotated %d envelopes, want the account's and two versions'", n)
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
+		t.Fatalf("run again: %d %v", n, err)
+	}
+	for _, id := range items {
+		_, err := st.RestoreDeleted(ctx, id, store.RestoreOptions{At: time.Now()})
+		must(err)
+	}
+	c, err := st.GetCredential(ctx, cred.ID)
+	must(err)
+	if p, err := to.Decrypt(ctx, c.SecretEnc, store.SecretAAD(c)); err != nil || p != "shared" {
+		t.Fatalf("restored after the rotation: %q %v", p, err)
+	}
+	for _, v := range []struct {
+		id          int64
+		aad, secret string
+	}{{before.ID, own, "before"}, {after.ID, store.SharedAccountAAD(acct.ID), "after"}} {
+		got, err := st.TakeCredentialSecretVersion(ctx, v.id)
+		must(err)
+		if p, err := to.Decrypt(ctx, got.SecretEnc, v.aad); err != nil || p != v.secret {
+			t.Fatalf("version %q restored after the rotation: %q %v", v.secret, p, err)
+		}
 	}
 }

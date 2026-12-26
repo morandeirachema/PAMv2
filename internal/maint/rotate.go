@@ -80,6 +80,11 @@ type VaultRotationStore interface {
 	ListRotationSubscriptions(ctx context.Context) ([]store.RotationSubscription, error)
 	GetRotationSubscription(ctx context.Context, id int64) (*store.RotationSubscription, error)
 	SetRotationSubscriptionSecret(ctx context.Context, id int64, secretEnc string) error
+	// What was deleted and can come back (PAMv2's Phase 37) — the eighth
+	// kind: left out, whatever is restored after a rotation could not be
+	// opened by anybody.
+	ListDeletedSecrets(ctx context.Context) ([]store.DeletedSecret, error)
+	UpdateDeletedSecretEnc(ctx context.Context, id int64, secretEnc string) error
 }
 
 // RotateVaultKEK re-encrypts every KEK-wrapped secret in the store — vaulted
@@ -301,35 +306,60 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		if c := byID[v.CredentialID]; c != nil && c.SharedAccountID != nil {
 			aads = []string{store.SecretAAD(c), aads[0]}
 		}
-		rotated := false
-		for _, aad := range aads {
-			if _, err := to.Decrypt(ctx, v.SecretEnc, aad); err == nil {
-				rotated = true // already rotated under the new KEK
-				break
-			}
-		}
-		if rotated {
-			continue
-		}
-		var plain string
-		var aad string
-		for _, a := range aads {
-			if p, err := from.Decrypt(ctx, v.SecretEnc, a); err == nil {
-				plain, aad = p, a
-				break
-			}
-		}
-		if aad == "" {
-			return n, fmt.Errorf("secret version %d decrypt: under none of its credential's AADs", v.ID)
-		}
-		enc, err := to.Encrypt(ctx, plain, aad)
+		enc, err := rewrapUnder(ctx, from, to, v.SecretEnc, aads)
 		if err != nil {
-			return n, fmt.Errorf("secret version %d encrypt: %w", v.ID, err)
+			return n, fmt.Errorf("secret version %d %w", v.ID, err)
+		}
+		if enc == "" {
+			continue
 		}
 		if err := st.UpdateCredentialSecretVersionEnc(ctx, v.ID, enc); err != nil {
 			return n, fmt.Errorf("secret version %d update: %w", v.ID, err)
 		}
 		n++
 	}
+
+	// What was deleted and can come back (PAMv2's Phase 37): the envelopes of
+	// credentials, of their versions and of shared accounts, each under the
+	// AAD it had, which it will need again.
+	deleted, err := st.ListDeletedSecrets(ctx)
+	if err != nil {
+		return n, fmt.Errorf("list deleted secrets: %w", err)
+	}
+	for _, d := range deleted {
+		enc, err := rewrapUnder(ctx, from, to, d.SecretEnc, d.AADs())
+		if err != nil {
+			return n, fmt.Errorf("deleted secret %d (credential %d) %w", d.ID, d.CredentialID, err)
+		}
+		if enc == "" {
+			continue
+		}
+		if err := st.UpdateDeletedSecretEnc(ctx, d.ID, enc); err != nil {
+			return n, fmt.Errorf("deleted secret %d update: %w", d.ID, err)
+		}
+		n++
+	}
 	return n, nil
+}
+
+// rewrapUnder re-encrypts an envelope sealed under one of aads, keeping that
+// AAD. It answers "" for one a previous run already rotated.
+func rewrapUnder(ctx context.Context, from, to *vault.Vault, sealed string, aads []string) (string, error) {
+	for _, aad := range aads {
+		if _, err := to.Decrypt(ctx, sealed, aad); err == nil {
+			return "", nil
+		}
+	}
+	for _, aad := range aads {
+		plain, err := from.Decrypt(ctx, sealed, aad)
+		if err != nil {
+			continue
+		}
+		enc, err := to.Encrypt(ctx, plain, aad)
+		if err != nil {
+			return "", fmt.Errorf("encrypt: %w", err)
+		}
+		return enc, nil
+	}
+	return "", fmt.Errorf("decrypt: under none of its AADs")
 }
