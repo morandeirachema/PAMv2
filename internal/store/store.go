@@ -522,6 +522,10 @@ type Credential struct {
 	DoubleLockEnc string     `json:"-"`
 	CreatedAt     time.Time  `json:"created_at"`
 	RotatedAt     *time.Time `json:"rotated_at,omitempty"`
+	// RestoredAt is when it came back after a deletion (PAMv2's Phase 37),
+	// until a verification, or a new secret, says it still signs in. An
+	// attachment reads its account's.
+	RestoredAt *time.Time `json:"restored_at,omitempty"`
 
 	// The agent broker's columns (migration 0078, PAMv2's Phase 5): how one of
 	// its kinds of credential is presented upstream, and an OAuth login's
@@ -3321,6 +3325,7 @@ type SystemStore interface {
 // so existing callers and both implementations are untouched.
 type Store interface {
 	SharedAccountStore
+	DeletedStore
 	RotationNoticeStore
 	SSHKeyStore
 	DirectoryGroupStore
@@ -3384,6 +3389,8 @@ type SharedAccount struct {
 	HomeTargetID *int64     `json:"home_target_id,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	RotatedAt    *time.Time `json:"rotated_at,omitempty"`
+	// RestoredAt is Credential.RestoredAt, for the account.
+	RestoredAt *time.Time `json:"restored_at,omitempty"`
 	// Attached is how many targets hold it, as listed.
 	Attached int `json:"attached"`
 }

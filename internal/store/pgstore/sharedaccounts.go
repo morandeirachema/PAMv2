@@ -35,9 +35,9 @@ func (s *PGStore) SetSharedAccountSecret(ctx context.Context, id int64, secretEn
 // GetSharedAccount returns an account with its envelope.
 func (s *PGStore) GetSharedAccount(ctx context.Context, id int64) (*store.SharedAccount, error) {
 	var a store.SharedAccount
-	err := s.pool.QueryRow(ctx, `SELECT a.id, a.name, a.username, a.secret_type, a.secret_enc, a.home_target_id, a.created_at, a.rotated_at,
+	err := s.pool.QueryRow(ctx, `SELECT a.id, a.name, a.username, a.secret_type, a.secret_enc, a.home_target_id, a.created_at, a.rotated_at, a.restored_at,
 		(SELECT count(*) FROM credentials c WHERE c.shared_account_id = a.id) FROM shared_accounts a WHERE a.id = $1`, id).
-		Scan(&a.ID, &a.Name, &a.Username, &a.SecretType, &a.SecretEnc, &a.HomeTargetID, &a.CreatedAt, &a.RotatedAt, &a.Attached)
+		Scan(&a.ID, &a.Name, &a.Username, &a.SecretType, &a.SecretEnc, &a.HomeTargetID, &a.CreatedAt, &a.RotatedAt, &a.RestoredAt, &a.Attached)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrNotFound
 	}
@@ -49,31 +49,42 @@ func (s *PGStore) GetSharedAccount(ctx context.Context, id int64) (*store.Shared
 
 // ListSharedAccounts returns every account without its envelope.
 func (s *PGStore) ListSharedAccounts(ctx context.Context) ([]store.SharedAccount, error) {
-	rows, err := s.pool.Query(ctx, `SELECT a.id, a.name, a.username, a.secret_type, a.home_target_id, a.created_at, a.rotated_at,
+	rows, err := s.pool.Query(ctx, `SELECT a.id, a.name, a.username, a.secret_type, a.home_target_id, a.created_at, a.rotated_at, a.restored_at,
 		(SELECT count(*) FROM credentials c WHERE c.shared_account_id = a.id) FROM shared_accounts a ORDER BY a.id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.SharedAccount, error) {
 		var a store.SharedAccount
-		err := r.Scan(&a.ID, &a.Name, &a.Username, &a.SecretType, &a.HomeTargetID, &a.CreatedAt, &a.RotatedAt, &a.Attached)
+		err := r.Scan(&a.ID, &a.Name, &a.Username, &a.SecretType, &a.HomeTargetID, &a.CreatedAt, &a.RotatedAt, &a.RestoredAt, &a.Attached)
 		return a, err
 	})
 }
 
-// DeleteSharedAccount removes an account no target holds.
+// DeleteSharedAccount removes an account no target holds. With
+// store.KeepDeleted it is kept (PAMv2's Phase 37).
 func (s *PGStore) DeleteSharedAccount(ctx context.Context, id int64) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM shared_accounts WHERE id = $1`, id)
+	k := store.KeepOf(ctx)
+	var it *store.DeletedItem
+	err := s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		if k != nil {
+			if it, err = keepSharedAccount(ctx, tx, k, id); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM shared_accounts WHERE id = $1`, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return store.ErrNotFound
+		}
+		return err
+	})
 	if c := pgCode(err); c == "23503" || c == "23001" { // a target holds it (ON DELETE RESTRICT)
 		return store.ErrConflict
 	}
-	if err != nil {
-		return err
+	if err == nil && k != nil {
+		k.Item = it
 	}
-	if tag.RowsAffected() == 0 {
-		return store.ErrNotFound
-	}
-	return nil
+	return err
 }
 
 // AttachSharedAccount attaches an account to a target as a credential there.

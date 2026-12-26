@@ -59,6 +59,7 @@ type Memstore struct {
 	groupReconciles  map[string]store.DirectoryGroupReconcile
 	mysqlAccounts    map[int64]store.MySQLAccount
 	sshKeyRemovals   map[int64]store.SSHKeyRemoval
+	deleted          map[int64]*deletedItem // what can come back (PAMv2's Phase 37)
 	endpointAgents   map[int64]store.EndpointAgent
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
@@ -137,6 +138,7 @@ func New() *Memstore {
 		groupReconciles:  make(map[string]store.DirectoryGroupReconcile),
 		mysqlAccounts:    make(map[int64]store.MySQLAccount),
 		sshKeyRemovals:   make(map[int64]store.SSHKeyRemoval),
+		deleted:          make(map[int64]*deletedItem),
 		endpointAgents:   make(map[int64]store.EndpointAgent),
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),
@@ -317,16 +319,24 @@ func (m *Memstore) keepClosedLocked(id int64) {
 
 // DeleteTarget removes a target and cascades to its credentials, grants, and
 // access requests; ErrNotFound if the target is absent.
-func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
+func (m *Memstore) DeleteTarget(ctx context.Context, id int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.targets[id]; !ok {
 		return store.ErrNotFound
 	}
+	if k := store.KeepOf(ctx); k != nil {
+		m.keepTargetLocked(k, id)
+	}
 	delete(m.targets, id)
 	for cid, c := range m.creds {
 		if c.TargetID == id {
-			delete(m.creds, cid)
+			m.deleteCredentialLocked(cid)
+		}
+	}
+	for gid, g := range m.vendorGrants { // (pgstore: ON DELETE CASCADE)
+		if g.TargetID == id {
+			delete(m.vendorGrants, gid)
 		}
 	}
 	delete(m.sshKeyScans, id) // a scan and its keys go with the target (pgstore: ON DELETE CASCADE)
@@ -1709,13 +1719,13 @@ func (m *Memstore) RotateCredentialSecret(ctx context.Context, id int64, secretE
 	at := rotatedAt.UTC()
 	if c.SharedAccountID != nil { // rotating an attachment rotates the account, once for all (PAMv2's Phase 18)
 		a := m.sharedAccounts[*c.SharedAccountID]
-		a.SecretEnc, a.RotatedAt = secretEnc, &at
+		a.SecretEnc, a.RotatedAt, a.RestoredAt = secretEnc, &at, nil
 		m.sharedAccounts[a.ID] = a
 		m.noteRotationLocked(ctx, c, at)
 		return nil
 	}
 	c.SecretEnc = secretEnc
-	c.RotatedAt = &at
+	c.RotatedAt, c.RestoredAt = &at, nil
 	c.DoubleLockHolder = ""
 	c.DoubleLockVerifier = ""
 	c.DoubleLockEnc = ""
@@ -1755,54 +1765,16 @@ func (m *Memstore) ClearCredentialDoubleLock(_ context.Context, id int64) error 
 }
 
 // DeleteCredential removes a credential by ID; ErrNotFound if absent.
-func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
+func (m *Memstore) DeleteCredential(ctx context.Context, id int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.creds[id]; !ok {
 		return store.ErrNotFound
 	}
-	delete(m.creds, id)
-	// A deleted credential's kept secrets go with it (pgstore: ON DELETE CASCADE).
-	for vid, v := range m.secretVersions {
-		if v.CredentialID == id {
-			delete(m.secretVersions, vid)
-		}
+	if k := store.KeepOf(ctx); k != nil {
+		m.keepCredentialLocked(k, id)
 	}
-	// A deleted credential leaves its group (pgstore: ON DELETE CASCADE).
-	for gid, g := range m.credGroups {
-		if i := slices.Index(g.Members, id); i >= 0 {
-			g.Members = slices.Delete(slices.Clone(g.Members), i, i+1)
-			m.credGroups[gid] = g
-		}
-	}
-	// pgstore FKs cascade checkouts and dependencies on credential delete — match it.
-	for coid, co := range m.checkouts {
-		if co.CredentialID == id {
-			delete(m.checkouts, coid)
-		}
-	}
-	for did, d := range m.credDeps {
-		if d.CredentialID == id {
-			delete(m.credDeps, did)
-		}
-	}
-	// ...and grants scoped to the credential (Phase 252): a grant on a
-	// credential that no longer exists admits nothing and must not linger
-	// as a row that still gates the target. The target it closed stays closed.
-	for gid, g := range m.grants {
-		if g.CredentialID != nil && *g.CredentialID == id {
-			delete(m.grants, gid)
-			if g.Gates() {
-				m.keepClosedLocked(g.TargetID)
-			}
-		}
-	}
-	// pgstore FK cascades app_secret_grants on credential delete — match it.
-	for gid, g := range m.appGrants {
-		if g.CredentialID == id {
-			delete(m.appGrants, gid)
-		}
-	}
+	m.deleteCredentialLocked(id)
 	return nil
 }
 

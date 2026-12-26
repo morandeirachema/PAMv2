@@ -20,11 +20,11 @@ func (s *PGStore) RotateCredentialSecret(ctx context.Context, id int64, secretEn
 		// A rotation through any attachment rotates the account, once for
 		// every target that holds it (PAMv2's Phase 18).
 		if acct != nil {
-			_, err := tx.Exec(ctx, `UPDATE shared_accounts SET secret_enc = $1, rotated_at = $2 WHERE id = $3`, secretEnc, rotatedAt.UTC(), *acct)
+			_, err := tx.Exec(ctx, `UPDATE shared_accounts SET secret_enc = $1, rotated_at = $2, restored_at = NULL WHERE id = $3`, secretEnc, rotatedAt.UTC(), *acct)
 			return err
 		}
 		_, err := tx.Exec(ctx,
-			`UPDATE credentials SET secret_enc = $1, rotated_at = $2, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = '' WHERE id = $3`,
+			`UPDATE credentials SET secret_enc = $1, rotated_at = $2, restored_at = NULL, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = '' WHERE id = $3`,
 			secretEnc, rotatedAt.UTC(), id)
 		return err
 	})
@@ -41,12 +41,12 @@ func (s *PGStore) SwapCredentialSecret(ctx context.Context, id int64, oldEnc, ne
 		if acct != nil {
 			// An attachment swaps its account's envelope, once for every
 			// target that holds it (PAMv2's Phase 18).
-			tag, xerr := tx.Exec(ctx, `UPDATE shared_accounts SET secret_enc = $3, rotated_at = $4 WHERE id = $1 AND secret_enc = $2`,
+			tag, xerr := tx.Exec(ctx, `UPDATE shared_accounts SET secret_enc = $3, rotated_at = $4, restored_at = NULL WHERE id = $1 AND secret_enc = $2`,
 				*acct, oldEnc, newEnc, at.UTC())
 			n, err = tag.RowsAffected(), xerr
 		} else {
 			tag, xerr := tx.Exec(ctx,
-				`UPDATE credentials SET secret_enc = $3, rotated_at = $4, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = ''
+				`UPDATE credentials SET secret_enc = $3, rotated_at = $4, restored_at = NULL, double_lock_holder = '', double_lock_verifier = '', double_lock_enc = ''
 				  WHERE id = $1 AND secret_enc = $2`, id, oldEnc, newEnc, at.UTC())
 			n, err = tag.RowsAffected(), xerr
 		}
