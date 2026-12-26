@@ -118,6 +118,13 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/ssh-key-removals", s.authz(auth.CapManageTargets, s.listSSHKeyRemovals))
 	s.mux.Handle("POST /api/ssh-key-removals/{id}/approve", s.authz(auth.CapManageTargets, s.approveSSHKeyRemoval))
 	s.mux.Handle("POST /api/ssh-key-removals/{id}/refuse", s.authz(auth.CapManageTargets, s.refuseSSHKeyRemoval))
+	// What was deleted and can come back (PAMv2's Phase 37): each handler asks
+	// for the capability the deletion took, which is the item's (deletedCap).
+	s.mux.Handle("GET /api/deleted", s.authz(auth.CapReadInventory, s.listDeleted))
+	s.mux.Handle("POST /api/deleted/{id}/restore", s.authz(auth.CapReadInventory, s.restoreDeleted))
+	s.mux.Handle("POST /api/deleted/{id}/removal", s.authz(auth.CapReadInventory, s.requestDeletedRemoval))
+	s.mux.Handle("POST /api/deleted/{id}/removal/approve", s.authz(auth.CapReadInventory, s.approveDeletedRemoval))
+	s.mux.Handle("POST /api/deleted/{id}/removal/refuse", s.authz(auth.CapReadInventory, s.refuseDeletedRemoval))
 
 	// Safes (Phase 17): named containers grouping targets with delegated members.
 	// Membership management is open to inventory readers so a delegated can_manage

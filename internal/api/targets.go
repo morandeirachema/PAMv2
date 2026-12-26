@@ -466,11 +466,12 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	if left > 0 {
 		detail += fmt.Sprintf(" logins_not_revoked:%d", left)
 	}
-	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
+	ctx, kept := s.keepDeleted(r.Context())
+	if err := s.store.DeleteTarget(ctx, id); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "target.delete", detail)
+	s.audit(r.Context(), "target.delete", detail+keptDetail(kept))
 	w.WriteHeader(http.StatusNoContent)
 }
 

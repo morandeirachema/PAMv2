@@ -201,6 +201,9 @@ type Options struct {
 	// listener, and this program's listener serves the agents' door, /mcp,
 	// alone.
 	Mount func(http.Handler)
+	// DeletedKeepDays is how long what this program's administrators delete
+	// is kept (the server's PAM_DELETED_KEEP_DAYS, PAMv2's Phase 37).
+	DeletedKeepDays int
 	// Logins, when set, takes this program's way to end an OAuth login at its
 	// authorization server (api.Server.EndLogin), for the deletes pam-server
 	// makes itself in the one inventory.
@@ -502,6 +505,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		opts.RatePerMin = cfg.AgentRatePerMin
 		opts.BudgetPerDay = cfg.AgentBudgetPerDay
 		opts.AgentKeyMaxDays = cfg.AgentKeyMaxDays
+		opts.DeletedKeepDays = o.DeletedKeepDays
 		// A human's own assistant may read through /admin/mcp (Phase 30).
 		opts.AdminMCP = cfg.AdminMCP
 		opts.AllowedOrigins = cfg.MCPAllowedOrigins // Phase 55: the Origin check

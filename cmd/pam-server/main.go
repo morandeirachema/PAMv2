@@ -1667,6 +1667,7 @@ func run() error {
 		LoginTTL:                time.Duration(cfg.LoginTTLHours) * time.Hour,
 		MFARescueFourEyes:       cfg.MFARescueFourEyes,
 		SSHKeyRemoval:           cfg.SSHKeyRemoval,
+		DeletedKeepDays:         cfg.DeletedKeepDays,
 		MFARememberWindow:       time.Duration(cfg.MFARememberMin) * time.Minute,
 		CheckoutMaxExtend:       cfg.CheckoutMaxExtend,
 		AllowedProtocols:        splitAndTrim(cfg.AllowedProtocols),
@@ -1760,6 +1761,9 @@ func run() error {
 	// Grant expiry (Phase 240): expired target grants and safe memberships are
 	// deleted and audited; same unconditional shape as the two above.
 	go handler.RunGrantExpirySweeper(ctx)
+	// What was deleted and is past its date (PAMv2's Phase 37); unconditional,
+	// because turning the setting off moves no date already given.
+	go handler.RunDeletedSweeper(ctx)
 	// The daily report digest (Phase 277); a no-op without PAM_REPORT_DIGEST_TO.
 	go handler.RunDigestWorker(ctx)
 	// Runtime secret refresh (Phase 78, rebuilt in Phase 80). Opt-in, and NOT
@@ -1882,7 +1886,7 @@ func run() error {
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
 				CertificateStill: handler.CertificateStill,
-				Trail:            trailSigners, SIEM: stream, Mount: agents.set, Logins: agents.setLogins, CommandAllow: cmdAllowGuard,
+				Trail:            trailSigners, SIEM: stream, Mount: agents.set, Logins: agents.setLogins, DeletedKeepDays: cfg.DeletedKeepDays, CommandAllow: cmdAllowGuard,
 				LoginIdle: time.Duration(cfg.LoginIdleMin) * time.Minute,
 				// One engine scores people and agents (PAMv2's Phase 13).
 				RiskEngine:     analyticsEngine,

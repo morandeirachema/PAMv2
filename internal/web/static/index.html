@@ -485,6 +485,7 @@
   let rotationNotices = [];
   let rotationOff = false;    // the routes answer 404 until the operator names a host
   let newRotationSub = null;  // its secret is shown once
+  let deletedItems = { keep_days: 0, deleted: [] }; // PAMv2's Phase 37 (menu 54)
   let standingKeys = { scans: [], keys: [], findings: [] }; // PAMv2's Phase 28 (menu 52)
   // PAMv2's Phase 33 (menu 53): the directory groups a person may ask to be
   // put in for a window, and what PAMv2 did and found in the directory.
@@ -1110,6 +1111,11 @@
     const outside = (r.reconciles || []).reduce((n, x) => n + (x.outside || []).length, 0);
     say(`DIRECTORY GROUPS READ BACK: ${(r.reconciles || []).length} group(s), ${outside} member(s) PAMv2 did not put there.`);
     await openDirectoryGroups();
+  }
+  // PAMv2's Phase 37: what was deleted and can come back.
+  async function openDeleted() {
+    try { deletedItems = await api("GET", "/api/deleted"); } catch (e) { deletedItems = { keep_days: 0, deleted: [] }; say("CPF9898: " + e.message, true); }
+    go("deleted");
   }
   // PAMv2's Phase 28: the keys standing in targets' authorized_keys files.
   async function openStandingKeys() {
@@ -2143,6 +2149,7 @@ ${fkeys("")}
           line(51, can("manage_credentials"), "Work with rotation notices (who is told when a secret rotates)") +
           line(52, can("read_audit"), "Standing SSH keys on targets (found by scanning authorized_keys)") +
           line(53, can("read_inventory"), "Work with directory groups (just-in-time membership)") +
+          line(54, can("manage_targets") || can("manage_credentials"), "Work with deleted items (restore a credential, target or account)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV2 Main Menu")}
 Select one of the following:
@@ -2187,6 +2194,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "51": openRotationNotices,
             "52": openStandingKeys,
             "53": openDirectoryGroups,
+            "54": openDeleted,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -2445,7 +2453,7 @@ Type options, press Enter.
 
 <form id="f-list"><table>
 <tr><th>Opt</th><th>ID</th><th>Target</th><th>User</th><th>Type</th><th>Secret</th><th>DoubleLock</th></tr>
-${creds.map((c) => `<tr><td>${opt(c.id)}</td><td>${esc(c.id)}</td><td>${pad(tn[c.target_id] || c.target_id, 16)}</td><td>${pad(c.username, 14)}</td><td>${pad(c.secret_type, 8)}</td><td>********</td><td>${dlock(c)}</td></tr>`).join("")}
+${creds.map((c) => `<tr><td>${opt(c.id)}</td><td>${esc(c.id)}</td><td>${pad(tn[c.target_id] || c.target_id, 16)}</td><td>${pad(c.username, 14)}</td><td>${pad(c.secret_type, 8)}</td><td>${c.restored_at ? `<span class="amber" title="restored ${fmtTime(c.restored_at)}: option 8 checks it">UNCHECKED</span>` : "********"}</td><td>${dlock(c)}</td></tr>`).join("")}
 </table>${creds.length ? "" : `<div class="cyan indent">(Vault is empty.${canManage ? " Press F6 to add." : ""})</div>`}
 <input type="submit" hidden></form>
 ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add credential" : ""}   F12=Cancel`)}`;
@@ -3860,6 +3868,65 @@ ${fkeys(`F3=Exit   F5=Refresh   F6=Request a group${can("manage_users") ? "   F9
               else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
             }
             await openDirectoryGroups();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Deleted items (PAMv2's Phase 37, menu 54): what was deleted, by whom and
+      // until when it can come back. Never a secret: nothing opens one here.
+      deleted() {
+        back = "main";
+        const d = deletedItems || {}, items = d.deleted || [];
+        const kind = (x) => x.kind === "shared_account" ? "account" : x.kind;
+        const name = (x) => x.kind === "credential" ? x.name + "@" + x.target : x.name;
+        const notes = (x) => [x.kind === "target" ? (x.credentials || 0) + " credential(s)" : "",
+          (x.checked_out_by || []).length ? "checked out by " + x.checked_out_by.join(", ") : "",
+          x.removal_by ? "REMOVAL asked by " + x.removal_by + ": " + x.removal_reason : ""].filter(Boolean).join("; ");
+        term.innerHTML = `${head("PAMDELETED", "Work with Deleted Items")}
+A deleted target, credential or shared account is kept here, sealed, until its date; nothing can
+use it meanwhile. Restored, it has the secret it had, which may be an old one by then, and none
+of the grants it had: give again those still wanted. A restored target requires a grant.
+${d.keep_days ? `Deleted now, kept for <span class="white">${esc(d.keep_days)}</span> day(s).` : `<span class="amber">A deletion is final: PAM_DELETED_KEEP_DAYS is not set.</span>`}
+Type options, press Enter.
+<span class="cyan">  1=Restore   4=Remove for good (another administrator approves)   7=Approve the removal   8=Refuse or withdraw it</span>
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Kind</th><th>Name</th><th>Deleted by</th><th>Deleted</th><th>Kept until</th><th>Notes</th></tr>
+${items.map((x) => `<tr><td>${opt(x.id)}</td><td>${cell(kind(x), 10)}</td><td class="white">${cell(name(x), 32)}</td><td>${cell(x.deleted_by || "-", 14)}</td><td class="cyan">${fmtTime(x.deleted_at)}</td><td class="cyan">${fmtTime(x.keep_until)}</td><td class="${x.removal_by ? "red" : ""}">${cell(notes(x), 60)}</td></tr>`).join("")}
+</table>${items.length ? "" : `<div class="cyan indent">(Nothing deleted is kept.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const x of items) {
+              const o = optVal(ev.target, x.id), what = String(name(x)).toUpperCase();
+              if (o === "1") {
+                let as = "";
+                if (x.kind !== "credential") {
+                  as = window.prompt(`Restore ${kind(x)} ${x.name}.\n\nIts name, or another if that one was taken:`, x.name);
+                  if (as === null) continue;
+                  as = as.trim();
+                }
+                const r = await api("POST", `/api/deleted/${x.id}/restore`, { name: as === x.name ? "" : as });
+                const lost = (r.item.lost || []).map((l) => `${l.kind} ${l.subject_type ? l.subject_type + ":" : ""}${l.subject}${l.credential ? " (" + l.credential + ")" : ""}`);
+                const gone = [r.safe_gone ? "its safe is gone" : "", r.home_gone ? "its home target is gone" : "", (r.not_back || []).length ? "not back, their shared account is gone: " + r.not_back.join(", ") : ""].filter(Boolean);
+                if (lost.length || gone.length) window.alert(`${r.name} is restored.\n\n${gone.length ? gone.join("\n") + "\n\n" : ""}${lost.length ? "These did not come back. Give again those still wanted:\n" + lost.join("\n") : ""}`);
+                say(`${what} RESTORED: CHECK ITS SECRET BEFORE RELYING ON IT.`);
+              } else if (o === "4") {
+                const reason = window.prompt(`Remove ${name(x)} for good, before its date.\n\nWhy (8 to 500 characters)? Another administrator approves it.`, "");
+                if (reason === null) continue;
+                await api("POST", `/api/deleted/${x.id}/removal`, { reason: reason.trim() });
+                say(`REMOVAL OF ${what} ASKED FOR: ANOTHER ADMINISTRATOR APPROVES IT.`);
+              } else if (o === "7") {
+                if (!window.confirm(`REMOVE ${what} FOR GOOD? Its secret cannot be recovered afterwards.`)) continue;
+                await api("POST", `/api/deleted/${x.id}/removal/approve`, {});
+                say(`${what} REMOVED FOR GOOD.`);
+              } else if (o === "8") {
+                await api("POST", `/api/deleted/${x.id}/removal/refuse`, {});
+                say(`THE REMOVAL OF ${what} IS REFUSED: IT STAYS UNTIL ITS DATE.`);
+              } else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openDeleted();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
@@ -6198,7 +6265,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, dirgroups: openDirectoryGroups, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), useragents: () => openUserAgents(), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, mytokens: openMyTokens, alltokens: openAllTokens, rescues: openRescues, mysshkeys: openMySSHKeys, ranking: openRanking, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), sharedaccts: openSharedAccounts, mycollections: openMyCollections, scimkeys: openScimKeys, rotnotices: openRotationNotices, standingkeys: openStandingKeys, dirgroups: openDirectoryGroups, deleted: openDeleted, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), useragents: () => openUserAgents(), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

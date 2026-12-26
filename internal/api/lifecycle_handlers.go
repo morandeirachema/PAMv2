@@ -1001,6 +1001,11 @@ func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, targe
 		return res
 	}
 	res.Status = "in_sync"
+	if cred.RestoredAt != nil { // it signs in: not a secret that was changed while it was deleted
+		if err := s.store.ClearCredentialRestored(ctx, cred.ID); err != nil {
+			s.log.Warn("a restored credential was checked, and is still shown as not checked", "credential", cred.ID, "err", err)
+		}
+	}
 	s.audit(ctx, "credential.reconcile", fmt.Sprintf("credential:%d target:%s status:in_sync", cred.ID, target.Name))
 	return res
 }
