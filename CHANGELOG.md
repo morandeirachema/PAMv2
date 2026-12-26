@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Fixed: a deleted OAuth login ends at its authorization server, whoever deletes it (2026-12-26)
+
+- **Three ways of deleting one left its refresh token valid** (finding GA, low): revoking a
+  `credential_old` finding in the agents' access review, and the server's own
+  `DELETE /api/credentials/{id}` and `DELETE /api/targets/{id}`. Each now revokes it first, as the
+  agent broker's own deletes did.
+- **The trail says what came of it**: the server's `credential.delete` row of such a login adds
+  `kind:oauth_login revoked_at_server:true|false|none`, and `target.delete`, in both halves, counts
+  `logins_revoked:` and, new, `logins_not_revoked:`.
+- **Logins deleted before stay as they are**: [UPGRADING.md](deploy/UPGRADING.md) says how to find
+  them.
+
 ### Planned: Phase 37 (2026-12-26)
 
 `ROADMAP.md` plans a deleted credential that can come back: what is deleted is kept sealed for a
