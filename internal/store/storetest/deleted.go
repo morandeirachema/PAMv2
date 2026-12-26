@@ -187,7 +187,7 @@ func deletedContract(t *testing.T, st store.Store) {
 	zsp := credential(tg.ID, "zsp", store.SecretTypeSSHCA, "")
 	credential(tg.ID, "login", "oauth_login", "env-login")
 	must(st.CreateTargetGrant(ctx, &store.TargetGrant{TargetID: tg.ID, SubjectType: "user", Subject: "carol"}))
-	probe := &store.ProbeRule{TargetID: tg.ID, Kind: "process", Match: "nc", Action: "alert", CreatedBy: "ada"}
+	probe := &store.ProbeRule{TargetID: tg.ID, Kind: store.ProbeRuleProcess, Match: "nc", Action: store.ProbeActionNotify, CreatedBy: "ada"}
 	must(st.CreateProbeRule(ctx, probe))
 	kctx, k = keep()
 	must(st.DeleteTarget(kctx, tg.ID))
